@@ -11,12 +11,15 @@ extension Image { init(_ p: Picture) { self.init(nsImage: p) } }
 
 /// The covers: the middle one faces you, the others lean against each other at its sides. Only those in view exist.
 struct Covers: View, Animatable {
-    var at: Double
-    let albums: [Album], side: CGFloat, floor: Color, flat: Bool, tap: (Int) -> Void
-    var animatableData: Double { get { at } set { at = newValue } }
+    var at: Double, floor: Color.Resolved   // both glide: the reflections fade with the window
+    let albums: [Album], side: CGFloat, flat: Bool, tap: (Int) -> Void
+    var animatableData: AnimatablePair<Double, Color.Resolved.AnimatableData> {
+        get { .init(at, floor.animatableData) }
+        set { at = newValue.first; floor.animatableData = newValue.second }
+    }
 
     var body: some View {
-        let end = max(0, min(albums.count, Int(at) + 11)), near = min(max(0, Int(at) - 9), end)..<end   // still gliding, it can be past the end of a row that just got shorter
+        let floor = Color(floor), end = max(0, min(albums.count, Int(at) + 11)), near = min(max(0, Int(at) - 9), end)..<end   // still gliding, it can be past the end of a row that just got shorter
         ZStack {
             ForEach(near.map { (i: $0, a: albums[$0]) }, id: \.a.cover) { i, a in   // a changed cover starts anew
                 let d = Double(i) - at, c = min(max(d, -1), 1)
@@ -93,7 +96,7 @@ struct CoverGlass {
 /// The whole library as one slab of coloured glass: dense where there are many albums, clear where there are few. The bubble is where you are: drag it, and the covers follow. Click to go there; drag elsewhere to show only a stretch, and the bubble covers that; drag beside it again for all.
 /// Lit: what is dragged over or chosen, else the genre or format you are in.
 struct Shelves: View {
-    let albums: [Album], order: Order, chosen: Set<Album.ID>, shelf: String?, middle: Int, go: (Int) -> Void, follow: (Double) -> Void, drag: (ClosedRange<Int>) -> Void
+    let albums: [Album], order: Order, chosen: Set<Album.ID>, shelf: String?, middle: Int, look: Look?, roll: Double?, go: (Int) -> Void, follow: (Double) -> Void, drag: (ClosedRange<Int>) -> Void
     @GestureState private var marked: ClosedRange<Int>?   // while dragging beside the bubble
     @GestureState private var held: CGFloat?   // while dragging the bubble: it stays under the pointer
     @State private var grip: (from: CGPoint, bubble: Bool)?   // what this drag took hold of
@@ -104,7 +107,7 @@ struct Shelves: View {
         let strip = Strip(albums, order)
         GeometryReader { g in
             let room = max(g.size.width - 2 * end, 1), here = end + (strip.at.indices.contains(middle) ? strip.at[middle] : 0) * room
-            let at = { (x: CGFloat) in Double((x - end) / room) }, picked = picked
+            let at = { (x: CGFloat) in Double((x - end) / room) }, picked = picked, held = held ?? roll.map { end + $0 * room }
             let from = picked.map { min(end + strip.at[$0.lowerBound] * room, here) } ?? here, to = picked.map { max(end + strip.at[$0.upperBound] * room, here) } ?? here   // the bubble's middle, or its two ends
             // By genre or format the bubble is as long as the one it is in. In the hand it reaches into the next one before the dot is there, whichever way it goes, and then draws its other end after it.
             let ends = { (x: CGFloat, loose: Bool) -> (CGFloat, CGFloat)? in
@@ -123,7 +126,7 @@ struct Shelves: View {
                     let drop = held.map { min(max($0, chosen.isEmpty ? end : from), chosen.isEmpty ? end + room : to) } ?? here, (a, b) = picked != nil ? (from, to) : ends(drop, held != nil) ?? (drop, drop)
                     ZStack(alignment: .topLeading) {
                         knob(b - a + 28).scaleEffect(held != nil && a == b ? 1.12 : 1).position(x: (a + b) / 2, y: 16)
-                        CoverGlass.drop(albums.indices.contains(middle) ? albums[middle].look : nil, 14).scaleEffect(held == nil ? 1 : 1.12).position(x: drop, y: 16)
+                        CoverGlass.drop(look, 14).scaleEffect(held == nil ? 1 : 1.12).position(x: drop, y: 16)
                         if held != nil || marked != nil, shelf != nil, albums.indices.contains(middle) {   // the name of the section you are over
                             Text(order.shelf(albums[middle])).font(.callout.weight(.semibold)).fixedSize().padding(.horizontal, 10).padding(.vertical, 3).background(.regularMaterial, in: Capsule()).position(x: min(max(drop, 50), g.size.width - 50), y: 46)
                         }
@@ -166,21 +169,21 @@ struct Shelves: View {
         var lit = picked.map { strip.at[$0.lowerBound] - 0.5 / Double(n)...strip.at[$0.upperBound] + 0.5 / Double(n) }
         let many = Double(strip.shelves.count)
         if lit == nil, let i = strip.shelves.firstIndex(where: { $0.contains(middle) }) { lit = Double(i) / many...Double(i + 1) / many }
-        var one = albums.indices.contains(middle) ? albums[middle].look : nil   // by tempo, genre or format all of it has the middle cover's colour, and faintly over it the main colour of the albums around each place: a plain mix would be mud
-        if let l = one, l.hue == nil { one?.light = c.environment.colorScheme == .dark ? max(l.light, 0.7) : min(l.light, 0.3) }   // a black cover would hide on a dark window
+        let plain = Look(hue: nil, light: c.environment.colorScheme == .dark ? 0.7 : 0.3)   // by tempo, genre or format it is plain glass with the main colour of the albums around each place: a plain mix would be mud. It stays the same wherever you are
+        let some = order == .colour ? 1 : 0.3
         func colours(_ most: Double, _ own: [(hue: Double, clear: Double)]? = nil) -> GraphicsContext.Shading {
             .linearGradient(Gradient(stops: (0..<n).map { i in
                 let x = (Double(i) + 0.5) / Double(n)
-                let look = own.map { Look(hue: $0[i].hue, light: 0) } ?? (order != .colour ? one : x < 0.88 ? Look(hue: (x / 0.86 + 23.0 / 24).truncatingRemainder(dividingBy: 1), light: 0) : Look(hue: nil, light: min(max(1 - (x - 0.9) / 0.09, 0), 1)))
+                let look = own.map { Look(hue: $0[i].hue, light: 0) } ?? (order != .colour ? plain : x < 0.88 ? Look(hue: (x / 0.86 + 23.0 / 24).truncatingRemainder(dividingBy: 1), light: 0) : Look(hue: nil, light: min(max(1 - (x - 0.9) / 0.09, 0), 1)))
                 let dim = lit.map { $0.contains(x) ? 1 : own == nil ? 0.3 : 0.6 } ?? 1
                 return .init(color: glass.ink(look).opacity(most * (own?[i].clear ?? 1) * pow(crowd[i], 0.5) * dim), location: x)
             }), startPoint: CGPoint(x: r.minX + end, y: 0), endPoint: CGPoint(x: r.maxX - end, y: 0))
         }
         func down(_ stops: [Gradient.Stop]) -> GraphicsContext.Shading { .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: 0, y: r.minY), endPoint: CGPoint(x: 0, y: r.maxY)) }
-        c.drawLayer { l in l.addFilter(.blur(radius: 3)); l.fill(Path(roundedRect: r.insetBy(dx: 3, dy: 2).offsetBy(dx: 0, dy: 4), cornerRadius: 8), with: colours(0.6)) }   // its light on the ground
+        c.drawLayer { l in l.addFilter(.blur(radius: 3)); l.fill(Path(roundedRect: r.insetBy(dx: 3, dy: 2).offsetBy(dx: 0, dy: 4), cornerRadius: 8), with: colours(0.6 * some)) }   // its light on the ground
         c.fill(shape, with: .color(.white.opacity(0.08)))   // clear glass
-        c.fill(shape, with: colours(0.96))
-        if order != .colour, !albums.isEmpty { c.drawLayer { l in l.clip(to: shape); l.addFilter(.blur(radius: 12)); l.fill(Path(r.insetBy(dx: -24, dy: -24)), with: colours(0.6, strip.hues(albums, n))) } }
+        c.fill(shape, with: colours(0.96 * some))
+        if order != .colour, !albums.isEmpty { c.drawLayer { l in l.clip(to: shape); l.addFilter(.blur(radius: 12)); l.fill(Path(r.insetBy(dx: -24, dy: -24)), with: colours(0.9, strip.hues(albums, n))) } }
         c.fill(shape, with: down([.init(color: .white.opacity(0.3), location: 0), .init(color: .white.opacity(0.07), location: 0.45), .init(color: .clear, location: 0.6), .init(color: .white.opacity(0.2), location: 1)]))
         c.stroke(Path(roundedRect: r.insetBy(dx: 0.4, dy: 0.4), cornerRadius: 8, style: .continuous), with: down([.init(color: .white.opacity(0.8), location: 0), .init(color: .white.opacity(0.15), location: 0.6), .init(color: .white.opacity(0.35), location: 1)]), lineWidth: 0.8)
     }

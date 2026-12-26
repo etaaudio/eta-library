@@ -27,9 +27,10 @@ This app plays through macOS, so not bit-perfect.
 *   **Format**: high resolution first, each by artist, then year. DSD1024 to DSD64, then Hi-Res (lossless above 48 kHz or 16 bits, the highest sample rate first),
     CD (44.1 or 48 kHz, 16 bits), others and unknown. An album counts as the format most of its songs have.
 
-The glass bar below the covers is the whole library: dense where there are many albums, clear where there are few. By color it runs round the color wheel, then from white to black; by tempo from slow to fast; by genre and by format each has the same room. The bubble is where you are: drag it, and the covers follow.
+The glass bar below the covers is the whole library: dense where there are many albums, clear where there are few. By color it runs round the color wheel, then from white to black; by tempo from slow to fast; by genre and by format each has the same room. The bubble is where you are: drag it or scroll on the bar, and the covers follow.
 Click the bar to go there. Drag beside the bubble to show only those albums: it stretches over them. Drag beside it again, or click ✕, to show all of them.
-In the Genre and Format orders, the genre or format you are in is lit, and the bubble is as long as it: drag it to go through them. In all orders but Color, the bar has the color of the cover in the middle, and faintly the main colors of the albums around each place.
+In the Genre and Format orders, the genre or format you are in is lit, and the bubble is as long as it: drag it to go through them. In all orders but Color, the bar is plain glass with the main colors of the albums around each place.
+The bar keeps its colors while you scroll. The window takes the color of a cover once you stop there.
 
 Click the middle cover, or press Return, to open the album: its songs, and a button to play it. Click beside it, or press Escape, to go back to the covers.
 Dropping an album that is in the library already, its folder or its songs, opens it too.
