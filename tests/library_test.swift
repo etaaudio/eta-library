@@ -121,7 +121,19 @@ import ImageIO
             check(one([on("a", "Live in Paris", ["A"], cd), on("b", "Live in Tokyo", ["B"], cd, pic: pic(1, 9))]).count == 2 && one([on("a", "Live in Paris", ["A"], cd), on("b", "Live in Tokyo", ["B"], cd)]).count == 1, "covers that differ in a word or two are two, unless the titles say the same")
             check(one([on("a", "Volume 1", ["A"], cd), on("b", "Volume 10", ["B"], cd, pic: pic(1, 9))]).count == 2, "Volume 10 isn't Volume 1")
             check(one([plain, on("b", "Other", ["X"], cd, artist: "Shop"), on("c", "Third", ["Y"], cd, artist: "Else")]).count == 3, "the same picture on everything makes no one album")
-            check(one([plain, on("b", "Blue", ["B"], cd, pic: pic(2)), on("c", "Blue", ["C"], cd, pic: nil), on("e", "Blue", ["E"], cd, pic: Data())]).count == 4, "another cover, or none, is another album")
+            check(one([plain, on("b", "Blue", ["B"], cd, pic: pic(2)), on("e", "Blue", ["E"], cd, pic: Data())]).count == 3, "another cover is another album")
+            for c in ["0", "c"] {
+                let a = one([plain, on("b", "Blue", ["B"], cd, pic: pic(2)), on(c, "Blue", ["So What", "Freddie"], cd, pic: nil)])
+                check(a.count == 2 && a.allSatisfy { $0.look != nil && !$0.pictured.path.hasPrefix("/m/\(c)/") }, "a copy without its picture joins one of them, shows that cover, and keeps different ones apart")
+            }
+            check(one([on("a", "Blue", ["A"], cd, pic: nil), on("b", "Blue", ["A"], cd, pic: nil)]).count == 1 && one([on("a", "Blue", ["A"], cd, artist: "", pic: nil), on("b", "Blue", ["A"], cd, artist: "", pic: nil)]).count == 2, "two copies without a picture are one, if their artist is known")
+            g = one([on("m", "Pet Sounds (Mono)", ["A", "B"], cd), on("s", "Pet Sounds (Stereo)", ["A", "B"], cd)])
+            check(g.count == 1 && g[0].songs.count == 4 && g[0].versions.map(g[0].heading) == ["44.1 kHz / 16-bit · FLAC · Pet Sounds (Mono)", "44.1 kHz / 16-bit · FLAC · Pet Sounds (Stereo)"], "mono and stereo both stay, by name")
+            g = one([on("w2", "The Wall [Disc 2 of 2]", ["C"], cd), on("w1", "The Wall (Disc 1)", ["A", "B"], cd)]); check(g.count == 1 && g[0].title == "The Wall" && titles(g[0]) == ["A", "B", "C"], "discs with their number in the title are one album: \(g.map(\.title))")
+            check(one([on("a", "CD 1", ["A"], cd), on("b", "CD 2", ["B"], cd)])[0].title == "CD 1", "a name that is nothing else stays")
+            func old(_ a: Album, _ light: Double) -> Album { Album(id: a.id, songs: a.songs, look: Look(hue: 0.1, light: light)) }
+            let copy = on("b", "Blue", ["So What", "Freddie"], cd)
+            check(one([old(plain, 0.7267), old(copy, 0.7267)]).count == 1 && one([old(plain, 0.7267), old(copy, 0.7268)]).count == 2, "in an index from before that, exact copies are one at once")
             g = one([on("x", "Hits", ["C"], cd, artist: "Z", from: 3), on("y", "Hits", ["A"], cd, artist: "Y"), on("z", "Hits", ["B"], cd, artist: "X", from: 2)])
             check(g.count == 1 && titles(g[0]) == ["A", "B", "C"] && g[0].artist == "Various Artists" && g[0].versions == [0], "a compilation in a folder for each artist is one, in its order")
             g = one([on("cd2", "Box", ["C", "D"], cd), on("cd1", "Box", ["A", "B"], cd)]); check(titles(g[0]) == ["A", "B", "C", "D"], "discs stay one after the other")
@@ -139,6 +151,16 @@ import ImageIO
             let hidden = q.parts.first { p in p.songs[0].path != q.albums[0].songs[0].path }!
             check(q.album(of: [hidden.songs[0].url.deletingLastPathComponent()]) == q.albums[0].id, "a drop of the copy's folder opens it")
             q.show(hidden.id); check(q.opened == q.albums[0].id, "and so does its ID")
+            do {   // the index as 2.0.1 wrote it, opened while music plays: nothing is double from the start, and one read does for both
+                let was = index.appendingPathExtension("same2"); defer { try? fm.removeItem(at: was) }
+                var had = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]; had["small"] = nil; had["whole"] = nil
+                had["date"] = (had["dated"] as! [String]).map { var st = stat(); stat($0, &st); return Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9 }
+                try JSONSerialization.data(withJSONObject: had).write(to: was)
+                let o = MusicLibrary(file: was, wait: .zero), look = o.look; nonisolated(unsafe) var n = 0; o.look = { n += 1; return look($0, $1) }; o.playing = ["/other/song.flac"]
+                check(o.albums.count == 1 && o.parts.count == 2, "an older index shows no copies either")
+                await o.done(); check(n == 1 && o.parts.allSatisfy { $0.look?.small != nil && $0.look?.things != nil }, "and gets what it lacks while music plays, with \(n) read")
+                o.playing = nil; await o.done(); Things.only(nil)
+            }
             check(MusicLibrary(file: file).albums == q.albums && fm.fileExists(atPath: hidden.songs[0].path), "also at the next start, and no file is touched")
             try fm.removeItem(at: q.albums[0].songs[0].url.deletingLastPathComponent()); q.scan(everyFile: true); await q.done()
             check(q.albums.count == 1 && q.albums[0].songs.map(\.path) == hidden.songs.map(\.path), "with the first one deleted, the copy shows")
@@ -447,12 +469,12 @@ import ImageIO
         s.look = { if $0.path.contains(".stuck/") { Thread.sleep(forTimeInterval: 60) }; return look($0, $1) }
         s.hear = { u, n in if u.path.contains(".stuck/") { await onThread { Thread.sleep(forTimeInterval: 60) } }; return await hear(u, n) }
         var began = Date(); s.add([stuck]); await s.done()
-        check(s.albums.count == 20 && s.doing == nil && -began.timeIntervalSinceNow < 15, "covers and sounds that hang cost no song, and it ends: \(-began.timeIntervalSinceNow) s")
+        check(s.parts.count == 20 && s.albums.count == 1 && s.doing == nil && -began.timeIntervalSinceNow < 15, "covers and sounds that hang cost no song, and it ends: \(-began.timeIntervalSinceNow) s")
         s.scan(); try await Task.sleep(for: .seconds(0.7)); began = Date(); s.add([music.appending(path: "Red"), music.appending(path: "Blue")])
         while !s.albums.contains(where: { $0.look?.name == "Blue" }), -began.timeIntervalSinceNow < 10 { try await Task.sleep(for: .seconds(0.1)) }
         check(-began.timeIntervalSinceNow < 5, "music added meanwhile shows after \(-began.timeIntervalSinceNow) s"); await s.done()
         s.look = { _, _ in Look(hue: 0, light: 0.5) }; s.hear = { _, _ in Heard(bpm: 99) }; s.scan(); await s.done()
-        check(s.albums.filter { $0.look?.name == "Red" && $0.bpm == 99 }.count >= 20, "what hung is looked at and heard next time")
+        check(s.parts.filter { $0.look?.name == "Red" && $0.bpm == 99 }.count >= 20, "what hung is looked at and heard next time")
         let huge = CGContext(data: nil, width: 8000, height: 8000, bitsPerComponent: 8, bytesPerRow: 8000, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!.makeImage()!
         let at = stuck.appending(path: "0/cover.png"), png = CGImageDestinationCreateWithURL(at as CFURL, "public.png" as CFString, 1, nil)!
         CGImageDestinationAddImage(png, huge, nil); check(CGImageDestinationFinalize(png) && look(at.deletingLastPathComponent().appending(path: "01.flac"), nil) == nil, "a cover of 64 million pixels isn't opened")

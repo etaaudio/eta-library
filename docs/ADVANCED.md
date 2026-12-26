@@ -44,7 +44,9 @@ Dropping an album that is in the library already, its folder or its songs, opens
 Albums with the same cover show as one, if they have the same artist or the same title: a copy in another folder, a deluxe edition, or a compilation kept in a folder for each artist.
 A song that is there twice in the same file type, sample rate and bit depth shows once. The same album in another format stays, under its own heading, the best format first; Play plays that one. Your files are never changed.
 
-The cover may be another size or quality. If neither title begins with the other, it must be the same picture: concert series often change only a few small words. Covers from an older index are looked at once more.
+Discs with their number in the title, such as "(Disc 1)" and "(Disc 2)", become one album without the number. Two versions in the same format, such as mono and stereo, both stay and show their names. A copy without a picture joins the album with the same artist and title.
+
+The cover may be another size or quality. If neither title begins with the other, it must be the same picture: concert series often change only a few small words. With an older index, copies with the very same picture are one at once; the other covers are looked at once more, also while music plays.
 
 ## Search
 
