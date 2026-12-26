@@ -66,6 +66,7 @@ struct LibraryView: View {
             Picker("Sort by", selection: $order) { ForEach(Order.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().fixedSize()
             Menu {
                 Button("Add Folder…") { choose() }
+                Button("Look for Changed Files") { library.scan(everyFile: true) }.disabled(library.folders.isEmpty)
                 Button("Read Everything Again") { library.scan(again: true) }.disabled(library.folders.isEmpty)
                 if !library.folders.isEmpty { Section("Remove from Library") { ForEach(library.folders, id: \.self) { f in Button(f) { library.remove(f) } } } }
             } label: { Label("Folders", systemImage: library.missing.isEmpty ? "folder" : "exclamationmark.triangle") }

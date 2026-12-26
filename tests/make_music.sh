@@ -18,3 +18,4 @@ click 100 "Box/CD 2/01.m4a" -c:a alac -metadata title=B -metadata album=Box -met
 click 100 Aiff/01.aiff -write_id3v2 1 -metadata TBPM=133 -metadata title=C -metadata album=Aiff
 ffmpeg -v error -y -f lavfi -i "sine=440:d=40" Drone/01.wav 2>/dev/null || { mkdir -p Drone; ffmpeg -v error -y -f lavfi -i "sine=440:d=40" Drone/01.wav; }
 echo "not music" > Red/02.flac
+mkdir Blue/@eaDir; cp Blue/01.flac Blue/@eaDir/   # Synology's own folder, not an album
