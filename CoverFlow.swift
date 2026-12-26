@@ -132,10 +132,10 @@ struct LibraryView: View {
         }.lineLimit(1).padding(.horizontal, 28)
     }
 
-    /// By tempo its key, then its sample rate and its cover, each with its colour; then genre, tempo and year.
+    /// By tempo or key its key, then its sample rate and its cover, each with its colour; then genre, tempo and year.
     private func facts(_ a: Album) -> some View {
         HStack(spacing: 6) {
-            if order == .tempo, let k = a.key { CoverGlass.drop(nil, 11, own: CoverGlass.key(a)); Text("≈ " + Camelot.name(k)); Text("·") }
+            if order.keyed, let k = a.key { CoverGlass.drop(nil, 11, own: CoverGlass.key(a)); Text("≈ " + Camelot.name(k)); Text("·") }
             if let ink = CoverGlass.rate(a) { CoverGlass.drop(nil, 11, own: ink) }
             if let f = rate(a) { Text(f); Text("·") }
             if a.look?.hue != nil { CoverGlass.drop(a.look, 11) }
@@ -145,12 +145,12 @@ struct LibraryView: View {
 
     /// By format all of it, else only the rate, where that has a colour.
     private func rate(_ a: Album) -> String? {
-        if order != .format { return SoundFormat.tint(a.section) == nil ? nil : a.section }
+        if !order.rated { return SoundFormat.tint(a.section) == nil ? nil : a.section }
         return (a.format.isEmpty ? "No format" : a.format) + (a.section == "Other" || a.kind.isEmpty ? "" : " · " + a.kind)
     }
 
     private func line(_ a: Album) -> String {
-        let all = [a.genre.isEmpty ? order == .genre ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)]
+        let all = [a.genre.isEmpty ? order == .genre || order == .both ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)]
         return all.compactMap { $0 }.joined(separator: " · ")
     }
 

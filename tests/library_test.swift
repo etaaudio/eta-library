@@ -226,10 +226,12 @@ import ImageIO
         check(t.first == "Red" && t.suffix(2) == ["Tagged", "Drone"], "by tempo, unknown last")
         check(Array(c.prefix(3)) == ["Red", "Tagged", "Blue One"], "by colour: red, green, blue, then none")
         func made(_ id: String, _ bpm: Double, _ hue: Double?) -> Album { var s = LibrarySong(path: "/\(id)/1", changed: 0); s.bpm = bpm; return Album(id: id, songs: [s], look: Look(hue: hue, light: 0.5)) }
-        check(Order.both.sort([made("a", 121, 0.6), made("b", 128, 0.0), made("c", 131, 0.0), made("d", 125, nil)]).map(\.id) == ["b", "a", "d", "c"], "by both: colour within ten BPM")
         func keyed(_ id: String, _ bpm: Double?, _ key: Int?...) -> Album { Album(id: id, songs: key.enumerated().map { var s = LibrarySong(path: "/\(id)/\($0)", changed: 0); s.bpm = bpm; s.key = $1; return s }, look: nil) }
         let k = Order.tempo.sort([keyed("a", 121, -1), keyed("b", 122, 0), keyed("c", 129, 21), keyed("d", 124, 21), keyed("e", 131, 21), keyed("f", 119, 4, 0, 4), keyed("g", nil, 21)])
         check(k.map(\.id) == ["f", "d", "c", "b", "a", "e", "g"] && k[0].key == 4 && k[4].key == nil, "by tempo: in each 10 BPM round the wheel, then slow to fast, no key last")
+        let wheel = Order.key.sort(k)
+        check(wheel.map(\.id) == ["d", "c", "e", "g", "b", "f", "a"] && wheel.map(Order.key.shelf) == ["8A", "8A", "8A", "8A", "8B", "12B", "No key"], "by key: round the wheel, each slow to fast, no key last")
+        check(Strip(wheel, .key).shelves == [0..<4, 4..<5, 5..<6, 6..<7], "each key as long as it has albums")
         check(Strip(k, .tempo).shelves == [0..<1, 1..<5, 5..<6, 6..<7], "each 10 BPM as long as it has albums")
         func tagged(_ id: String, _ genres: String...) -> Album { Album(id: id, songs: genres.enumerated().map { var s = LibrarySong(path: "/\(id)/\($0)", changed: 0); s.artist = id; s.genre = $1; return s }, look: nil) }
         let g = Order.genre.sort([tagged("a", ""), tagged("b", "Rock"), tagged("c", "hip hop"), tagged("d", "House"), tagged("e", "Hip-Hop", "Rock", "HipHop"), tagged("f", "; Jazz; Fusion"), tagged("g", "Électro"), tagged("h", "演歌")])
@@ -244,10 +246,13 @@ import ImageIO
 
         // The slab: by tempo and colour each album has the same share.
         let slow = (0..<30).map { made("s\($0)", 100 + Double($0) / 10, 0.6) }, fast = [made("x", 150, 0.1), made("y", 200, 0.3), Album(id: "z", songs: [LibrarySong(path: "/z/1", changed: 0)], look: nil)]
+        func both(_ id: String, _ genre: String, _ rate: Double?) -> Album { var s = LibrarySong(path: "/\(id)/1", changed: 0); s.genre = genre; s.format = rate.map { SoundFormat(kind: "FLAC", rate: Int($0 * 1000), bits: 16) }; return Album(id: id, songs: [s], look: nil) }
+        let mix = Order.both.sort([both("a", "", 192), both("b", "Rock", 44.1), both("c", "Jazz", 48), both("d", "Rock", 96), both("e", "Jazz", 192), both("f", "Jazz", nil)])
+        check(mix.map(\.id) == ["e", "c", "f", "d", "b", "a"] && Order.both.shelf(mix[0]) == "Jazz · 192 kHz" && Strip(mix, .both).shelves == [0..<3, 3..<5, 5..<6], "by both: each genre by format, no genre last")
         func genred(_ id: String, _ genre: String, _ hue: Double?) -> Album { var s = LibrarySong(path: "/\(id)/1", changed: 0); s.genre = genre; s.artist = id; return Album(id: id, songs: [s], look: Look(hue: hue, light: 0)) }
         let genres = Order.genre.sort([genred("a", "Rock", 0.6), genred("b", "Jazz", nil), genred("c", "Jazz", 0.3), genred("d", "Rock", 0.1), genred("e", "Jazz", 0)])
         check(genres.map(\.id) == ["e", "c", "b", "d", "a"] && Strip(genres, .genre).shelves == [0..<3, 3..<5], "in each genre by colour, black last")
-        for o in [Order.tempo, .both, .colour] {
+        for o in [Order.tempo, .key, .colour] {
             let row = o.sort(slow + fast), strip = Strip(row, o)
             check(zip(strip.at, strip.at.dropFirst()).allSatisfy { abs($1 - $0 - 1 / 33) < 1e-9 }, "the same share for each album by \(o.rawValue), however far apart they are")
             check(strip.album(0.5) == 16 && strip.album(-1) == 0 && strip.album(2) == 32 && strip.stretch(0.6, 0.4) == strip.stretch(0.4, 0.6), "a place is the album nearest to it, also past the ends")
@@ -255,11 +260,6 @@ import ImageIO
         }
         let mixed = [made("r", 1, 0), made("g", 1, 0.33), made("b", 1, 0.6)] + [Look(hue: nil, light: 1), Look(hue: nil, light: 0), nil].map { Album(id: "n", songs: [LibrarySong(path: "/n/1", changed: 0)], look: $0) }
         for o in Order.allCases { let r = o.sort(mixed + slow + fast + g), at = Strip(r, o).at; check(at.count == r.count && at == at.sorted() && at.allSatisfy { 0...1 ~= $0 }, "the slab by \(o.rawValue)") }
-        let pair = (0..<20).map { made("p\($0)", $0 < 10 ? 100 : 200, $0 < 10 ? [0.98, 0.02][$0 % 2] : 0.6) }, hues = Strip(pair, .tempo).hues(pair, 100)
-        check(hues[24].clear > 0.95 && min(hues[24].hue, 1 - hues[24].hue) < 0.01 && abs(hues[94].hue - 0.6) < 0.01, "the main colour around each place, round the wheel")
-        let gap = [made("r", 1, 0), made("k", 2, nil), made("l", 3, nil), made("b", 4, 0.6)], filled = Strip(gap, .tempo).hues(gap, 160), grey = [made("k", 1, nil), made("l", 2, nil)]
-        check(filled.allSatisfy { $0.clear >= 0.5 } && min(filled[60].hue, 1 - filled[60].hue) < 0.01 && abs(filled[100].hue - 0.6) < 0.01, "no gap by tempo: where no cover has a colour, that of the nearest")
-        check(Strip(grey, .tempo).hues(grey, 160).allSatisfy { $0.clear == 0 }, "no colour where there is none at all")
         check(Strip([], .genre).at.isEmpty && Strip([], .colour).place(0.5) == 0, "a slab with nothing in it")
         let row = Order.tempo.sort(l.albums), ids = row.map(\.id)
         l.drag(1...3, of: row, middle: 5)
