@@ -75,6 +75,33 @@ int main(void)
     for (size_t i = 0; i < sizeof not / sizeof *not; i++) assert(eta_disc((const uint8_t *)not[i], strlen(not[i])) == 0);
     assert(eta_disc(S("CD 1 \xc3\xa9")) == -1);
     for (int i = 0; i < 100000; i++) { size_t n = any(12); uint8_t *t = made(n, "cdisk 1_-/\xc3", 12); eta_disc(t, n); eta_slash(t, n); free(t); }
+    {   /* the rules */
+        eta_term q[ETA_TERMS];
+        assert(eta_terms("miles  blue", q) == 2 && !q[0].kind && !strcmp(q[0].word, "miles") && q[1].kind == ETA_COLOURED && !strcmp(q[1].word, "blue") && !strcmp(q[1].alt, "blue"));
+        assert(eta_terms("artist:\"miles davis\" gray color:bl color:gray color:sky", q) == 5 && q[0].kind == ETA_ARTIST && !strcmp(q[0].word, "miles davis") && !strcmp(q[1].word, "grey") && !strcmp(q[1].alt, "gray"));
+        assert(!strcmp(q[2].word, "bl") && !q[2].alt[0] && !strcmp(q[3].word, "grey") && !strcmp(q[4].alt, "sky"));
+        assert(eta_terms("bpm: year:nan bpm:<nan bpm:x year:1950-1960 bpm:120 tempo:>140 bpm:118- x:y", q) == 5);
+        assert(q[0].lo == 1950 && q[0].hi == 1960 && q[1].lo == 118 && q[1].hi == 122 && q[2].lo > 140 && q[2].hi == INFINITY && q[3].lo == 118 && q[3].hi == 118 && !strcmp(q[4].word, "x:y"));
+        assert(eta_begins("kind of blue (legacy)", "kind of blue") && eta_begins("a", "a") && !eta_begins("volume 10", "volume 1") && !eta_begins("a", "ab"));
+        assert(eta_without_disc("The Wall (Disc 1)") == 8 && eta_without_disc("The Wall, CD two of 3") == 8 && eta_without_disc("Disc 1") == 6 && eta_without_disc("ABCD 1") == 6 && eta_without_disc("Discovery") == 9);
+        for (int k = 0, was = 0; k < 24; k++) { was |= 1 << eta_key_place(k); assert(k < 23 || was == (1 << 24) - 1); }
+        for (int k = 0; k < 200000; k++) {   /* anything typed: never past its end, and no more terms than fit */
+            char w[600];
+            size_t n = any(sizeof w);
+            for (size_t i = 0; i < n; i++) w[i] = "\"\"  ::<>-0129abcdeilmoprtuy\xE2\x80\x9C\xC2\xA0"[any(33)];
+            char *b = malloc(n + 1); memcpy(b, w, n); b[n] = 0;
+            assert(eta_terms(b, q) <= ETA_TERMS && eta_without_disc(b) <= n);
+            free(b);
+        }
+        /* the order is one: never a before b and b before a, and what is smaller than the smaller one is the smallest */
+        static const char *const W[] = { "", "a", "b", "c" };
+        for (int o = 0; o <= ETA_KEY; o++) for (int k = 0; k < 40000; k++) {
+            eta_sortable x[3];
+            for (int i = 0; i < 3; i++) x[i] = (eta_sortable){ W[any(3)], W[any(3)], W[1 + i], W[any(3)], any(3) * 63, any(3), any(4) ? any(5) / 9.0 : INFINITY, (int)any(5) - 1, any(3) ? 1950 + (int)any(3) : 0 };
+#define L(i, j) (eta_compare(o, &x[i], &x[j]) < 0)
+            assert(L(0, 1) != L(1, 0) && !eta_compare(o, x, x) && !(L(0, 1) && L(1, 2) && L(2, 0)) && !(L(1, 0) && L(2, 1) && L(0, 2)));
+        }
+    }
     puts("LibraryCore: ok");
     return 0;
 }

@@ -36,7 +36,7 @@ index-bench: $(PARTS) tests/index_bench.swift $(CORE)
 # The C alone, on Linux too.
 core-test:
 	@mkdir -p build
-	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/core_test.c -o build/core_test
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/core_test.c -o build/core_test -lm
 	build/core_test
 
 clean:

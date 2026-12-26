@@ -4,6 +4,8 @@
 #define _Nonnull
 #endif
 #include "LibraryCore.h"
+#include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef uint8_t v16 __attribute__((vector_size(16)));   /* one NEON or SSE register */
@@ -113,4 +115,176 @@ int eta_disc(const uint8_t *name, size_t n)
     while (i < n && name[i] >= '0' && name[i] <= '9') i++;
     if (i == digits) return 0;
     return i == n || !((small(name[i]) >= 'a' && small(name[i]) <= 'z') || name[i] == '_');
+}
+
+/* ---- the rules ---- */
+
+static bool digit(char c) { return c >= '0' && c <= '9'; }
+static bool letter(char c) { return (small((uint8_t)c) >= 'a' && small((uint8_t)c) <= 'z') || digit(c); }
+
+double eta_place(double hue, double light) { return hue >= 0 ? fmod(hue + 1.0 / 24, 1) : 2 - light; }
+int eta_key_place(int k) { return ((k % 12 + (k < 12 ? 0 : 3)) * 7 + 7) % 12 * 2 + (k < 12); }
+
+static int cmp(double x, double y) { return (x > y) - (x < y); }
+static int by_genre(const eta_sortable *a, const eta_sortable *b) { int c = !a->genre[0] - !b->genre[0]; return c ? c : strcmp(a->genre, b->genre); }
+int eta_compare(int order, const eta_sortable *a, const eta_sortable *b)
+{
+    double ta = a->bpm > 0 ? a->bpm : INFINITY, tb = b->bpm > 0 ? b->bpm : INFINITY;
+    int ka = a->key < 0 ? 24 : eta_key_place(a->key), kb = b->key < 0 ? 24 : eta_key_place(b->key), c = 0;
+    switch (order) {
+    case ETA_COLOUR: if (!(c = cmp(a->place, b->place))) c = cmp(ta, tb); break;
+    case ETA_TEMPO: if (!(c = cmp(floor(ta / 10), floor(tb / 10))) && !(c = ka - kb)) c = a->key < 0 ? cmp(a->place, b->place) : cmp(ta, tb); break;
+    case ETA_KEY: if (!(c = ka - kb)) c = cmp(ta, tb); break;
+    case ETA_GENRE: if (!(c = by_genre(a, b))) c = cmp(round(a->place * 1e4), round(b->place * 1e4)); break;   /* nearly the same colour: by artist */
+    case ETA_BOTH: if ((c = by_genre(a, b))) break; order = ETA_FORMAT;   /* fall through */
+    case ETA_FORMAT: c = cmp(b->worth, a->worth); break;
+    }
+    if (!c) c = strcmp(a->artist, b->artist);
+    if (!c && order == ETA_FORMAT) c = cmp(a->year ? a->year : 99999, b->year ? b->year : 99999);
+    if (!c) c = strcmp(a->title, b->title);
+    return c ? c : strcmp(a->id, b->id);
+}
+
+/* A quote's length at p, straight or curly, or a space's, also the wide one and the one that doesn't break; 0: none. */
+static size_t quote(const char *p) { return *p == '"' ? 1 : !strncmp(p, "\xE2\x80\x9C", 3) || !strncmp(p, "\xE2\x80\x9D", 3) ? 3 : 0; }
+static size_t space(const char *p) { return *p == ' ' || (*p >= '\t' && *p <= '\r') ? 1 : !strncmp(p, "\xC2\xA0", 2) ? 2 : !strncmp(p, "\xE3\x80\x80", 3) ? 3 : 0; }
+static void copy(char out[128], const char *s)
+{
+    size_t n = strlen(s);
+    if (n > 127) for (n = 127; n && ((uint8_t)s[n] & 0xC0) == 0x80;) n--;   /* no half letter */
+    memcpy(out, s, n); out[n] = 0;
+}
+
+static bool range(const char *s, double slack, double *lo, double *hi)
+{
+    char *e;
+    bool less = *s == '<', more = *s == '>';
+    if (!digit(s[less || more])) return false;   /* not "nan" either */
+    double a = strtod(s + (less || more), &e), b = a;
+    if (less || more) { *lo = less ? -INFINITY : nextafter(a, INFINITY); *hi = less ? nextafter(a, -INFINITY) : INFINITY; return !*e; }
+    if (*e == '-') { if (digit(e[1])) b = strtod(e + 1, &e); else e++; slack = 0; }   /* "1950-": only 1950 until the other one is there */
+    *lo = fmin(a, b) - slack; *hi = fmax(a, b) + slack;
+    return !*e;
+}
+
+static const char *const COLOURS[] = { "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white", "grey", "black" };
+static int coloured(const char *w, size_t n)   /* 2: a colour; 1: the start of one */
+{
+    int is = 0;
+    for (size_t i = 0; i < sizeof COLOURS / sizeof *COLOURS; i++) if (!strncmp(COLOURS[i], w, n) && (is = COLOURS[i][n] ? is ? is : 1 : 2) == 2) break;
+    return is;
+}
+
+int eta_terms(const char *q, eta_term *out)
+{
+    static const struct { const char *name; int kind; } F[] = { { "artist:", ETA_ARTIST }, { "title:", ETA_TITLE }, { "album:", ETA_ALBUM }, { "genre:", ETA_SONG_GENRE }, { "composer:", ETA_COMPOSER },
+        { "cover:", ETA_THING }, { "format:", ETA_SOUND }, { "bpm:", ETA_BPM }, { "tempo:", ETA_BPM }, { "year:", ETA_YEAR }, { "color:", ETA_COLOURED }, { "colour:", ETA_COLOURED } };
+    int n = 0;
+    while (*q && n < ETA_TERMS) {
+        char w[512];
+        size_t k = 0, l;
+        for (bool in = false; *q; q += l) {   /* quotes keep words together */
+            if ((l = quote(q))) { in = !in; continue; }
+            if ((l = space(q)) && !in) { q += l; break; }
+            if (!l) l = 1;
+            if (k + l < sizeof w) { memcpy(w + k, q, l); k += l; }
+        }
+        w[k] = 0;
+        if (!k) continue;
+        eta_term *t = &out[n];
+        memset(t, 0, sizeof *t);
+        const char *v = w;
+        for (size_t i = 0; i < sizeof F / sizeof *F && !t->kind; i++) if (!strncmp(w, F[i].name, strlen(F[i].name))) { t->kind = F[i].kind; v = w + strlen(F[i].name); }
+        if (t->kind && !*v) continue;   /* a field that isn't finished yet ("bpm:") finds everything */
+        copy(t->word, v);
+        if ((t->kind == ETA_BPM && !range(v, 2, &t->lo, &t->hi)) || (t->kind == ETA_YEAR && !range(v, 0, &t->lo, &t->hi))) continue;   /* heard tempos are a little off */
+        if (!t->kind || t->kind == ETA_COLOURED) {
+            const char *c = strcmp(v, "gray") ? v : "grey";
+            int is = coloured(c, strlen(c));
+            if (t->kind || is == 2) { t->kind = ETA_COLOURED; if (is != 1) copy(t->alt, v); copy(t->word, c); }   /* half typed, only covers: "bl" is in too many words */
+        }
+        n++;
+    }
+    return n;
+}
+
+bool eta_begins(const char *l, const char *s)
+{
+    size_t n = strlen(s);
+    if (strncmp(l, s, n)) return false;
+    const uint8_t *c = (const uint8_t *)l + n;
+    if (*c < 128) return !letter((char)*c);
+    return (*c == 0xC2 && c[1] == 0xA0) || (*c == 0xE2 && c[1] == 0x80) || (*c == 0xE3 && c[1] == 0x80) || (*c == 0xEF && c[1] == 0xBC && c[2] < 0x90);   /* a space, a dash or a quote; a bracket as in Japanese */
+}
+
+/* The end of [\s,:-]*[(\[]?\b(cd|dis[ck])[ _-]*(\d+|one|two|three|four)( of \d+)?[)\]]?$ */
+static bool disc_ends(const char *p)
+{
+    static const char *const N[] = { "one", "two", "three", "four" };
+    char w[40];
+    size_t n = strlen(p), i, k;
+    if (n >= sizeof w) return false;
+    for (i = 0; i <= n; i++) w[i] = (char)small((uint8_t)p[i]);
+    if (!strncmp(w, "cd", 2)) i = 2; else if (!strncmp(w, "disc", 4) || !strncmp(w, "disk", 4)) i = 4; else return false;
+    i += strspn(w + i, " _-");
+    if ((k = strspn(w + i, "0123456789"))) i += k;
+    else { for (k = 0; k < 4 && strncmp(w + i, N[k], strlen(N[k])); k++) {} if (k == 4) return false; i += strlen(N[k]); }
+    if (!strncmp(w + i, " of ", 4) && (k = strspn(w + i + 4, "0123456789"))) i += 4 + k;
+    if (w[i] == ')' || w[i] == ']') i++;
+    return !w[i];
+}
+size_t eta_without_disc(const char *t)
+{
+    size_t n = strlen(t);
+    for (size_t i = 0; i < n; i++) {
+        if ((i && (letter(t[i - 1]) || t[i - 1] == '_' || (t[i - 1] & 0x80))) || !disc_ends(t + i)) continue;
+        if (i && (t[i - 1] == '(' || t[i - 1] == '[')) i--;
+        while (i && strchr(" \t,:-", t[i - 1])) i--;
+        return i ? i : n;
+    }
+    return n;
+}
+
+/* The same cover in another size or quality stays within 30 in every spot, different covers are above 130; but those with only a few small words changed can be
+ * as near as 0 to 17: so 32 where one title is the start of the other, else 3. */
+static bool alike(const eta_cover *a, const eta_cover *b)
+{
+    if (!a->seen || !b->seen) return a->artist[0] && !strcmp(a->title, b->title) && !strcmp(a->artist, b->artist);   /* a copy without its picture */
+    if (!a->small || !b->small) return a->hue == b->hue && a->light == b->light;   /* to the last digit: the same picture */
+    int limit = eta_begins(b->title, a->title) ? 32 : 3;
+    for (int i = 0; i < ETA_SPOTS; i++) if (abs(a->small[i] - b->small[i]) > limit) return false;
+    return true;
+}
+typedef struct { const char *key; const eta_cover *c; int by, i; } named;
+static int by_name(const void *a, const void *b)   /* those with a cover first, then the shortest title: the others may begin with it */
+{
+    const named *x = a, *y = b;
+    int c = x->by - y->by;
+    if (!c) c = strcmp(x->key, y->key);
+    if (!c) c = y->c->seen - x->c->seen;
+    if (!c) c = cmp((double)strlen(x->c->title), (double)strlen(y->c->title));
+    return c ? c : strcmp(x->c->id, y->c->id);
+}
+static int root_of(const int *into, int i) { while (into[i] != i) i = into[i]; return i; }
+bool eta_together(const eta_cover *all, int n, int *root)
+{
+    named *g = malloc(((size_t)n + 1) * 2 * sizeof *g);
+    int *firsts = malloc(((size_t)n + 1) * 2 * sizeof *firsts), k = 0, nf = 0;
+    bool ok = g && firsts;
+    for (int i = 0; i < n; i++) {
+        root[i] = i;
+        if (!ok) continue;
+        g[k++] = (named){ all[i].title, &all[i], 0, i };
+        if (all[i].artist[0]) g[k++] = (named){ all[i].artist, &all[i], 1, i };
+    }
+    if (ok) qsort(g, (size_t)k, sizeof *g, by_name);
+    for (int i = 0; ok && i < k; i++) {
+        if (i && (g[i].by != g[i - 1].by || strcmp(g[i].key, g[i - 1].key))) nf = 0;
+        int f = 0;
+        while (f < nf && !alike(g[firsts[f]].c, g[i].c)) f++;
+        if (f < nf) root[root_of(root, g[i].i)] = root_of(root, g[firsts[f]].i); else firsts[nf++] = i;
+    }
+    for (int i = 0; ok && i < n; i++) root[i] = root_of(root, i);
+    free(g); free(firsts);
+    return ok;
 }
