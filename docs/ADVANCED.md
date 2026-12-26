@@ -37,6 +37,13 @@ The bar keeps its colors while you scroll. The window takes the color of a cover
 Click the middle cover, or press Return, to open the album: its songs, and a button to play it. Click beside it, or press Escape, to go back to the covers.
 Dropping an album that is in the library already, its folder or its songs, opens it too.
 
+## Albums with the same cover
+
+Albums with the same cover show as one, if they have the same artist or the same title: a copy in another folder, a deluxe edition, or a compilation kept in a folder for each artist.
+A song that is there twice in the same file type, sample rate and bit depth shows once. The same album in another format stays, under its own heading, the best format first; Play plays that one. Your files are never changed.
+
+The cover may be another size or quality. If neither title begins with the other, it must be the same picture: concert series often change only a few small words. Covers from an older index are looked at once more.
+
 ## Search
 
 Every word must be in the song's title, artist, album, genre, composer, year or file name; capitals and accents don't matter.
@@ -114,7 +121,7 @@ DSD files have no tempo, key or length here: macOS can't decode them, and their 
 
 ## For programmers
 
-`Library.swift` (reading and keeping the index), `Albums.swift` (songs, albums, search and order: reads no files, needs no Mac), `LibraryCore.c` (its innermost loops, in C), `FolderScan.swift` (many files at once), `FLACHeader.swift` (tags and cover), `SoundFormat.swift` (sample rate and bit depth), `Tempo.swift` (listening) `CoverFlow.swift` (the view) and `SearchBubble.swift` (the search in a bar), to compile into the player:
+`Library.swift` (reading and keeping the index), `Albums.swift` (songs, albums, search and order: reads no files, needs no Mac), `SameCover.swift` (which albums are one), `LibraryCore.c` (its innermost loops, in C), `FolderScan.swift` (many files at once), `FLACHeader.swift` (tags and cover), `SoundFormat.swift` (sample rate and bit depth), `Tempo.swift` (listening) `CoverFlow.swift` (the view) and `SearchBubble.swift` (the search in a bar), to compile into the player:
 
 ```swift
 @StateObject var library = MusicLibrary()
