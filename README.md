@@ -3,10 +3,10 @@
 The music library for ETA's players: your albums as a row of covers to flick through, sorted by tempo, by color or by both, with a
 search that looks through every tag.
 
-**Status (2026-12-25):** new. Runs as a small Mac app of its own; [ETA Player](https://github.com/etaaudio/ETA) doesn't use it yet.
+**Status (2026-12-25):** new. Part of [ETA Player](https://github.com/etaaudio/ETA) on the Mac from its next version on; also runs as a small app of its own.
 
 ```
-eta-library ─▶ ETA Player (planned)
+eta-library ─▶ ETA Player
 ```
 
 ## Try it
@@ -44,5 +44,6 @@ LibraryView(library: library) { urls, first in /* play urls, starting with numbe
 
 They need ETA Player's `Cover.swift`, `CoverHue.swift` and `DSDTags.swift`. `from-eta/` has unchanged copies from ETA `fae0043` for this
 repo's own app and tests; a player that has them leaves these out. `make test` needs ffmpeg.
+`python3 tests/many_albums.py <new folder>` makes 1,000 albums to flick through.
 
 MIT, see `LICENSE`.

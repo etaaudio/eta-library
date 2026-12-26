@@ -41,7 +41,7 @@ import Foundation
         let t = Order.tempo.sort(l.albums).map(\.title), c = Order.colour.sort(l.albums).map(\.title)
         check(t.first == "Red" && t.suffix(2) == ["Tagged", "Drone"], "by tempo, unknown last")
         check(Array(c.prefix(3)) == ["Red", "Tagged", "Blue One"], "by colour: red, green, blue, then none")
-        func made(_ id: String, _ bpm: Double, _ hue: Double?) -> Album { var s = Song(path: "/\(id)/1", changed: 0); s.bpm = bpm; return Album(id: id, songs: [s], look: Look(hue: hue, light: 0.5)) }
+        func made(_ id: String, _ bpm: Double, _ hue: Double?) -> Album { var s = LibrarySong(path: "/\(id)/1", changed: 0); s.bpm = bpm; return Album(id: id, songs: [s], look: Look(hue: hue, light: 0.5)) }
         check(Order.both.sort([made("a", 121, 0.6), made("b", 128, 0.0), made("c", 131, 0.0), made("d", 125, nil)]).map(\.id) == ["b", "a", "d", "c"], "by both: colour within ten BPM")
         let c2 = CGContext(data: nil, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 400, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         c2.setFillColor(.white); c2.fill(CGRect(x: 0, y: 0, width: 100, height: 100))

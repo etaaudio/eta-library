@@ -7,18 +7,17 @@ struct LibraryView: View {
     let play: ([URL], Int) -> Void
 
     @AppStorage("libraryOrder") private var order = Order.tempo
-    @State private var query = ""
     @State private var shown: [Album] = []
     @State private var at = 0.0            // where the row is: 2.5 is between the third and the fourth cover
-    @State private var picked: Album.ID?   // where you went: stays in the middle when the order changes
     @State private var from: Double?       // where a drag began
-    @State private var picks = Set<Song.ID>()
+    @State private var picks = Set<LibrarySong.ID>()
     @State private var settle: Task<Void, Never>?
     @State private var wheel: Any?
     @State private var over = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
 
+    private var query: String { library.query }
     private var middle: Int { min(max(Int(at.rounded()), 0), max(shown.count - 1, 0)) }
     private var album: Album? { shown.indices.contains(middle) ? shown[middle] : nil }
 
@@ -27,10 +26,10 @@ struct LibraryView: View {
             top
             if let album {
                 GeometryReader { g in row(side: min(g.size.height / 1.3, g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
-                    .frame(minHeight: 200)
+                    .frame(minHeight: 150)
                 about(album)
                 Shelves(albums: shown, middle: middle) { go(Double($0), animated: false) }.frame(height: 34).padding(.horizontal, 28).padding(.top, 14)
-                songs(album).frame(minHeight: 130, idealHeight: 200, maxHeight: 240)
+                songs(album).frame(minHeight: 70, idealHeight: 170, maxHeight: 190)
             } else { empty.frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .background { floor.ignoresSafeArea().animation(still ? nil : .easeInOut(duration: 0.6), value: album?.id) }
@@ -38,7 +37,7 @@ struct LibraryView: View {
         .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil }
         .onChange(of: library.albums) { sort() }
         .onChange(of: order) { sort() }
-        .onChange(of: query) { sort() }
+        .onChange(of: library.query) { sort() }
         .onChange(of: album?.id) { picks = [] }
         .dropDestination(for: URL.self) { urls, _ in
             let dirs = urls.filter(\.hasDirectoryPath); library.add(dirs); return !dirs.isEmpty
@@ -57,14 +56,14 @@ struct LibraryView: View {
         HStack(spacing: 12) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search", text: $query, prompt: Text("Search, or bpm:118-126  color:blue  year:1970-1979")).textFieldStyle(.plain).onExitCommand { query = "" }
+                TextField("Search", text: $library.query, prompt: Text("Search, or bpm:118-126  color:blue  year:1970-1979")).textFieldStyle(.plain).onExitCommand { library.query = "" }
                 if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear Search")
+                    Button { library.query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear Search")
                 }
             }
             .padding(.horizontal, 10).frame(maxWidth: 420, minHeight: 30).background(.primary.opacity(0.08), in: Capsule())
             .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959")
-            Spacer(minLength: 0)
+            Spacer(minLength: 0).layoutPriority(-1)
             if let d = library.doing { ProgressView().controlSize(.small); Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
             Picker("Sort by", selection: $order) { ForEach(Order.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().fixedSize()
             Menu {
@@ -124,7 +123,7 @@ struct LibraryView: View {
             }.lineLimit(1).monospacedDigit().opacity(fit.contains(s.id) ? 1 : 0.4)
         }
         .listStyle(.inset).scrollContentBackground(.hidden).padding(.horizontal, 14).padding(.top, 8)
-        .contextMenu(forSelectionType: Song.ID.self) { ids in Button("Play") { playSong(a, ids) } } primaryAction: { playSong(a, $0) }
+        .contextMenu(forSelectionType: LibrarySong.ID.self) { ids in Button("Play") { playSong(a, ids) } } primaryAction: { playSong(a, $0) }
     }
 
     @ViewBuilder private var empty: some View {
@@ -140,13 +139,13 @@ struct LibraryView: View {
     private func go(_ to: Double, animated: Bool = true) {
         let to = min(max(to, 0), Double(max(shown.count - 1, 0)))
         withAnimation(animated && !still ? .spring(duration: 0.45, bounce: 0.1) : nil) { at = to }
-        picked = album?.id
+        library.picked = album?.id
     }
 
     private func sort() {
         let s = Search(query)
         shown = order.sort(s.terms.isEmpty ? library.albums : library.albums.filter { !s.songs(in: $0).isEmpty })
-        at = Double(shown.firstIndex { $0.id == picked } ?? 0)   // not found in this search: the first, and back to it afterwards
+        at = Double(shown.firstIndex { $0.id == library.picked } ?? 0)   // not found in this search: the first, and back to it afterwards
     }
 
     /// Over the covers, two fingers or a wheel move the row; it comes to rest on a cover.
@@ -160,7 +159,7 @@ struct LibraryView: View {
     }
 
     private func playAlbum() { if let a = album { play(a.songs.map(\.url), 0) } }
-    private func playSong(_ a: Album, _ ids: Set<Song.ID>) { if let i = a.songs.firstIndex(where: { ids.contains($0.id) }) { play(a.songs.map(\.url), i) } }
+    private func playSong(_ a: Album, _ ids: Set<LibrarySong.ID>) { if let i = a.songs.firstIndex(where: { ids.contains($0.id) }) { play(a.songs.map(\.url), i) } }
 
     private func choose() {
         let o = NSOpenPanel()

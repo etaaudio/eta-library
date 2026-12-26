@@ -5,7 +5,7 @@ import AppKit
 import AudioToolbox
 import AVFoundation
 
-struct Song: Codable, Hashable, Identifiable {
+struct LibrarySong: Codable, Hashable, Identifiable {
     var path: String, changed: Double
     var title = "", artist = "", album = "", albumArtist = "", genre = "", composer = ""
     var year: Int?, track: Int?, seconds = 0.0
@@ -22,11 +22,11 @@ struct Look: Codable, Hashable {
 
 struct Album: Identifiable, Hashable {
     let id: String
-    var title: String, artist: String, songs: [Song], look: Look?
+    var title: String, artist: String, songs: [LibrarySong], look: Look?
     var bpm: Double?, heard = false
     var text: [String] = []   // for each song, what a search looks through
 
-    init(id: String, songs: [Song], look: Look?) {
+    init(id: String, songs: [LibrarySong], look: Look?) {
         self.id = id; self.look = look
         self.songs = songs.sorted { ($0.folder, $0.track ?? 0, $0.path) < ($1.folder, $1.track ?? 0, $1.path) }
         let s = self.songs[0], artists = Set(songs.map(\.artist))
@@ -39,14 +39,14 @@ struct Album: Identifiable, Hashable {
         text = self.songs.map { Search.plain([$0.title, $0.artist, $0.album, $0.albumArtist, $0.genre, $0.composer, $0.year.map(String.init) ?? "", $0.url.lastPathComponent].joined(separator: "\n")) }
     }
 
-    static func gather(_ songs: some Sequence<Song>, looks: [String: Look]) -> [Album] {
+    static func gather(_ songs: some Sequence<LibrarySong>, looks: [String: Look]) -> [Album] {
         Dictionary(grouping: songs, by: \.albumID).map { Album(id: $0, songs: $1, look: looks[$0]) }
     }
 }
 
 extension Array { var middle: Element? { isEmpty ? nil : self[count / 2] } }
 
-extension Song {
+extension LibrarySong {
     var folder: String { (path as NSString).deletingLastPathComponent }
     /// Songs with the same album name in the same folder; "CD 1" and "Disc 2" folders count as the one they are in.
     var albumID: String {
@@ -58,8 +58,8 @@ extension Song {
     static let kinds: Set<String> = ["flac", "m4a", "alac", "wav", "wave", "aif", "aiff", "aifc", "caf", "dsf", "dff"]   // what ETA Player plays
 
     /// The song's tags and length.
-    static func read(_ url: URL, changed: Double) async -> Song {
-        var s = Song(path: url.path, changed: changed)
+    static func read(_ url: URL, changed: Double) async -> LibrarySong {
+        var s = LibrarySong(path: url.path, changed: changed)
         let named = DSDTags.fromName(url)
         if ["dsf", "dff"].contains(url.pathExtension.lowercased()) {   // ponytail: no tempo, year or length for DSD, DSDTags doesn't read them
             let t = DSDTags.read(url)
@@ -106,7 +106,7 @@ extension Song {
 /// "miles blue": albums with a song that has every word somewhere in its tags or file name.
 /// Also `artist:"miles davis"`, `title:`, `album:`, `genre:`, `composer:`, `year:1959` or `1950-1960`, `bpm:120`, `118-126`, `>140`, and `color:blue`.
 struct Search {
-    enum Term { case word(String), field(KeyPath<Song, String>, String), artist(String), bpm(ClosedRange<Double>), year(ClosedRange<Double>), colour(String) }
+    enum Term { case word(String), field(KeyPath<LibrarySong, String>, String), artist(String), bpm(ClosedRange<Double>), year(ClosedRange<Double>), colour(String) }
     var terms: [Term] = []
 
     static func plain(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil) }
@@ -143,7 +143,7 @@ struct Search {
     }
 
     /// The songs of the album that fit.
-    func songs(in a: Album) -> [Song] { terms.isEmpty ? a.songs : a.songs.indices.filter { fits(a, $0) }.map { a.songs[$0] } }
+    func songs(in a: Album) -> [LibrarySong] { terms.isEmpty ? a.songs : a.songs.indices.filter { fits(a, $0) }.map { a.songs[$0] } }
 
     private func fits(_ a: Album, _ i: Int) -> Bool {
         let s = a.songs[i]
@@ -216,7 +216,11 @@ enum Order: String, CaseIterable, Identifiable {
     @Published private(set) var missing: [String] = []   // folders that can't be read now: a NAS that is off
     @Published private(set) var folders: [String] = []
 
-    private struct Kept: Codable { var folders: [String] = [], songs: [String: Song] = [:], looks: [String: Look] = [:] }
+    // Where the view is, so that it is there again after another one took its place.
+    @Published var query = ""
+    var picked: Album.ID?   // the album you went to: stays in the middle when the order changes
+
+    private struct Kept: Codable { var folders: [String] = [], songs: [String: LibrarySong] = [:], looks: [String: Look] = [:] }
     private var kept = Kept()
     private let file: URL
     private var work: Task<Void, Never>?, shown = Date.distantPast
@@ -260,7 +264,7 @@ enum Order: String, CaseIterable, Identifiable {
         missing = gone
         kept.songs = kept.songs.filter { s in found[s.key] != nil || gone.contains { Self.inside(s.key, $0) } }   // a NAS that is off keeps its songs
         let new = found.filter { kept.songs[$0.key]?.changed != $0.value }.sorted { $0.key < $1.key }
-        await each(new, "Reading tags", { await Song.read(URL(fileURLWithPath: $0.key), changed: $0.value) }) { self.kept.songs[$0.path] = $0 }
+        await each(new, "Reading tags", { await LibrarySong.read(URL(fileURLWithPath: $0.key), changed: $0.value) }) { self.kept.songs[$0.path] = $0 }
 
         let ids = Set(kept.songs.values.map(\.albumID))
         kept.looks = kept.looks.filter { ids.contains($0.key) }
@@ -310,7 +314,7 @@ enum Order: String, CaseIterable, Identifiable {
             var failed = false
             let all = FileManager.default.enumerator(at: URL(fileURLWithPath: d), includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) { _, _ in failed = true; return true }
             while let u = all?.nextObject() as? URL, !Task.isCancelled {
-                guard Song.kinds.contains(u.pathExtension.lowercased()) else { continue }
+                guard LibrarySong.kinds.contains(u.pathExtension.lowercased()) else { continue }
                 found[u.path] = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? 0
             }
             if failed { gone.append(d) }   // part of it couldn't be read: forget nothing there
