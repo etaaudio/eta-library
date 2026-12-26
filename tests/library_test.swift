@@ -49,6 +49,23 @@ import Foundation
         check(Look.of(c2.makeImage()!).name == "White", "a white cover with a little gold is white")
         check(Look(hue: 0.99, light: 0).name == "Red", "red goes round the wheel")
 
+        // The strip: 10 albums of 26 points in the middle of 300, so from 20 to 280.
+        let strip = Strip(width: 300, count: 10)
+        check(strip.stretch(50, 130) == 1...4 && strip.stretch(130, 50) == 1...4, "a stretch of the strip, dragged either way")
+        check(strip.stretch(-40, 900) == 0...9 && Strip(width: 500, count: 1000).stretch(100, 101) == 200...202, "past its ends, and with thin lines")
+        let row = Order.tempo.sort(l.albums), ids = row.map(\.id)
+        l.drag(1...3, of: row, middle: 5)
+        check(l.narrow(row).map(\.id) == Array(ids[1...3]) && l.picked == ids[3], "shows only the selected albums, at the one nearest to where it was")
+        check(l.nearest(0, in: row) == ids[1] && l.nearest(2, in: row) == ids[2], "a click outside goes to the nearest selected one")
+        check(l.narrow(row.reversed()).map(\.id) == ids[1...3].reversed(), "another order keeps the selection")
+        check(l.narrow(Array(row[3...])).map(\.id) == [ids[3]] && l.narrow([]).isEmpty && l.chosen.count == 3, "so does a search with one of them, or with nothing")
+        l.drag(0...1, of: row, middle: 2)
+        check(l.chosen.isEmpty && l.narrow(row) == row && l.picked == ids[2], "a second drag shows all again, at the same album")
+        l.drag(1...3, of: row, middle: 2)
+        check(l.narrow(Array(row[4...])).map(\.id) == Array(ids[4...]) && l.chosen.isEmpty, "a search with other albums clears it")
+        l.drag(1...3, of: row, middle: 2); l.show(ids[5])
+        check(l.narrow(row) == row && l.picked == ids[5], "a dropped album shows whatever was selected")
+
         // Opened again: only folders that changed are read, and nothing is written when none did.
         func written() -> Date { try! FileManager.default.attributesOfItem(atPath: index.path)[.modificationDate] as! Date }
         func age(_ f: String) throws { try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -60)], ofItemAtPath: music.appending(path: f).path) }

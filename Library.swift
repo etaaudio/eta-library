@@ -213,6 +213,16 @@ enum Order: String, CaseIterable, Identifiable {
     }
 }
 
+/// Where the albums are on the strip below the covers: lines side by side, in the middle when they don't fill it.
+struct Strip {
+    let width: CGFloat, count: Int
+    var line: CGFloat { min(width / CGFloat(max(count, 1)), 26) }
+    var left: CGFloat { (width - line * CGFloat(count)) / 2 }
+
+    func album(_ x: CGFloat) -> Int { line > 0 ? min(max(Int((x - left) / line), 0), count - 1) : 0 }
+    func stretch(_ a: CGFloat, _ b: CGFloat) -> ClosedRange<Int> { album(min(a, b))...album(max(a, b)) }
+}
+
 // MARK: - The library
 
 @MainActor final class MusicLibrary: ObservableObject {
@@ -225,9 +235,29 @@ enum Order: String, CaseIterable, Identifiable {
     @Published var query = ""
     var picked: Album.ID?   // the album you went to: stays in the middle when the order changes
     @Published private(set) var asked = 0
+    @Published var chosen: Set<Album.ID> = []   // the albums selected on the strip; none: all of them show
 
     /// Goes to this album, as soon as it is read.
-    func show(_ id: Album.ID) { query = ""; picked = id; asked += 1 }
+    func show(_ id: Album.ID) { query = ""; chosen = []; picked = id; asked += 1 }
+
+    /// A drag along the strip selects this stretch of the row; with a selection, it undoes that instead. Stays as near as it can to number `middle`.
+    func drag(_ stretch: ClosedRange<Int>, of row: [Album], middle: Int) {
+        chosen = chosen.isEmpty ? Set(row[stretch].map(\.id)) : []
+        picked = nearest(middle, in: row)
+    }
+
+    /// What shows of the row. A selection with nothing in it is cleared, but not by a search that finds nothing: that may be half typed ("year:19").
+    func narrow(_ row: [Album]) -> [Album] {
+        if row.isEmpty || chosen.isEmpty { return row }
+        let some = row.filter { chosen.contains($0.id) }
+        if some.isEmpty { chosen = []; return row }
+        return some
+    }
+
+    /// The album that shows nearest to number `i` of the row.
+    func nearest(_ i: Int, in row: [Album]) -> Album.ID? {
+        row.indices.filter { chosen.isEmpty || chosen.contains(row[$0].id) }.min { abs($0 - i) < abs($1 - i) }.map { row[$0].id }
+    }
 
     private struct Kept: Codable, Equatable {
         var folders: [String] = [], songs: [String: LibrarySong] = [:], looks: [String: Look] = [:]

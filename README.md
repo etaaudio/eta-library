@@ -22,6 +22,7 @@ This app plays through macOS, so not bit-perfect.
 *   **Tempo + Color**: shelves of 10 BPM, each by color.
 
 The strip below the covers is the whole library: each line has its cover's color, and is higher the faster the album is.
+Click it to go there. Drag along it to show only those albums; drag again, or click ✕, to show all of them.
 
 ## Search
 

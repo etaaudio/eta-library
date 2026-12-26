@@ -9,7 +9,8 @@ struct LibraryView: View {
     var drop: (([URL]) -> Void)?
 
     @AppStorage("libraryOrder") private var order = Order.tempo
-    @State private var shown: [Album] = []
+    @State private var found: [Album] = []   // the whole row: what the search finds, in order
+    @State private var shown: [Album] = []   // of these the selected ones, or all
     @State private var at = 0.0            // where the row is: 2.5 is between the third and the fourth cover
     @State private var from: Double?       // where a drag began
     @State private var picks = Set<LibrarySong.ID>()
@@ -22,6 +23,7 @@ struct LibraryView: View {
     private var query: String { library.query }
     private var middle: Int { min(max(Int(at.rounded()), 0), max(shown.count - 1, 0)) }
     private var album: Album? { shown.indices.contains(middle) ? shown[middle] : nil }
+    private var place: Int { found.firstIndex { $0.id == album?.id } ?? 0 }   // the middle one's in the whole row
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,8 +31,12 @@ struct LibraryView: View {
             if let album {
                 GeometryReader { g in row(side: min(g.size.height / 1.3, g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
                     .frame(minHeight: 150)
-                about(album)
-                Shelves(albums: shown, middle: middle) { go(Double($0), animated: false) }.frame(height: 34).padding(.horizontal, 28).padding(.top, 14)
+                about(album).frame(maxWidth: .infinity).overlay(alignment: .bottomLeading) { if !library.chosen.isEmpty { selection } }
+                Shelves(albums: found, chosen: library.chosen, middle: place) { i in
+                    let id = library.nearest(i, in: found)
+                    if let i = shown.firstIndex(where: { $0.id == id }) { go(Double(i), animated: false) }
+                } drag: { library.drag($0, of: found, middle: place) }
+                    .frame(height: 34).padding(.horizontal, 28).padding(.top, 14)
                 songs(album).frame(minHeight: 70, idealHeight: 170, maxHeight: 190)
             } else { empty.frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
@@ -41,6 +47,7 @@ struct LibraryView: View {
         .onChange(of: order) { sort() }
         .onChange(of: library.query) { sort() }
         .onChange(of: library.asked) { sort() }
+        .onChange(of: library.chosen) { sort() }
         .onChange(of: album?.id) { picks = [] }
         .dropDestination(for: URL.self) { urls, _ in
             if let drop { drop(urls); return true }
@@ -114,6 +121,13 @@ struct LibraryView: View {
         }.lineLimit(1).padding(.horizontal, 28)
     }
 
+    private var selection: some View {
+        HStack(spacing: 6) {
+            Text("\(shown.count.formatted()) of \(found.count.formatted()) albums").monospacedDigit()
+            Button { library.picked = album?.id; library.chosen = [] } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).accessibilityLabel("Clear Selection")
+        }.font(.callout).foregroundStyle(.secondary).padding(.leading, 28)
+    }
+
     private func bpm(_ b: Double, _ heard: Bool) -> String { "\(heard ? "≈ " : "")\(Int(b.rounded())) BPM" }
 
     private func songs(_ a: Album) -> some View {
@@ -149,7 +163,8 @@ struct LibraryView: View {
 
     private func sort() {
         let s = Search(query)
-        shown = order.sort(s.terms.isEmpty ? library.albums : library.albums.filter { !s.songs(in: $0).isEmpty })
+        found = order.sort(s.terms.isEmpty ? library.albums : library.albums.filter { !s.songs(in: $0).isEmpty })
+        shown = library.narrow(found)
         at = Double(shown.firstIndex { $0.id == library.picked } ?? 0)   // not found in this search: the first, and back to it afterwards
     }
 
@@ -227,24 +242,30 @@ struct CoverArt: View {
     }
 }
 
-/// Every album as a line: its cover's colour, higher the faster it is. Click or drag to go there.
+/// Every album as a line: its cover's colour, higher the faster it is. Click to go there, drag to show only a stretch, drag again for all.
 struct Shelves: View {
-    let albums: [Album], middle: Int, go: (Int) -> Void
+    let albums: [Album], chosen: Set<Album.ID>, middle: Int, go: (Int) -> Void, drag: (ClosedRange<Int>) -> Void
+    @GestureState private var marked: ClosedRange<Int>?   // while dragging
 
     var body: some View {
         GeometryReader { g in
-            let w = min(g.size.width / CGFloat(max(albums.count, 1)), 26), left = (g.size.width - w * CGFloat(albums.count)) / 2
+            let strip = Strip(width: g.size.width, count: albums.count), w = strip.line, left = strip.left
             Canvas { c, size in
                 for (i, a) in albums.enumerated() {
                     let h = size.height * (a.bpm.map { min(max(($0 - 50) / 130, 0.15), 1) * 0.8 } ?? 0.08)
                     let x = left + w * CGFloat(i), line = CGRect(x: x, y: size.height - h - 5, width: max(w - (w > 3 ? 1.5 : 0), 0.5), height: h)
                     let ink = a.look.map { l in l.hue.map { Color(hue: $0, saturation: 0.7, brightness: 0.85) } ?? Color(white: 0.25 + 0.65 * l.light) } ?? Color.gray
-                    c.fill(Path(line), with: .color(ink.opacity(i == middle ? 1 : 0.7)))
+                    let lit = marked?.contains(i) ?? (chosen.isEmpty ? nil : chosen.contains(a.id))
+                    c.fill(Path(line), with: .color(ink.opacity(lit.map { $0 ? 1 : 0.2 } ?? (i == middle ? 1 : 0.7))))
                     if i == middle { c.fill(Path(ellipseIn: CGRect(x: line.midX - 2, y: size.height - 4, width: 4, height: 4)), with: .color(.primary)) }
                 }
             }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { if w > 0 { go(min(max(Int(($0.location.x - left) / w), 0), albums.count - 1)) } })
-        }.accessibilityHidden(true)   // the covers do the same
+            .gesture(DragGesture(minimumDistance: 0).updating($marked) { v, m, _ in
+                m = chosen.isEmpty && abs(v.translation.width) >= 4 ? strip.stretch(v.startLocation.x, v.location.x) : nil
+            }.onEnded {
+                if abs($0.translation.width) >= 4 { drag(strip.stretch($0.startLocation.x, $0.location.x)) } else { go(strip.album($0.location.x)) }
+            })
+        }.accessibilityHidden(true)   // the covers go to every album too
     }
 }
