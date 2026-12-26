@@ -44,7 +44,8 @@ bins and snapshots that Synology and QNAP keep in a share are left out.
 ## Opening it again
 
 What was found before shows at once, and is taken to be there. 15 seconds later it looks quietly for differences: only folders where
-something was added, deleted or renamed since are read. Some tag editors write into a file without its folder changing: *Look for Changed Files* in the folder menu finds those.
+something was added, deleted or renamed since are read. Some tag editors write into a file without its folder changing: *Look for Changed Files* in the folder menu finds those,
+and looks at every album's cover again.
 
 A folder removed from the library keeps what was read from its songs in the index: added again, they show at once, and only changed files are read.
 The player hears of it with `LibraryView(library:play:removed:)`, and can take the songs off its playlist. The music itself is never copied or deleted.
