@@ -31,6 +31,7 @@ struct Album: Identifiable, Hashable {
     var format = "", kind = "", section = "", worth = -1.0   // "96 kHz / 24-bit", "FLAC", "96 kHz"; see SoundFormat
     var text: [String] = []   // for each song, what a search looks through
 
+    var face: URL?   // the song with its cover, if that isn't the first
     var versions = [0]   // where each begins in `songs`; more than one: the same songs in several formats, see SameCover.swift
 
     init(id: String, songs: [LibrarySong], look: Look?, sorted: Bool = false) {
@@ -58,8 +59,9 @@ struct Album: Identifiable, Hashable {
         text = self.songs.map { [Search.plain($0.title), plain($0.artist), plain($0.album), plain($0.albumArtist), plain($0.genre), plain($0.composer), $0.year.map(String.init) ?? "", Search.plain($0.name)].joined(separator: "\n") }
     }
 
-    /// The first song, to ask Cover for its picture. That keeps what it found for each URL until the player quits: with the look in it, a changed cover is a new one.
-    var cover: URL { look.flatMap { URL(string: "#\($0.hue ?? -1),\($0.light)", relativeTo: songs[0].url)?.absoluteURL } ?? songs[0].url }
+    /// The song to ask Cover for its picture, the first one. That keeps what it found for each URL until the player quits: with the look in it, a changed cover is a new one.
+    var cover: URL { look.flatMap { URL(string: "#\($0.hue ?? -1),\($0.light)", relativeTo: pictured)?.absoluteURL } ?? pictured }
+    var pictured: URL { face ?? songs[0].url }
 
     private static func genreID(_ s: String) -> String { let p = Search.plain(s), l = p.filter { $0.isLetter || $0.isNumber }; return l.isEmpty ? p : l }
 

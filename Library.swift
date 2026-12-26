@@ -343,7 +343,11 @@ private final class First<T>: @unchecked Sendable {
         filling = Task { [look, hear] in
             await last?.value
             @MainActor func lacks(_ a: Album) -> Bool { a.songs.contains { kept.songs[$0.path]?.format == nil } || a.look != nil && kept.looks[a.id].map { $0.things == nil || $0.small == nil } == true }
-            var left = parts.filter { a in lacks(a) && playing.map { q in a.songs.contains { q.contains($0.path) } } ?? true }.map(\.id)
+            // While music plays, others get only the small picture that tells which albums are one: that takes a read, not the neural engine.
+            var left = parts.filter { a in lacks(a) && (playing.map { q in a.songs.contains { q.contains($0.path) } } ?? true || a.look.map { $0.small == nil } == true) }.map(\.id)
+            var twins: [String: [Album.ID]] = [:]   // copies of an album: one read is enough for all of them
+            @MainActor func twin(_ a: Album) -> String { "\(home[a.id] ?? a.id)\n\(a.look?.hue ?? -1) \(a.look?.light ?? -1)" }
+            for a in parts where a.look != nil && a.look?.small == nil { twins[twin(a), default: []].append(a.id) }
             let all = Dictionary(parts.map { ($0.id, $0) }) { a, _ in a }, many = left.count
             var todo = Set(left), away = missing, saved = Date() - 9, told = Date.distantPast, some = false
             left.reverse()   // from the end is quick
@@ -358,8 +362,11 @@ private final class First<T>: @unchecked Sendable {
                 } }
                 guard let (formats, l) = got else { away += kept.folders.filter { Self.inside(a.songs[0].path, $0) }; continue }   // it hung: the others in its folder at the next start
                 for case let (p, f?) in formats where kept.songs[p]?.format == nil { kept.songs[p]?.format = f; some = true }
-                if let l = l ?? nil, l.things != nil, kept.looks[id] != nil {   // all of it: if it isn't the cover that was there, its colour is another too
-                    if l.light < 0 { kept.looks[id]?.things = []; kept.looks[id]?.small = Data() } else { kept.looks[id] = l }   // below 0: there is no picture any more, and none to look for again
+                if var l = l ?? nil, let old = kept.looks[id] {   // all of it: if it isn't the cover that was there, its colour is another too
+                    if l.light < 0 { kept.looks[id]?.things = []; kept.looks[id]?.small = Data() } else {
+                        l.things = l.things ?? old.things; kept.looks[id] = l
+                        for t in twins[twin(a)] ?? [] where t != id && kept.looks[t]?.small == nil { kept.looks[t] = l; if !lacks(all[t]!) { todo.remove(t) } }
+                    }   // below 0: there is no picture any more, and none to look for again
                     some = true
                 }
                 if saved.timeIntervalSinceNow < -10, some { await show(); await save(); saved = Date(); some = false }

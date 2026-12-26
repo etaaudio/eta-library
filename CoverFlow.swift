@@ -195,7 +195,7 @@ struct LibraryView: View {
             if large { header(a).listRowSeparator(.hidden).selectionDisabled().listRowInsets(EdgeInsets()) }
             ForEach(Array(a.songs.enumerated()), id: \.element.id) { i, s in
                 if a.versions.count > 1, a.versions.contains(i) {   // the same songs in several formats
-                    Text(s.format.map { $0.label + ($0.bits == 1 || $0.kind.isEmpty ? "" : " · " + $0.kind) } ?? "").font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(.top, i == 0 ? 0 : 14)
+                    Text(a.heading(i)).font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(.top, i == 0 ? 0 : 14)
                         .listRowSeparator(.hidden).selectionDisabled().listRowInsets(large ? EdgeInsets(top: 0, leading: 28, bottom: 0, trailing: 28) : nil)
                 }
                 HStack(spacing: 14) {

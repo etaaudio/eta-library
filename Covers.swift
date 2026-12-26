@@ -60,7 +60,7 @@ struct CoverArt: View {
             guard sharp, large == nil else { return }
             let k = album.cover.absoluteString as NSString
             if let i = Self.kept.object(forKey: k) { large = i; return }
-            guard (try? await Task.sleep(for: .seconds(0.1))) != nil, let i = await Cover.large(album.songs[0].url) else { return }   // not for covers that rush by
+            guard (try? await Task.sleep(for: .seconds(0.1))) != nil, let i = await Cover.large(album.pictured) else { return }   // not for covers that rush by
             Self.kept.setObject(i, forKey: k); large = i
         }
     }
