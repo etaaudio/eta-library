@@ -5,6 +5,8 @@ struct LibraryView: View {
     @ObservedObject var library: MusicLibrary
     /// Play these songs, starting with this one.
     let play: ([URL], Int) -> Void
+    /// What to do with files and folders dropped here; without it, the folders join the library.
+    var drop: (([URL]) -> Void)?
 
     @AppStorage("libraryOrder") private var order = Order.tempo
     @State private var shown: [Album] = []
@@ -38,8 +40,10 @@ struct LibraryView: View {
         .onChange(of: library.albums) { sort() }
         .onChange(of: order) { sort() }
         .onChange(of: library.query) { sort() }
+        .onChange(of: library.asked) { sort() }
         .onChange(of: album?.id) { picks = [] }
         .dropDestination(for: URL.self) { urls, _ in
+            if let drop { drop(urls); return true }
             let dirs = urls.filter(\.hasDirectoryPath); library.add(dirs); return !dirs.isEmpty
         }
     }

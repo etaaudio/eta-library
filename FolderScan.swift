@@ -5,7 +5,7 @@ import Foundation
 /// free. Real threads, not GCD's: a hung read can't be cancelled, only left behind and replaced.
 final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is below it are guarded by `lock`
     /// unlisted: folders that couldn't be read. listed: those that were, as they are new or changed.
-    /// dates: of every folder whose files are all known now, to be given to the next scan.
+    /// dates: of every folder, to be given to the next scan; -1 for one to be listed then in any case.
     struct Found { var files: Set<String> = [], unlisted: [String] = [], listed: Set<String> = [], dates: [String: Double] = [:] }
     struct Away: Error {}   // the folder can't be reached, or stopped answering
 
@@ -95,12 +95,12 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
         running[id] = (job, Date())
         lock.unlock()
 
-        var listed: (folders: [String], files: [File])?, item: Item?, date: Double?, same = false
+        var listed: (folders: [String], files: [File])?, item: Item?, date: Double?, same = false, began = Date().timeIntervalSince1970
         autoreleasepool {
             switch job {
             case .folder(let f):
                 date = Self.date(f)   // before listing it: what comes in meanwhile is seen next time
-                same = date != nil && date == dates[f]
+                same = date.map { $0 > 0 && $0 == dates[f] } ?? false   // 0: the top of an exFAT disk has no date
                 if !same { listed = list(f) }
             case .file(let f): item = read(URL(fileURLWithPath: f.path, isDirectory: false), f.changed)   // told, or it asks the NAS
             }
@@ -116,7 +116,9 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
             found.dates[f] = date
         } else if case .folder(let f) = job, let l = listed {
             found.listed.insert(f)
-            if let date, abs(date - Date().timeIntervalSince1970) > 3 { found.dates[f] = date }   // some disks count in whole seconds: a second change could hide
+            // Some disks count in whole seconds, so that a second change could hide; and a song still being copied doesn't change the folder when it is complete.
+            let settled = date.map { $0 > 0 && abs($0 - began) > 3 } ?? false, copying = l.files.contains { abs($0.changed - began) < 60 }
+            found.dates[f] = settled && !copying ? date : -1
             folders += l.folders
             files += l.files.filter { known[$0.path] != $0.changed }
             found.files.formUnion(l.files.map(\.path))
@@ -128,8 +130,8 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
     private func fail(_ job: Job) {
         failed = true
         switch job {
-        case .folder(let f): found.unlisted.append(f)
-        case .file(let f): done += 1; found.dates[Self.parent(f.path)] = nil   // so that it is tried again next time
+        case .folder(let f): found.unlisted.append(f); found.dates[f] = -1
+        case .file(let f): done += 1; found.dates[Self.parent(f.path)] = -1   // so that it is tried again next time
         }
     }
 

@@ -224,6 +224,10 @@ enum Order: String, CaseIterable, Identifiable {
     // Where the view is, so that it is there again after another one took its place.
     @Published var query = ""
     var picked: Album.ID?   // the album you went to: stays in the middle when the order changes
+    @Published private(set) var asked = 0
+
+    /// Goes to this album, as soon as it is read.
+    func show(_ id: Album.ID) { query = ""; picked = id; asked += 1 }
 
     private struct Kept: Codable, Equatable {
         var folders: [String] = [], songs: [String: LibrarySong] = [:], looks: [String: Look] = [:]
@@ -245,7 +249,10 @@ enum Order: String, CaseIterable, Identifiable {
 
     func add(_ urls: [URL]) {
         // The real path, not a link's: the songs are found under it, and are looked for there while the folder is away.
-        for p in urls.map({ u in realpath(u.path, nil).map { defer { free($0) }; return String(cString: $0) } ?? u.path }) where !kept.folders.contains(p) { kept.folders.append(p) }
+        for p in urls.map({ u in realpath(u.path, nil).map { defer { free($0) }; return String(cString: $0) } ?? u.path }) where !kept.folders.contains(where: { $0 == p || Self.inside(p, $0) }) {
+            kept.folders.removeAll { Self.inside($0, p) }   // now part of the new one
+            kept.folders.append(p)
+        }
         scan()
     }
 
@@ -272,11 +279,12 @@ enum Order: String, CaseIterable, Identifiable {
         let old = kept.dates ?? [:]
         var dates: [String: Double] = [:], listed: Set<String> = []
         var gone: [String] = [], unlisted: [String] = [], found: Set<String> = []
-        for d in kept.folders {
+        for d in kept.folders.filter({ old[$0] == nil }) + kept.folders.filter({ old[$0] != nil }) {   // what was just added first
             do {
                 let f = try await read(d)
                 found.formUnion(f.files); listed.formUnion(f.listed); dates.merge(f.dates) { $1 }
                 if !f.unlisted.isEmpty { gone.append(d); unlisted += f.unlisted }
+                if !f.listed.isEmpty { show() }   // the next folder can take long: a NAS that is off
             } catch {
                 if Task.isCancelled { return }
                 gone.append(d); unlisted.append(d)

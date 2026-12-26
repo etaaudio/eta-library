@@ -72,6 +72,13 @@ import Foundation
         n = await opened()
         check(!n.contains { $0.id.contains("/New/Deep\n") }, "forgets a song deleted deep inside")
         try FileManager.default.removeItem(at: music.appending(path: "New"))
+        let extra = music.appending(path: "Blue/03.flac"); try FileManager.default.copyItem(at: blue, to: extra)
+        n = await opened(); check(n.first { $0.title == "Blue One" && $0.id.contains("/Blue\n") }?.songs.count == 3, "finds a new song")
+        try FileManager.default.removeItem(at: extra)
+        n = await opened(); check(n.first { $0.title == "Blue One" && $0.id.contains("/Blue\n") }?.songs.count == 2, "forgets it when it goes again at once, and nothing else")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: blue.path); l.scan(again: true); await l.done(); _ = await opened()
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: blue.path)
+        n = await opened(); check(n.first { $0.id.contains("/Blue\n") }?.songs.count == 2, "a song that couldn't be read is still there later")
         try kept.write(to: tagged); l.scan(everyFile: true); await l.done()
         check(l.albums.count == 6, "all as before")
 
@@ -79,6 +86,12 @@ import Foundation
         check(calm.albums.count == 6 && calm.doing == nil && calm.missing.isEmpty, "opens without looking at the folders")
         calm.scan(); let asked = Date(); await calm.done()
         check(-asked.timeIntervalSinceNow < 0.5, "looks at once when asked to")
+
+        l.add([music.appending(path: "Red")]); await l.done()
+        check(l.folders.count == 1 && l.albums.count == 6, "a folder inside a music folder is there already")
+        let part = MusicLibrary(file: index.appendingPathExtension("part")); defer { try? FileManager.default.removeItem(at: index.appendingPathExtension("part")) }
+        part.add([music.appending(path: "Red")]); await part.done(); part.add([music]); await part.done()
+        check(part.folders == l.folders && part.albums.count == 6, "the folder around it takes its place")
 
         // What was found stays while a NAS is off, and goes when a file is deleted.
         let away = music.appendingPathExtension("off")
