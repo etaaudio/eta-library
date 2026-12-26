@@ -21,7 +21,7 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
 
     private let lock = NSCondition()
     private var folders: [String], files: [File] = [], next = 0
-    private var running: [Int: (job: Job, since: Date)] = [:], ids = 0, leftBehind = 0, stopped = false
+    private var running: [Int: (job: Job, since: Date)] = [:], ids = 0, leftBehind = 0, stopped = false, unwanted = false
     private var found = Found(), items: [Item] = [], done = 0, failed = false
 
     /// Reads the files whose date isn't the one in `known`. `read` returns nil if it can't; that file is tried again next
@@ -43,7 +43,7 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
     }
 
     /// Blocks: not for the main thread. `got` has the new items, how many files are read and how many there are to read,
-    /// about five times a second; the last number grows while folders are still being listed. Cancelling the Task stops it.
+    /// about five times a second; the last number grows while folders are still being listed.
     func run(_ got: ([Item], Int, Int) -> Void) throws -> Found {
         let disk = try self.disk()
         for _ in 0..<most { hire() }
@@ -55,7 +55,7 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
             // A NAS that has just gone looks like files that can't be read
             if failures || !hung.isEmpty || finished, try self.disk() != disk { throw Away() }
             if finished { break }
-            try Task.checkCancellation()
+            if lock.withLock({ unwanted }) { throw CancellationError() }
             guard replace(hung) else { throw Away() }
         }
         let f = lock.withLock { found }
@@ -63,6 +63,9 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
         if f.files.isEmpty, f.unlisted.isEmpty, !known.isEmpty { throw Away() }
         return f
     }
+
+    /// Makes `run` end soon, with an error.
+    func stop() { lock.withLock { unwanted = true } }
 
     /// The disk the folder is on: another one once a share is unmounted.
     private func disk() throws -> dev_t {
@@ -143,12 +146,13 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
     }
 
     private func list(_ folder: String) -> ([String], [File])? {
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .contentModificationDateKey]   // come with the listing
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]   // come with the listing
         guard let all = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder, isDirectory: true), includingPropertiesForKeys: keys,
                                                                      options: .skipsHiddenFiles) else { return nil }
         var dirs: [String] = [], files: [File] = []
         for u in all where !Self.clutter.contains(u.lastPathComponent.lowercased()) {
-            guard let v = try? u.resourceValues(forKeys: Set(keys)) else { continue }
+            guard var v = try? u.resourceValues(forKeys: Set(keys)) else { continue }
+            if v.isSymbolicLink == true, kinds.contains(u.pathExtension.lowercased()), let to = try? u.resolvingSymlinksInPath().resourceValues(forKeys: Set(keys)), to.isRegularFile == true { v = to }
             let path = (folder as NSString).appendingPathComponent(u.lastPathComponent)
             if v.isDirectory == true { dirs.append(path) }
             if v.isRegularFile == true, kinds.contains(u.pathExtension.lowercased()) { files.append(File(path: path, changed: v.contentModificationDate?.timeIntervalSince1970 ?? 0)) }

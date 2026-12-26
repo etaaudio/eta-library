@@ -72,6 +72,8 @@ import Foundation
         n = await opened()
         check(!n.contains { $0.id.contains("/New/Deep\n") }, "forgets a song deleted deep inside")
         try FileManager.default.removeItem(at: music.appending(path: "New"))
+        let q = MusicLibrary(file: FileManager.default.temporaryDirectory.appending(path: "quick.json")); q.add([music]); q.remove(q.folders[0]); await q.done()
+        check(q.albums.isEmpty && q.folders.isEmpty, "a folder removed before it was read leaves nothing")
         let extra = music.appending(path: "Blue/03.flac"); try FileManager.default.copyItem(at: blue, to: extra)
         n = await opened(); check(n.first { $0.title == "Blue One" && $0.id.contains("/Blue\n") }?.songs.count == 3, "finds a new song")
         try FileManager.default.removeItem(at: extra)
