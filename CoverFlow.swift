@@ -17,6 +17,7 @@ struct LibraryView: View {
     @State private var settle: Task<Void, Never>?
     @State private var wheel: Any?
     @State private var over = false
+    @State private var wide = true         // room for every order side by side, also while a message shows
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -74,7 +75,7 @@ struct LibraryView: View {
             }
             .padding(.horizontal, 10).frame(maxWidth: 420, minHeight: 30).background(.primary.opacity(0.08), in: Capsule())
             .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959")
-            Picker("Sort by", selection: $order) { ForEach(Order.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().fixedSize()
+            Group { if wide { orders.pickerStyle(.segmented) } else { orders.pickerStyle(.menu) } }.labelsHidden().fixedSize()
             Menu {
                 Button("Add Folder…") { choose() }
                 Button("Look for Changed Files") { library.scan(everyFile: true) }.disabled(library.folders.isEmpty)
@@ -86,7 +87,10 @@ struct LibraryView: View {
             if let d = library.doing { ProgressView().controlSize(.small); Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
             Spacer(minLength: 0).layoutPriority(-1)   // everything to the left: ETA Player's receiver floats over the right end
         }.padding(.horizontal, 28).padding(.vertical, 12)
+            .onGeometryChange(for: Bool.self) { $0.size.width >= 1080 } action: { wide = $0 }   // by the width only: a message that comes or goes changes nothing
     }
+
+    private var orders: some View { Picker("Sort by", selection: $order) { ForEach(Order.allCases) { Text($0.rawValue).tag($0) } } }
 
     private func row(side: CGFloat) -> some View {
         Covers(at: at, albums: shown, side: side, floor: floor, flat: still) { i in if i == middle { playAlbum() } else { go(Double(i)) } }
