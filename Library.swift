@@ -457,16 +457,44 @@ enum Order: String, CaseIterable, Identifiable {
     }
 }
 
-/// Where the albums are on the strip below the covers: lines side by side, in the middle when they don't fill it.
+/// Where the albums are on the slab below the covers, from 0 to 1: by colour round the wheel, then white to black; by tempo; or each genre with as much room as the next.
+/// So it is crowded in some places and empty in others.
 struct Strip {
-    let width: CGFloat, count: Int
-    var line: CGFloat { min(width / CGFloat(max(count, 1)), 26) }
-    var left: CGFloat { (width - line * CGFloat(count)) / 2 }
+    let at: [Double]   // for each album, in order
 
-    func album(_ x: CGFloat) -> Int { line > 0 ? min(max(Int((x - left) / line), 0), count - 1) : 0 }
-    /// Where the row is with this point in the middle: 2.5 is between the third and the fourth album.
-    func place(_ x: CGFloat) -> Double { line > 0 ? min(max(Double((x - left) / line) - 0.5, 0), Double(max(count - 1, 0))) : 0 }
-    func stretch(_ a: CGFloat, _ b: CGFloat) -> ClosedRange<Int> { album(min(a, b))...album(max(a, b)) }
+    init(_ row: [Album], _ order: Order) {
+        func colour(_ a: Album) -> Double { a.look.map { l in l.hue == nil ? 0.9 + 0.09 * (1 - min(max(l.light, 0), 1)) : 0.86 * min(max(l.place, 0), 1) } ?? 1 }
+        let known = row.compactMap(\.bpm), low = known.min() ?? 0, span = max((known.max() ?? 0) - low, 1)
+        switch order {
+        case .colour: at = row.map(colour)
+        case .tempo: at = row.map { a in a.bpm.map { 0.01 + 0.93 * ($0 - low) / span } ?? 0.99 }
+        case .both:
+            let first = (low / 10).rounded(.down), n = ((low + span) / 10).rounded(.down) - first + 2
+            at = row.map { a in ((a.bpm.map { ($0 / 10).rounded(.down) - first } ?? n - 1) + colour(a)) / n }
+        case .genre:
+            var shelves: [Range<Int>] = [], from = 0
+            for i in row.indices where i + 1 == row.count || row[i + 1].genreID != row[i].genreID { shelves.append(from..<i + 1); from = i + 1 }
+            at = shelves.enumerated().flatMap { n, s in s.map { (Double(n) + (Double($0 - s.lowerBound) + 0.5) / Double(s.count)) / Double(shelves.count) } }
+        }
+    }
+
+    /// Where the row is with this place in the middle: 2.5 is between the third and the fourth album.
+    func place(_ x: Double) -> Double {
+        guard let last = at.indices.last, x > at[0] else { return 0 }
+        var a = 0, b = last + 1   // the first one after x
+        while a < b { let m = (a + b) / 2; if at[m] > x { b = m } else { a = m + 1 } }
+        return a > last ? Double(last) : Double(a - 1) + (x - at[a - 1]) / (at[a] - at[a - 1])
+    }
+    func album(_ x: Double) -> Int { Int(place(x).rounded()) }
+    func stretch(_ a: Double, _ b: Double) -> ClosedRange<Int> { album(min(a, b))...album(max(a, b)) }
+
+    /// How many albums are around each of `n` places, 1 where it is crowded: in the fullest tenth, so that one very full place doesn't pale the others.
+    func crowd(_ n: Int) -> [Double] {
+        var count = [Double](repeating: 0, count: n)
+        for x in at { count[min(Int(x * Double(n)), n - 1)] += 1 }
+        let soft = (0..<n).map { i in (-9...9).reduce(0) { $0 + (count.indices.contains(i + $1) ? count[i + $1] * exp(-Double($1 * $1) / 8) : 0) } }, full = max(soft.sorted()[n * 9 / 10], (soft.max() ?? 0) * 0.35, 1e-9)
+        return soft.map { min($0 / full, 1) }
+    }
 }
 
 // MARK: - Files that hang

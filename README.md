@@ -9,7 +9,7 @@ This is the music library of [ETA Player](https://github.com/etaaudio/ETA) on th
 - **Add a folder** of music, on your Mac or a NAS.
 - **Sort** by tempo, by color, by both or by genre.
 - **Search** for anything: an artist, a song, `year:1970-1979`, `color:blue`, or `cover:hat` for a hat on the cover. Filters suggest themselves.
-- **Click the colored strip** to jump to an album. Drag along it to show only those.
+- **Drag the bubble** along the colored glass bar, and the covers follow. Click the bar to jump there; drag beside the bubble to show only that part.
 
 The picture uses sample data. Under the [MIT licence](LICENSE).
 

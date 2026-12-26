@@ -122,12 +122,16 @@ import ImageIO
         check(Look.of(c2.makeImage()!).name == "White", "a white cover with a little gold is white")
         check(Look(hue: 0.99, light: 0).name == "Red", "red goes round the wheel")
 
-        // The strip: 10 albums of 26 points in the middle of 300, so from 20 to 280.
-        let strip = Strip(width: 300, count: 10)
-        check(strip.stretch(50, 130) == 1...4 && strip.stretch(130, 50) == 1...4, "a stretch of the strip, dragged either way")
-        check(strip.stretch(-40, 900) == 0...9 && Strip(width: 500, count: 1000).stretch(100, 101) == 200...202, "past its ends, and with thin lines")
-        check(strip.place(33) == 0 && strip.place(98) == 2.5 && strip.place(-40) == 0 && strip.place(900) == 9, "the covers follow a drag, and stop at the ends")
-        check((0..<3000).allSatisfy { let x = Double($0) / 10, p = strip.place(x); return abs(p - Double(strip.album(x))) < 0.501 }, "the cover in the middle is the one under the cursor")
+        // The slab: by tempo from 100 to 200, most of them at the slow end.
+        let slow = (0..<30).map { made("s\($0)", 100 + Double($0) / 10, 0.6) }, fast = [made("x", 150, 0.1), made("y", 200, 0.3), Album(id: "z", songs: [LibrarySong(path: "/z/1", changed: 0)], look: nil)]
+        let strip = Strip(slow + fast, .tempo), crowd = strip.crowd(100)
+        check(strip.at == strip.at.sorted() && strip.at.allSatisfy { 0...1 ~= $0 }, "the slab has the albums in their order")
+        check(crowd[2] > 0.9 && crowd[47] > 0 && crowd[47] < crowd[2] && crowd[70] == 0, "dense where there are many, clear where there are none")
+        check(strip.album(0.475) == 30 && strip.album(-1) == 0 && strip.album(2) == 32 && strip.stretch(0.6, 0.4) == strip.stretch(0.4, 0.6), "a place is the album nearest to it, also past the ends")
+        check((0..<33).allSatisfy { abs(strip.place(strip.at[$0]) - Double($0)) < 1e-9 }, "the bubble stays with its album")
+        let mixed = [made("r", 1, 0), made("g", 1, 0.33), made("b", 1, 0.6)] + [Look(hue: nil, light: 1), Look(hue: nil, light: 0), nil].map { Album(id: "n", songs: [LibrarySong(path: "/n/1", changed: 0)], look: $0) }
+        for o in Order.allCases { let r = o.sort(mixed + slow + fast + g), at = Strip(r, o).at; check(at.count == r.count && at == at.sorted() && at.allSatisfy { 0...1 ~= $0 }, "the slab by \(o.rawValue)") }
+        check(Strip([], .genre).at.isEmpty && Strip([], .colour).place(0.5) == 0, "a slab with nothing in it")
         let row = Order.tempo.sort(l.albums), ids = row.map(\.id)
         l.drag(1...3, of: row, middle: 5)
         check(l.narrow(row).map(\.id) == Array(ids[1...3]) && l.picked == ids[3], "shows only the selected albums, at the one nearest to where it was")

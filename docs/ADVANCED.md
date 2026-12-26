@@ -25,8 +25,8 @@ This app plays through macOS, so not bit-perfect.
 *   **Genre**: A to Z, each by artist. From the genre tags: the one most of the album's songs have, and the first of "Jazz; Fusion".
     "Hip-Hop" and "hip hop" are one genre. Albums without the tag come last.
 
-The strip below the covers is the whole library: each line has its cover's color, and is higher the faster the album is.
-Click it to go there. Drag along it to show only those albums, with the covers following the cursor; drag again, or click ✕, to show all of them.
+The glass bar below the covers is the whole library: dense where there are many albums, clear where there are few. By color it runs round the color wheel, then from white to black; by tempo from slow to fast; by genre each genre has the same room. The bubble is where you are: drag it, and the covers follow.
+Click the bar to go there. Drag beside the bubble to show only those albums; drag there again, or click ✕, to show all of them.
 In the Genre order, the genre you are in is lit.
 
 Click the middle cover, or press Return, to open the album: its songs, and a button to play it. Click beside it, or press Escape, to go back to the covers.
