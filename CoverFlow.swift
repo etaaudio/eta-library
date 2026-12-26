@@ -170,7 +170,7 @@ struct LibraryView: View {
                     artist(a).font(.system(size: 24)).lineLimit(1)
                     facts(a).font(.callout.weight(.semibold)).lineLimit(1)
                 }.onTapGesture {}
-                Button { play(a.songs.map(\.url), 0) } label: {
+                Button { playSongs(a, 0) } label: {
                     Label("Play", systemImage: "play.fill").font(.title3.weight(.semibold))
                         .foregroundStyle(scheme == .dark ? .black : .white).frame(width: 130, height: 36).background(.primary, in: Capsule())
                 }.buttonStyle(.plain).padding(.top, 24)
@@ -193,6 +193,10 @@ struct LibraryView: View {
         return List(selection: $picks) {
             if large { header(a).listRowSeparator(.hidden).selectionDisabled().listRowInsets(EdgeInsets()) }
             ForEach(Array(a.songs.enumerated()), id: \.element.id) { i, s in
+                if a.versions.count > 1, a.versions.contains(i) {   // the same songs in several formats
+                    Text(s.format.map { $0.label + ($0.bits == 1 || $0.kind.isEmpty ? "" : " · " + $0.kind) } ?? "").font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(.top, i == 0 ? 0 : 14)
+                        .listRowSeparator(.hidden).selectionDisabled().listRowInsets(large ? EdgeInsets(top: 0, leading: 28, bottom: 0, trailing: 28) : nil)
+                }
                 HStack(spacing: 14) {
                     Text("\(s.track ?? i + 1)").foregroundStyle(.secondary).frame(width: 26, alignment: .trailing)
                     Text(s.title).frame(maxWidth: .infinity, alignment: .leading)
@@ -275,8 +279,9 @@ struct LibraryView: View {
         return true
     }
 
-    private func playAlbum() { if let a = album { play(a.songs.map(\.url), 0) } }
-    private func playSong(_ a: Album, _ ids: Set<LibrarySong.ID>) { if let i = a.songs.firstIndex(where: { ids.contains($0.id) }) { play(a.songs.map(\.url), i) } }
+    private func playAlbum() { if let a = album { playSongs(a, 0) } }
+    private func playSongs(_ a: Album, _ i: Int) { let v = a.version(of: i); play(a.songs[v].map(\.url), i - v.lowerBound) }
+    private func playSong(_ a: Album, _ ids: Set<LibrarySong.ID>) { if let i = a.songs.firstIndex(where: { ids.contains($0.id) }) { playSongs(a, i) } }
 
 }
 

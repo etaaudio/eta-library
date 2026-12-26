@@ -79,16 +79,21 @@ extension Look {
         let n = 24
         var px = [UInt8](repeating: 0, count: n * n * 4)
         px.withUnsafeMutableBytes {
-            CGContext(data: $0.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
-                .draw(i, in: CGRect(x: 0, y: 0, width: n, height: n))
+            let c = CGContext(data: $0.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            c?.interpolationQuality = .high
+            c?.draw(i, in: CGRect(x: 0, y: 0, width: n, height: n))
         }
         var light = 0.0, coloured = 0
         for k in stride(from: 0, to: px.count, by: 4) {
             light += (0.3 * Double(px[k]) + 0.59 * Double(px[k + 1]) + 0.11 * Double(px[k + 2])) / 255
             if px[k...(k + 2)].max()! - px[k...(k + 2)].min()! > 30 { coloured += 1 }
         }
+        let small = Data((0..<across * across * 3).map { i in   // the mean of 2 x 2
+            let k = (i / 3 / across * 2 * n + i / 3 % across * 2) * 4 + i % 3
+            return UInt8((Int(px[k]) + Int(px[k + 4]) + Int(px[k + n * 4]) + Int(px[k + n * 4 + 4])) / 4)
+        })
         // A white cover with a little gold text stands with the white ones; ETA Player's window would turn gold.
-        return Look(hue: coloured * 6 < n * n ? nil : CoverHue.strongest(px), light: light / Double(n * n), things: Things.may(song) ? Things.on(i) : nil)
+        return Look(hue: coloured * 6 < n * n ? nil : CoverHue.strongest(px), light: light / Double(n * n), things: Things.may(song) ? Things.on(i) : nil, small: small)
     }
 }
 
@@ -158,6 +163,9 @@ private final class First<T>: @unchecked Sendable {
         }
     }
     private(set) var words: WordList?
+    /// The albums as they are in the folders, before those with the same cover are put together; and for each the one it is in.
+    private(set) var parts: [Album] = []
+    private var home: [Album.ID: Album.ID] = [:]
     private var listing: Task<Void, Never>?
     @Published private(set) var doing: String?   // what it is busy with
     @Published private(set) var missing: [String] = []   // folders that can't be read now: a NAS that is off
@@ -174,7 +182,7 @@ private final class First<T>: @unchecked Sendable {
     @Published var chosen: Set<Album.ID> = []   // the albums selected on the strip; none: all of them show
 
     /// Opens this album; a new one goes to the middle of the covers, as soon as it is read.
-    func show(_ id: Album.ID) { query = ""; chosen = []; picked = id; opened = albums.contains { $0.id == id } ? id : nil; asked += 1 }
+    func show(_ id: Album.ID) { let id = home[id] ?? id; query = ""; chosen = []; picked = id; opened = albums.contains { $0.id == id } ? id : nil; asked += 1 }
 
     /// Shows only this artist's albums, as a search that can be cleared. False, and nothing happens, if there are none.
     func show(artist: String) -> Bool {
@@ -188,8 +196,8 @@ private final class First<T>: @unchecked Sendable {
     func album(of urls: [URL]) -> Album.ID? {
         let paths = urls.map(Self.real), here = { (s: String, p: String) in s == p || Self.inside(s, p) }
         guard paths.allSatisfy({ p in kept.folders.contains { here(p, $0) } }) else { return nil }
-        let hit = albums.filter { $0.songs.contains { s in paths.contains { here(s.path, $0) } } }
-        return hit.count == 1 && paths.allSatisfy { p in hit[0].songs.contains { here($0.path, p) } } ? hit[0].id : nil
+        let hit = parts.filter { $0.songs.contains { s in paths.contains { here(s.path, $0) } } }, ids = Set(hit.map { home[$0.id] ?? $0.id })
+        return ids.count == 1 && paths.allSatisfy { p in hit.contains { $0.songs.contains { here($0.path, p) } } } ? ids.first : nil
     }
 
     /// A drag along the strip selects this stretch of the row; with a selection, it undoes that instead. Stays as near as it can to number `middle`.
@@ -232,7 +240,7 @@ private final class First<T>: @unchecked Sendable {
         var key: [Int?]?   // since the order by tempo goes by key
         var version: Int?   // of the ETA Player that wrote it; nil: 1.2.11 or older
         var whole: Bool?    // nothing is missing that `fill` could find
-        var lookID: [String], hue: [Double?], light: [Double], things: [[String]?]?
+        var lookID: [String], hue: [Double?], light: [Double], things: [[String]?]?, small: [Data?]?   // small: since albums with the same cover are one
         var dated: [String]?, date: [Double]?
 
         static let now = 1
@@ -247,7 +255,7 @@ private final class First<T>: @unchecked Sendable {
             let f = Array(Set(s.compactMap(\.format))), number = Dictionary(uniqueKeysWithValues: zip(f, f.indices))
             formats = f; format = s.map { $0.format.flatMap { number[$0] } ?? -1 }
             key = s.map(\.key)
-            lookID = l.map(\.key); hue = l.map(\.value.hue); light = l.map(\.value.light); things = l.map(\.value.things)
+            lookID = l.map(\.key); hue = l.map(\.value.hue); light = l.map(\.value.light); things = l.map(\.value.things); small = l.map(\.value.small)
             dated = d?.map(\.key); date = d?.map(\.value)
         }
 
@@ -255,7 +263,7 @@ private final class First<T>: @unchecked Sendable {
         var kept: Kept? {
             let n = path.count
             guard [title, artist, album, albumArtist, genre, composer].allSatisfy({ $0.count == n }), [changed.count, seconds.count, year.count, track.count, bpm.count, heard.count].allSatisfy({ $0 == n }),
-                  format.map({ $0.count == n }) ?? true, key.map({ $0.count == n }) ?? true, hue.count == lookID.count, light.count == lookID.count, things.map({ $0.count == lookID.count }) ?? true, dated?.count == date?.count else { return nil }
+                  format.map({ $0.count == n }) ?? true, key.map({ $0.count == n }) ?? true, hue.count == lookID.count, light.count == lookID.count, things.map({ $0.count == lookID.count }) ?? true, small.map({ $0.count == lookID.count }) ?? true, dated?.count == date?.count else { return nil }
             var k = Kept(); k.folders = folders
             let formats = formats ?? [], format = format
             k.songs = Dictionary(path.indices.map { i in
@@ -263,7 +271,7 @@ private final class First<T>: @unchecked Sendable {
                                       year: year[i], track: track[i], seconds: seconds[i], bpm: bpm[i], heard: heard[i],
                                       format: format.flatMap { formats.indices.contains($0[i]) ? formats[$0[i]] : nil }, key: key?[i]))
             }) { $1 }
-            k.looks = Dictionary(lookID.indices.map { (lookID[$0], Look(hue: hue[$0], light: light[$0], things: things?[$0])) }) { $1 }
+            k.looks = Dictionary(lookID.indices.map { (lookID[$0], Look(hue: hue[$0], light: light[$0], things: things?[$0], small: small?[$0])) }) { $1 }
             if let dated, let date { k.dates = Dictionary(zip(dated, date)) { $1 } }
             return k
         }
@@ -281,7 +289,7 @@ private final class First<T>: @unchecked Sendable {
         self.file = file
         func open(_ u: URL) -> Columns? { (try? Data(contentsOf: u)).flatMap { try? JSONDecoder().decode(Columns.self, from: $0) } }
         if let c = open(file), let k = c.kept {
-            kept = k; saved = k; whole = c.whole == true && c.key != nil
+            kept = k; saved = k; whole = c.whole == true && c.key != nil && c.small != nil
             if c.version != Columns.now { before = .copy }
         } else {
             if FileManager.default.fileExists(atPath: file.path) { before = .aside }
@@ -290,7 +298,8 @@ private final class First<T>: @unchecked Sendable {
             else if let d = try? Data(contentsOf: file.deletingLastPathComponent().appending(path: "index.json")), let k = try? JSONDecoder().decode(Kept.self, from: d) { kept = k }
         }
         folders = kept.folders
-        albums = Album.gather(kept.current, looks: kept.looks)
+        parts = Album.gather(kept.current, looks: kept.looks)
+        (albums, home) = Album.together(parts)
         if !folders.isEmpty { work = Task { try? await Task.sleep(for: wait); if !Task.isCancelled { await look() } } }
     }
 
@@ -333,16 +342,16 @@ private final class First<T>: @unchecked Sendable {
         last?.cancel()
         filling = Task { [look, hear] in
             await last?.value
-            @MainActor func lacks(_ a: Album) -> Bool { a.songs.contains { kept.songs[$0.path]?.format == nil } || a.look != nil && kept.looks[a.id].map { $0.things == nil } == true }
-            var left = albums.filter { a in lacks(a) && playing.map { q in a.songs.contains { q.contains($0.path) } } ?? true }.map(\.id)
-            let all = Dictionary(albums.map { ($0.id, $0) }) { a, _ in a }, many = left.count
+            @MainActor func lacks(_ a: Album) -> Bool { a.songs.contains { kept.songs[$0.path]?.format == nil } || a.look != nil && kept.looks[a.id].map { $0.things == nil || $0.small == nil } == true }
+            var left = parts.filter { a in lacks(a) && playing.map { q in a.songs.contains { q.contains($0.path) } } ?? true }.map(\.id)
+            let all = Dictionary(parts.map { ($0.id, $0) }) { a, _ in a }, many = left.count
             var todo = Set(left), away = missing, saved = Date() - 9, told = Date.distantPast, some = false
             left.reverse()   // from the end is quick
             // `saved`: what is on screen shows after a second, the rest every ten
             while !Task.isCancelled, let id = near.first(where: todo.contains) ?? left.popLast() {
                 guard todo.remove(id) != nil, let a = all[id], !away.contains(where: { Self.inside(a.songs[0].path, $0) }) else { continue }
                 if told.timeIntervalSinceNow < -0.5 { doing = "Updating library, \((many - todo.count).formatted()) of \(many.formatted())"; told = Date() }
-                let new = a.songs.filter { $0.format == nil }.map(\.url), first = a.look != nil && a.look?.things == nil ? a.songs[0].url : nil
+                let new = a.songs.filter { $0.format == nil }.map(\.url), first = a.look != nil && (a.look?.things == nil || a.look?.small == nil) ? a.songs[0].url : nil
                 let got = await within(patience) { await onThread {
                     let h = first.flatMap { $0.pathExtension.lowercased() == "flac" ? FLACHeader($0, picture: true) : nil }
                     return (new.map { ($0.path, $0 == first && h != nil ? h!.format : SoundFormat.read($0)) }, first.map { u in look(u, h) ?? (FileManager.default.isReadableFile(atPath: u.path) ? Look(light: -1, things: []) : nil) })
@@ -350,7 +359,7 @@ private final class First<T>: @unchecked Sendable {
                 guard let (formats, l) = got else { away += kept.folders.filter { Self.inside(a.songs[0].path, $0) }; continue }   // it hung: the others in its folder at the next start
                 for case let (p, f?) in formats where kept.songs[p]?.format == nil { kept.songs[p]?.format = f; some = true }
                 if let l = l ?? nil, l.things != nil, kept.looks[id] != nil {   // all of it: if it isn't the cover that was there, its colour is another too
-                    if l.light < 0 { kept.looks[id]?.things = [] } else { kept.looks[id] = l }   // below 0: there is no picture any more, and none to look for again
+                    if l.light < 0 { kept.looks[id]?.things = []; kept.looks[id]?.small = Data() } else { kept.looks[id] = l }   // below 0: there is no picture any more, and none to look for again
                     some = true
                 }
                 if saved.timeIntervalSinceNow < -10, some { await show(); await save(); saved = Date(); some = false }
@@ -358,7 +367,7 @@ private final class First<T>: @unchecked Sendable {
             // Then the keys, which take the longest: the same three songs speak for an album as for tempo.
             @MainActor func unheard(_ a: Album) -> [LibrarySong] { a.songs.prefix(3).filter { kept.songs[$0.path].map { $0.key == nil } ?? false } }
             // Not where something hung or couldn't be read just now: next time.
-            var mute = Set(albums.filter { a in !unheard(a).isEmpty && !a.songs.contains { failed.contains($0.folder) } && playing.map { q in a.songs.contains { q.contains($0.path) } } ?? true }.map(\.id)), done = 0
+            var mute = Set(parts.filter { a in !unheard(a).isEmpty && !a.songs.contains { failed.contains($0.folder) } && playing.map { q in a.songs.contains { q.contains($0.path) } } ?? true }.map(\.id)), done = 0
             let count = mute.count
             while !Task.isCancelled, let id = near.first(where: mute.contains) ?? mute.first {
                 mute.remove(id); done += 1
@@ -372,7 +381,7 @@ private final class First<T>: @unchecked Sendable {
                 if saved.timeIntervalSinceNow < -10, some { await show(); await save(); saved = Date(); some = false }
             }
             if some { await show() }
-            whole = !Task.isCancelled && !albums.contains { lacks($0) || !unheard($0).isEmpty }
+            whole = !Task.isCancelled && !parts.contains { lacks($0) || !unheard($0).isEmpty }
             if some || whole { await save() }   // whole: anew in this version's form, even if little was missing
             if !Task.isCancelled { doing = nil }
         }
@@ -493,7 +502,16 @@ private final class First<T>: @unchecked Sendable {
         let k = kept
         return await Task.detached { Album.gather(k.current, looks: k.looks) }.value
     }
-    private func show() async { albums = await gathered(); shown = Date() }
+    private func show() async {
+        let all = await gathered(), gone = missing
+        let (one, home) = await Task.detached { Album.together(all) { a in gone.contains { Self.inside(a.songs[0].path, $0) } } }.value
+        // Where you are stays, even if that album has just become part of another.
+        parts = all; self.home = home
+        picked = picked.map { home[$0] ?? $0 }; chosen = Set(chosen.map { home[$0] ?? $0 })
+        albums = one
+        if let o = opened, let h = home[o], h != o { opened = h }
+        shown = Date()
+    }
 
     /// One after the other: the first one has to do something with the old file.
     private func save() async {
