@@ -24,6 +24,7 @@ struct Album: Identifiable, Hashable {
     let id: String
     var title: String, artist: String, songs: [LibrarySong], look: Look?
     var bpm: Double?, heard = false
+    var genre = "", genreID = ""   // the ID is for shelves: "Hip-Hop", "hip hop" and "HipHop" stand together
     var text: [String] = []   // for each song, what a search looks through
 
     init(id: String, songs: [LibrarySong], look: Look?) {
@@ -36,10 +37,16 @@ struct Album: Identifiable, Hashable {
         let tagged = songs.filter { !$0.heard }.compactMap(\.bpm).sorted(), all = songs.compactMap(\.bpm).sorted()
         heard = tagged.isEmpty && !all.isEmpty
         bpm = (tagged.isEmpty ? all : tagged).middle
+        // The genre most of its songs have; of "Jazz; Fusion" the first.
+        let genres = self.songs.compactMap { $0.genre.split(separator: ";").lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } }.map { ($0, Self.genreID($0)) }
+        let count = Dictionary(genres.map { ($0.1, 1) }, uniquingKeysWith: +)
+        if let most = count.values.max(), let g = genres.first(where: { count[$0.1] == most }) { (genre, genreID) = g }
         var known: [String: String] = [:]   // most songs of an album share these
         func plain(_ s: String) -> String { if let p = known[s] { return p }; let p = Search.plain(s); known[s] = p; return p }
         text = self.songs.map { [Search.plain($0.title), plain($0.artist), plain($0.album), plain($0.albumArtist), plain($0.genre), plain($0.composer), $0.year.map(String.init) ?? "", Search.plain($0.name)].joined(separator: "\n") }
     }
+
+    private static func genreID(_ s: String) -> String { let p = Search.plain(s), l = p.filter { $0.isLetter || $0.isNumber }; return l.isEmpty ? p : l }
 
     static func gather(_ songs: some Sequence<LibrarySong>, looks: [String: Look]) -> [Album] {
         Dictionary(grouping: songs, by: \.albumID).map { Album(id: $0, songs: $1, look: looks[$0]) }
@@ -244,21 +251,23 @@ extension Look {
 }
 
 enum Order: String, CaseIterable, Identifiable {
-    case tempo = "Tempo", colour = "Color", both = "Tempo + Color"
+    case tempo = "Tempo", colour = "Color", both = "Tempo + Color", genre = "Genre"
     var id: Self { self }
 
     /// The shelf an album stands on.
     func shelf(_ a: Album) -> String {
+        if self == .genre { return a.genre.isEmpty ? "No genre" : a.genre }
         let t = a.bpm.map { "\(Int($0 / 10) * 10)–\(Int($0 / 10) * 10 + 9) BPM" } ?? "No tempo", c = a.look?.name ?? "No cover"
         return self == .tempo ? t : self == .colour ? c : "\(t) · \(c)"
     }
 
-    /// Both: shelves of 10 BPM, each by colour. What isn't known comes last.
+    /// Both: shelves of 10 BPM, each by colour. Genre: A to Z, each by artist. What isn't known comes last.
     func sort(_ albums: [Album]) -> [Album] {
-        func key(_ a: Album) -> (Double, Double, String, String, String) {
+        func key(_ a: Album) -> (Double, Double, String, String, String, String) {
+            if self == .genre { return (a.genreID.isEmpty ? 1 : 0, 0, a.genreID, a.artist, a.title, a.id) }
             let t = a.bpm ?? .infinity, c = a.look?.place ?? .infinity
             let k = self == .tempo ? (t, c) : self == .colour ? (c, t) : ((t / 10).rounded(.down), c)
-            return (k.0, k.1, a.artist, a.title, a.id)
+            return (k.0, k.1, "", a.artist, a.title, a.id)
         }
         return albums.map { (key($0), $0) }.sorted { $0.0 < $1.0 }.map(\.1)
     }

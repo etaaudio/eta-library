@@ -55,6 +55,11 @@ import ImageIO
         check(Array(c.prefix(3)) == ["Red", "Tagged", "Blue One"], "by colour: red, green, blue, then none")
         func made(_ id: String, _ bpm: Double, _ hue: Double?) -> Album { var s = LibrarySong(path: "/\(id)/1", changed: 0); s.bpm = bpm; return Album(id: id, songs: [s], look: Look(hue: hue, light: 0.5)) }
         check(Order.both.sort([made("a", 121, 0.6), made("b", 128, 0.0), made("c", 131, 0.0), made("d", 125, nil)]).map(\.id) == ["b", "a", "d", "c"], "by both: colour within ten BPM")
+        func tagged(_ id: String, _ genres: String...) -> Album { Album(id: id, songs: genres.enumerated().map { var s = LibrarySong(path: "/\(id)/\($0)", changed: 0); s.artist = id; s.genre = $1; return s }, look: nil) }
+        let g = Order.genre.sort([tagged("a", ""), tagged("b", "Rock"), tagged("c", "hip hop"), tagged("d", "House"), tagged("e", "Hip-Hop", "Rock", "HipHop"), tagged("f", "; Jazz; Fusion"), tagged("g", "Électro"), tagged("h", "演歌")])
+        check(g.map(\.id) == ["g", "c", "e", "d", "f", "b", "h", "a"], "by genre, however it is spelled, then by artist, unknown last")
+        check(g.map(Order.genre.shelf) == ["Électro", "hip hop", "Hip-Hop", "House", "Jazz", "Rock", "演歌", "No genre"], "each on the shelf of most of its songs")
+        check(album("Blue One").genre == "Electronic", "a genre that only one song has")
         let c2 = CGContext(data: nil, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 400, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         c2.setFillColor(.white); c2.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
         c2.setFillColor(CGColor(red: 0.8, green: 0.6, blue: 0.1, alpha: 1)); c2.fill(CGRect(x: 20, y: 20, width: 40, height: 15))
