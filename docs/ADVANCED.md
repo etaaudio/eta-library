@@ -37,6 +37,7 @@ Scrolling over the covers goes faster once you have passed 20 albums in one go, 
 The bar keeps its colors while you scroll. The window takes the color of a cover once you stop there.
 
 Click the middle cover, or press Return, to open the album: its songs, and a button to play it. Click beside it, or press Escape, to go back to the covers.
+Double-click a cover, also one at the side, to play its album.
 Dropping an album that is in the library already, its folder or its songs, opens it too.
 
 ## Albums with the same cover
