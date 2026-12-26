@@ -4,6 +4,7 @@
 import AppKit
 import AudioToolbox
 import AVFoundation
+import Vision
 
 struct LibrarySong: Codable, Hashable, Identifiable {
     var path: String, changed: Double
@@ -18,6 +19,7 @@ struct LibrarySong: Codable, Hashable, Identifiable {
 struct Look: Codable, Hashable {
     var hue: Double?
     var light: Double
+    var things: [String]? = []   // what is on it, such as "hat"; nil: not looked for yet, see Things
 }
 
 struct Album: Identifiable, Hashable {
@@ -148,13 +150,15 @@ extension LibrarySong {
 // MARK: - Search
 
 /// "miles blue": albums with a song that has every word somewhere in its tags or file name.
-/// Also `artist:"miles davis"`, `title:`, `album:`, `genre:`, `composer:`, `year:1959` or `1950-1960`, `bpm:120`, `118-126`, `>140`, and `color:blue`.
+/// Also `artist:"miles davis"`, `title:`, `album:`, `genre:`, `composer:`, `year:1959` or `1950-1960`, `bpm:120`, `118-126`, `>140`, `color:blue`, and `cover:hat` for what is on the cover.
 /// A colour, with `color:` or without, is that of the cover or a word like any other: "blue" finds blue covers first, then "Kind of Blue".
 struct Search {
-    enum Term { case word(String), field(KeyPath<LibrarySong, String>, String), artist(String), bpm(ClosedRange<Double>), year(ClosedRange<Double>), colour(String, word: String?) }
+    enum Term { case word(String), thing(String), field(KeyPath<LibrarySong, String>, String), artist(String), bpm(ClosedRange<Double>), year(ClosedRange<Double>), colour(String, word: String?) }
     var terms: [Term] = []
     /// How many letters of a long word may be wrong; see `matches`.
     private var typos = 0
+    /// From the word list: for each term, how far each song is from having its word. nil: look in the song's text.
+    private var away: [[UInt8]?] = []
 
     /// Without capitals and accents, and each letter written in one way only: file names from a Mac's disk have others than tags.
     static func plain(_ s: String) -> String {
@@ -170,9 +174,8 @@ struct Search {
     /// Is this word, already plain, in this plain text?
     private func has(_ text: String, _ word: String) -> Bool {
         var t = text, w = word
-        // One typo from 5 letters, two from 8: fewer letters, and it would fit almost any song.
         return t.withUTF8 { t in w.withUTF8 { w in
-            let k = min(typos, w.count < 5 ? 0 : w.count < 8 ? 1 : 2)
+            let k = may(w.count)
             return eta_find(t.baseAddress, t.count, w.baseAddress, w.count) || k > 0 && eta_near(t.baseAddress, t.count, w.baseAddress, w.count, Int32(k))
         } }
     }
@@ -200,6 +203,7 @@ struct Search {
             case "album": if !v.isEmpty { terms.append(.field(\.album, v)) }
             case "genre": if !v.isEmpty { terms.append(.field(\.genre, v)) }
             case "composer": if !v.isEmpty { terms.append(.field(\.composer, v)) }
+            case "cover": if !v.isEmpty { terms.append(.thing(v)) }
             case "bpm", "tempo": if let r = Self.range(v, near: 2) { terms.append(.bpm(r)) }   // heard tempos are a little off
             case "year": if let r = Self.range(v, near: 0) { terms.append(.year(r)) }
             case "color", "colour":   // half typed, only covers: "bl" is in too many words
@@ -220,16 +224,20 @@ struct Search {
 
     /// The albums with something that fits, each with those songs, on all cores. Only when nothing fits, the same with a letter wrong, then two:
     /// a search without a typo costs nothing extra and never finds more than it says.
-    func matches(in all: [Album]) -> [(album: Album, songs: [LibrarySong])] {
+    func matches(in all: [Album], words: WordList? = nil) -> [(album: Album, songs: [LibrarySong])] {
         if terms.isEmpty { return all.map { ($0, $0.songs) } }
+        var me = self
+        let words = words?.albums == all.count ? words : nil
+        if let words { me.away = terms.map { switch $0 { case .word(let w), .colour(_, let w?): words.away(w); default: nil } } }
+        let looked = me
         for typos in 0...2 {
-            var s = self; s.typos = typos
+            var s = looked; s.typos = typos
             let one = s, n = min(64, all.count)
             var parts = [[(album: Album, songs: [LibrarySong])]](repeating: [], count: n)
             parts.withUnsafeMutableBufferPointer { p in
                 nonisolated(unsafe) let p = p   // each its own part
                 DispatchQueue.concurrentPerform(iterations: n) { i in
-                    p[i] = all[(i * all.count / n)..<((i + 1) * all.count / n)].compactMap { let f = one.songs(in: $0); return f.isEmpty ? nil : ($0, f) }
+                    p[i] = ((i * all.count / n)..<((i + 1) * all.count / n)).compactMap { k in let f = one.songs(in: all[k], from: words?.first[k] ?? 0); return f.isEmpty ? nil : (all[k], f) }
                 }
             }
             let found = parts.flatMap { $0 }
@@ -239,18 +247,29 @@ struct Search {
     }
 
     /// The songs of the album that fit, without typos.
-    func songs(in a: Album) -> [LibrarySong] { terms.isEmpty ? a.songs : a.songs.indices.filter { fits(a, $0) }.map { a.songs[$0] } }
+    func songs(in a: Album) -> [LibrarySong] { songs(in: a, from: 0) }
+    private func songs(in a: Album, from: Int) -> [LibrarySong] { terms.isEmpty ? a.songs : a.songs.indices.filter { fits(a, $0, from + $0) }.map { a.songs[$0] } }
 
-    private func fits(_ a: Album, _ i: Int) -> Bool {
+    /// How many letters of a word may be wrong: one from 5 letters, two from 8. With fewer letters it would fit almost any song.
+    private func may(_ letters: Int) -> Int { min(typos, letters < 5 ? 0 : letters < 8 ? 1 : 2) }
+
+    /// Is the word of term `n` in the text of song `i`, number `song` of the library?
+    private func has(_ n: Int, _ w: String, _ a: Album, _ i: Int, _ song: Int) -> Bool {
+        if away.indices.contains(n), let near = away[n] { return Int(near[song]) <= may(w.utf8.count) }
+        return has(a.text[i], w)
+    }
+
+    private func fits(_ a: Album, _ i: Int, _ song: Int) -> Bool {
         let s = a.songs[i]
-        return terms.allSatisfy {
-            switch $0 {
-            case .word(let w): has(a.text[i], w)
+        return terms.indices.allSatisfy { n in
+            switch terms[n] {
+            case .word(let w): has(n, w, a, i, song)
+            case .thing(let v): a.look?.things?.contains { (" " + $0).contains(" " + v) } ?? false
             case .field(let k, let v): hasPlain(s[keyPath: k], v)
             case .artist(let v): hasPlain(s.artist, v) || hasPlain(s.albumArtist, v)
             case .bpm(let r): (s.bpm ?? a.bpm).map(r.contains) ?? false
             case .year(let r): s.year.map { r.contains(Double($0)) } ?? false
-            case .colour(let c, let w): Self.isColour(a, c) || w.map { has(a.text[i], $0) } ?? false
+            case .colour(let c, let w): Self.isColour(a, c) || w.map { has(n, $0, a, i, song) } ?? false
             }
         }
     }
@@ -265,10 +284,11 @@ extension Search {
     var colours: [String]? { var c: [String] = []; for case .colour(let n, _) in terms where !c.contains(n) { c.append(n) }; return c.isEmpty ? nil : c }
 
     /// The albums with something that fits, in this order; with a colour, those whose cover has it come first.
-    func albums(in all: [Album], by order: Order) -> [Album] { sort(matches(in: all).map(\.album), by: order) }
+    func albums(in all: [Album], words: WordList? = nil, by order: Order) -> [Album] { sort(matches(in: all, words: words).map(\.album), by: order, words) }
 
-    private func sort(_ fit: [Album], by order: Order) -> [Album] {
-        let row = order.sort(fit)
+    private func sort(_ fit: [Album], by order: Order, _ words: WordList?) -> [Album] {
+        let row: [Album]
+        if let p = words?.place[order], fit.allSatisfy({ p[$0.id] != nil }) { row = fit.map { (p[$0.id]!, $0) }.sorted { $0.0 < $1.0 }.map(\.1) } else { row = order.sort(fit) }
         guard let colours else { return row }
         func has(_ a: Album) -> Bool { colours.allSatisfy { Self.isColour(a, $0) } }
         return row.filter(has) + row.filter { !has($0) }
@@ -281,11 +301,11 @@ extension Search {
     }
     struct Hit: Identifiable { var album: Album, songs: [LibrarySong]; var id: Album.ID { album.id } }
 
-    func found(in all: [Album]) -> Found {
+    func found(in all: [Album], words: WordList? = nil) -> Found {
         guard !terms.isEmpty else { return Found() }
         var f = Found(colour: colours.map { $0.map(\.capitalized).joined(separator: ", ") + " covers" })
-        let fit = matches(in: all), songs = Dictionary(fit.map { ($0.album.id, $0.songs) }) { a, _ in a }
-        for a in sort(fit.map(\.album), by: .genre) {
+        let fit = matches(in: all, words: words), songs = Dictionary(fit.map { ($0.album.id, $0.songs) }) { a, _ in a }
+        for a in sort(fit.map(\.album), by: .genre, words) {
             let hit = Hit(album: a, songs: songs[a.id] ?? [])
             if let colours, colours.allSatisfy({ Self.isColour(a, $0) }) { f.covers.append(hit) } else if hit.songs.count > 1 || a.songs.count == 1 { f.albums.append(hit) } else { f.songs.append(hit) }
         }
@@ -296,7 +316,8 @@ extension Search {
     struct Hint: Equatable { var label: String, query: String, icon: String, note = "", look: Look?, count = 0 }
 
     private static let fields = [
-        ("Color", "color:", "paintpalette", "Blue covers first, then blue in names"), ("Genre", "genre:", "guitars", "Jazz, electronic and others you have"),
+        ("Color", "color:", "paintpalette", "Blue covers first, then blue in names"), ("Cover", "cover:", "photo", "Things on it, such as a hat"),
+        ("Genre", "genre:", "guitars", "Jazz, electronic and others you have"),
         ("Year", "year:", "calendar", "A decade, or a year such as 1959"), ("Tempo", "bpm:", "metronome", "Slow to fast, or beats a minute"),
         ("Artist", "artist:", "music.mic", "Albums by an artist"), ("Composer", "composer:", "pianokeys", "Albums with a composer's music"),
         ("Album", "album:", "square.stack", "Only in album names"), ("Title", "title:", "music.note", "Only in song titles"),
@@ -323,15 +344,17 @@ extension Search {
 
     /// For what is being typed, the last word: "col" suggests `color:`, and `color:` the colours in the library, those with the most albums first.
     /// With nothing typed yet, the filters.
-    static func hints(_ q: String, _ all: [Album]) -> [Hint] {
+    static func hints(_ q: String, _ all: [Album], words list: WordList? = nil) -> [Hint] {
         let words = cut(q), open = words.last.flatMap { $0.last?.isWhitespace == true ? nil : String($0) } ?? "", head = String(q.dropLast(open.count))
         let p = plain(open).split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map { $0.filter { !"\"“”".contains($0) } }
         guard p.count == 2 else {
             let t = p.first ?? ""
-            let some = t.isEmpty ? head.isEmpty ? Array(fields.prefix(5)) : [] : t.count < 2 ? [] : fields.filter { $0.0.lowercased().hasPrefix(t) || $0.1.hasPrefix(t) }
-            return some.map { Hint(label: $0.0, query: head + $0.1, icon: $0.2, note: $0.3, look: nil) }
+            let some = t.isEmpty ? head.isEmpty ? Array(fields.prefix(6)) : [] : t.count < 2 ? [] : fields.filter { $0.0.lowercased().hasPrefix(t) || $0.1.hasPrefix(t) }
+            // "hat" finds names; the covers with a hat are a click away.
+            let seen: [Hint] = t.count < 3 ? [] : hints(head + "cover:" + t, all, words: list).prefix(2).map { h in var h = h; h.label += " on the cover"; return h }
+            return some.map { Hint(label: $0.0, query: head + $0.1, icon: $0.2, note: $0.3, look: nil) } + seen
         }
-        let albums = Search(head).matches(in: all).map(\.album), v = p[1]
+        let albums = Search(head).matches(in: all, words: list).map(\.album), v = p[1]
         guard let icon = fields.first(where: { $0.1 == (["colour": "color", "tempo": "bpm"][p[0]] ?? p[0]) + ":" })?.2 else { return [] }
 
         /// Each album counts once for each of these, under its plain name.
@@ -351,6 +374,7 @@ extension Search {
         case "color", "colour":
             return count { a in a.look.map { [($0.name.lowercased(), $0.name, $0.name.lowercased())] }?.filter { $0.0.hasPrefix(v == "gray" ? "grey" : v) } ?? [] }
                 .map { h in var h = h; h.look = Look.names.firstIndex(of: h.label.lowercased()).map { Look.samples[$0] }; return h }
+        case "cover": return count { a in (a.look?.things ?? []).filter { (" " + $0).contains(" " + v) }.map { ($0, $0.prefix(1).uppercased() + $0.dropFirst(), $0) } }
         case "genre": return count { a in v.isEmpty || plain(a.genre).contains(v) ? [(a.genreID, a.genre, a.genre)] : [] }
         case "artist": return names { [$0.artist] + $0.songs.map(\.artist) }
         case "composer": return names { $0.songs.map(\.composer) }
@@ -375,7 +399,7 @@ extension Look {
         return ["Red", "Orange", "Yellow", "Green", "Green", "Green", "Cyan", "Blue", "Blue", "Purple", "Pink", "Pink"][Int((hue + 1.0 / 24) * 12) % 12]
     }
 
-    static func of(_ i: CGImage) -> Look {
+    static func of(_ i: CGImage, _ song: URL? = nil) -> Look {
         let n = 24
         var px = [UInt8](repeating: 0, count: n * n * 4)
         px.withUnsafeMutableBytes {
@@ -388,8 +412,26 @@ extension Look {
             if px[k...(k + 2)].max()! - px[k...(k + 2)].min()! > 30 { coloured += 1 }
         }
         // A white cover with a little gold text stands with the white ones; ETA Player's window would turn gold.
-        return Look(hue: coloured * 6 < n * n ? nil : CoverHue.strongest(px), light: light / Double(n * n))
+        return Look(hue: coloured * 6 < n * n ? nil : CoverHue.strongest(px), light: light / Double(n * n), things: Things.may(song) ? Things.on(i) : nil)
     }
+}
+
+/// What is on the covers. While music plays, only on those of the albums in the queue: the others get their turn after it.
+enum Things {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var folders: Set<String>?   // those of the queue while it plays
+    static func only(_ songs: Set<String>?) { let f = songs.map { Set($0.map { ($0 as NSString).deletingLastPathComponent }) }; lock.withLock { folders = f } }
+    static func may(_ song: URL?) -> Bool { lock.withLock { folders.map { f in song.map { f.contains($0.deletingLastPathComponent().path) } ?? false } ?? true } }
+
+    /// Apple's own recognition, on the neural engine where there is one: about 10 ms a cover. Half sure at least: below that it saw a guitar in a trumpet.
+    static func on(_ i: CGImage) -> [String] {
+        let r = VNClassifyImageRequest()
+        if let d = try? r.supportedComputeStageDevices[.main]?.first(where: { if case .neuralEngine = $0 { true } else { false } }) { r.setComputeDevice(d, for: .main) }
+        try? VNImageRequestHandler(cgImage: i).perform([r])
+        return (r.results ?? []).filter { $0.confidence >= 0.5 && !vague.contains($0.identifier) }.map { $0.identifier.replacingOccurrences(of: "_", with: " ") }.sorted()
+    }
+    private static let vague: Set = ["adult", "structure", "sign", "document", "printed_page", "screenshot", "art", "outdoor", "land", "liquid", "container", "media", "cd", "material", "recreation", "wood_processed", "wood_natural",
+                                     "music", "headgear", "clothing", "optical_equipment", "flame", "decoration"]
 }
 
 enum Order: String, CaseIterable, Identifiable {
@@ -464,7 +506,18 @@ private final class First<T>: @unchecked Sendable {
 // MARK: - The library
 
 @MainActor final class MusicLibrary: ObservableObject {
-    @Published private(set) var albums: [Album] = []
+    @Published private(set) var albums: [Album] = [] {
+        didSet {   // the search looks through the songs themselves until their word list is there
+            words = nil; listing?.cancel()
+            listing = Task { [albums] in
+                guard (try? await Task.sleep(for: .seconds(0.3))) != nil else { return }   // while folders are read, this changes all the time
+                let w = await Task.detached(priority: .utility) { WordList(albums) }.value
+                if !Task.isCancelled { words = w }
+            }
+        }
+    }
+    private(set) var words: WordList?
+    private var listing: Task<Void, Never>?
     @Published private(set) var doing: String?   // what it is busy with
     @Published private(set) var missing: [String] = []   // folders that can't be read now: a NAS that is off
     @Published private(set) var folders: [String] = []
@@ -517,7 +570,7 @@ private final class First<T>: @unchecked Sendable {
         var folders: [String]
         var path, title, artist, album, albumArtist, genre, composer: [String]
         var changed, seconds: [Double], year, track: [Int?], bpm: [Double?], heard: [Bool]
-        var lookID: [String], hue: [Double?], light: [Double]
+        var lookID: [String], hue: [Double?], light: [Double], things: [[String]?]?
         var dated: [String]?, date: [Double]?
 
         init(_ k: Kept) {
@@ -526,7 +579,7 @@ private final class First<T>: @unchecked Sendable {
             path = s.map(\.path); title = s.map(\.title); artist = s.map(\.artist); album = s.map(\.album); albumArtist = s.map(\.albumArtist)
             genre = s.map(\.genre); composer = s.map(\.composer); changed = s.map(\.changed); seconds = s.map(\.seconds)
             year = s.map(\.year); track = s.map(\.track); bpm = s.map(\.bpm); heard = s.map(\.heard)
-            lookID = l.map(\.key); hue = l.map(\.value.hue); light = l.map(\.value.light)
+            lookID = l.map(\.key); hue = l.map(\.value.hue); light = l.map(\.value.light); things = l.map(\.value.things)
             dated = d?.map(\.key); date = d?.map(\.value)
         }
 
@@ -534,13 +587,13 @@ private final class First<T>: @unchecked Sendable {
         var kept: Kept? {
             let n = path.count
             guard [title, artist, album, albumArtist, genre, composer].allSatisfy({ $0.count == n }), [changed.count, seconds.count, year.count, track.count, bpm.count, heard.count].allSatisfy({ $0 == n }),
-                  hue.count == lookID.count, light.count == lookID.count, dated?.count == date?.count else { return nil }
+                  hue.count == lookID.count, light.count == lookID.count, things.map({ $0.count == lookID.count }) ?? true, dated?.count == date?.count else { return nil }
             var k = Kept(); k.folders = folders
             k.songs = Dictionary(path.indices.map { i in
                 (path[i], LibrarySong(path: path[i], changed: changed[i], title: title[i], artist: artist[i], album: album[i], albumArtist: albumArtist[i], genre: genre[i], composer: composer[i],
                                       year: year[i], track: track[i], seconds: seconds[i], bpm: bpm[i], heard: heard[i]))
             }) { $1 }
-            k.looks = Dictionary(lookID.indices.map { (lookID[$0], Look(hue: hue[$0], light: light[$0])) }) { $1 }
+            k.looks = Dictionary(lookID.indices.map { (lookID[$0], Look(hue: hue[$0], light: light[$0], things: things?[$0])) }) { $1 }
             if let dated, let date { k.dates = Dictionary(zip(dated, date)) { $1 } }
             return k
         }
@@ -584,7 +637,33 @@ private final class First<T>: @unchecked Sendable {
         work = Task { await before?.value; if !Task.isCancelled { await look() } }
     }
 
-    func done() async { while let w = work { await w.value; if w == work { return } } }
+    func done() async { while let w = work { await w.value; if w == work { break } }; while let n = naming { await n.value; if n == naming { return } } }
+
+    /// The songs in the player's queue while it plays, else nil. The neural engine leaves the covers of other albums for later then.
+    var playing: Set<String>? { didSet { if playing != oldValue { Things.only(playing); if looked { nameCovers() } } } }
+    private var naming: Task<Void, Never>?, looked = false, tried: Set<Album.ID> = []
+
+    /// Covers read while music played, or before ETA Player 1.2.11, one after the other.
+    private func nameCovers() {
+        let before = naming
+        before?.cancel()
+        naming = Task { [look] in
+            await before?.value
+            var saved = Date(), some = false
+            for a in albums where a.look != nil && kept.looks[a.id]?.things == nil && !tried.contains(a.id) {
+                if Task.isCancelled { break }
+                if let playing, !a.songs.contains(where: { playing.contains($0.path) }) { continue }
+                let u = a.songs[0].url, l = await within(patience) { await onThread { look(u) } } ?? nil
+                guard let l, let t = l.things, kept.looks[a.id].map({ $0.hue == l.hue && $0.light == l.light }) == true else {
+                    if Things.may(u) { tried.insert(a.id) }   // can't be read now, or another cover: at the next start
+                    continue
+                }
+                kept.looks[a.id]?.things = t; some = true
+                if saved.timeIntervalSinceNow < -10 { await show(); await save(); saved = Date(); some = false }
+            }
+            if some { await show(); await save() }
+        }
+    }
 
     nonisolated static func inside(_ path: String, _ folder: String) -> Bool { path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/") }
 
@@ -593,7 +672,7 @@ private final class First<T>: @unchecked Sendable {
         if kept.folders != saved.folders { await show(); await save() }   // the player may be closed before anything is read
         await lookThrough()
         if kept != saved { await show(); await save() }
-        if !Task.isCancelled { doing = nil }
+        if !Task.isCancelled { doing = nil; looked = true; nameCovers() }
     }
 
     private func lookThrough() async {
@@ -731,18 +810,18 @@ private struct Read: Sendable {
     /// What the song's cover looks like: the one in the file, else the picture in its folder. Blocks the thread it is on.
     static func look(_ url: URL) -> Look? {
         guard url.pathExtension.lowercased() == "flac", let h = FLACHeader(url, picture: true) else {
-            return wait { await Cover.large(url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map(Look.of)   // not `of`: that may have the old one
+            return wait { await Cover.large(url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map { Look.of($0, url) }   // not `of`: that may have the old one
         }
-        if let d = h.picture, let i = small(CGImageSourceCreateWithData(d as CFData, nil)) { return Look.of(i) }
+        if let d = h.picture, let i = small(CGImageSourceCreateWithData(d as CFData, nil)) { return Look.of(i, url) }
         let dir = url.deletingLastPathComponent()   // the same names as in Cover.swift
-        return ["cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg"].lazy.compactMap { small(CGImageSourceCreateWithURL(dir.appendingPathComponent($0) as CFURL, nil)) }.first.map(Look.of)
+        return ["cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg"].lazy.compactMap { small(CGImageSourceCreateWithURL(dir.appendingPathComponent($0) as CFURL, nil)) }.first.map { Look.of($0, url) }
     }
 
     /// Nil for more than 50 million pixels: some pictures of a few MB need gigabytes to open.
     private static func small(_ s: CGImageSource?) -> CGImage? {
         guard let s, let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any], let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double,
               w * h <= 50e6 else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 160] as CFDictionary)
+        return CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 300] as CFDictionary)
     }
 }
 

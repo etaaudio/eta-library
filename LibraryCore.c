@@ -44,28 +44,48 @@ int eta_find_folded(const uint8_t *text, size_t n, const uint8_t *word, size_t m
     return eta_find(folded, n, word, m);
 }
 
-/* Myers' bit-parallel edit distance (1999): one column of the table in two 64-bit words, whose first row is all zeros so that a match starts anywhere. */
-bool eta_near(const uint8_t *text, size_t n, const uint8_t *word, size_t m, int typos)
+/* Myers' bit-parallel edit distance (1999): one column of the table in two 64-bit words, whose first row is all zeros so that a match starts anywhere.
+ * Stops as soon as it is as near as `enough`. */
+static bool letters_of(const uint8_t *word, size_t m, uint64_t letters[128])
 {
     if (!m || m > 64) return false;
-    uint64_t letters[128] = { 0 };
+    memset(letters, 0, 128 * sizeof *letters);
     for (size_t i = 0; i < m; i++) { if (word[i] > 127) return false; letters[word[i]] |= 1ull << i; }
+    return true;
+}
+
+static int nearest(const uint8_t *text, size_t n, const uint64_t letters[128], size_t m, int enough)
+{
     uint64_t up = ~0ull, down = 0;
     const uint64_t last = 1ull << (m - 1);
-    int away = (int)m;
-    if (away <= typos) return true;
-    for (size_t i = 0; i < n; i++) {
+    int away = (int)m, best = away;
+    for (size_t i = 0; i < n && best > enough; i++) {
         uint64_t eq = text[i] < 128 ? letters[text[i]] : 0, v = eq | down, h = (((eq & up) + up) ^ up) | eq;
         uint64_t right = down | ~(h | up), left = up & h;
-        away += !!(right & last);
-        away -= !!(left & last);
-        if (away <= typos) return true;
+        away += !!(right & last) - !!(left & last);
+        if (away < best) best = away;
         right <<= 1;
         left <<= 1;
         up = left | ~(v | right);
         down = right & v;
     }
-    return false;
+    return best;
+}
+
+bool eta_near(const uint8_t *text, size_t n, const uint8_t *word, size_t m, int typos)
+{
+    uint64_t letters[128];
+    return letters_of(word, m, letters) && nearest(text, n, letters, m, typos) <= typos;
+}
+
+void eta_words_away(const uint8_t *text, const uint32_t *starts, size_t count, const uint8_t *word, size_t m, uint8_t *out)
+{
+    uint64_t letters[128];
+    bool can = letters_of(word, m, letters);
+    for (size_t i = 0; i < count; i++) {
+        int d = can ? nearest(text + starts[i], starts[i + 1] - starts[i], letters, m, 0) : 3;
+        out[i] = (uint8_t)(d < 3 ? d : 3);
+    }
 }
 
 ptrdiff_t eta_slash(const uint8_t *path, size_t n)

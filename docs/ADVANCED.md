@@ -33,7 +33,7 @@ In the Genre order, the genre you are in is lit.
 
 Every word must be in the song's title, artist, album, genre, composer, year or file name; capitals and accents don't matter.
 Fields narrow it down: `artist:"miles davis"` `title:` `album:` `genre:` `composer:` `year:1959` `year:1970-1979` `bpm:118-126` `bpm:>140`
-`color:blue` (red, orange, yellow, green, cyan, blue, purple, pink, white, grey, black).
+`color:blue` (red, orange, yellow, green, cyan, blue, purple, pink, white, grey, black) `cover:hat`.
 
 A color, with `color:` or without, finds blue covers first, then albums with "blue" in any tag or file name.
 
@@ -42,11 +42,32 @@ the most albums first, and adds what it finds to a playlist. An album is one lin
 
 When nothing fits as it is written, words may have a letter wrong, missing or too many: one from 5 letters, two from 8.
 
+### Three processors
+
+Each does what it is fastest at (100,000 songs, M1, typing with pauses, middle of 9 tries):
+
+| | Does | Before | Now |
+|---|---|---|---|
+| Graphics chip | finds a word, typos too, in a list of all the different words | 9.4 ms | 0.7–1.4 ms |
+| Processor | puts the albums in all four orders beforehand, in the background | | |
+| Neural engine | names what is on the covers, once for each album | | 7–13 ms a cover |
+| | A whole search with a typo | 20–39 ms | 4–9 ms |
+
+The word list (`WordList.swift`) is made again after each change, in about half a second for 100,000 songs. Until it is there, and on a Mac whose graphics chip
+can't, C does the search. With fewer than 20,000 different words C is faster, and does it always. The list knows single words: with a typo, a match no longer runs
+from the end of one word into the next.
+
+`cover:hat` finds albums with a hat on the cover; `cover:` alone lists what is on yours. macOS's own picture recognition names it, on the Mac itself. Only what it is
+at least half sure of counts: with 50 jazz covers it then named nothing that wasn't there, but it missed most trumpets.
+The covers are looked at while the songs are read. While music plays, only those of albums in the queue are; the others get their turn when it stops.
+
+### What we tried
+
 We tried several ways to find words with typos, on an M1 (average of six words):
 
 | Way | 3,000 songs on a NAS | 100,000 songs |
 |---|---|---|
-| C, all cores (used) | 0.2 ms | 9.4 ms |
+| C, all cores | 0.2 ms | 9.4 ms |
 | Swift, all cores | 0.2 ms | 9.1 ms |
 | Rust, all cores | 0.3 ms | 11 ms |
 | C, Rust or Swift, one core | 1 ms | 51–56 ms |
@@ -54,9 +75,10 @@ We tried several ways to find words with typos, on an M1 (average of six words):
 | List of all the different words, one core | under 0.01 ms | 1.0–1.4 ms |
 | Letter patterns as vectors: processor, graphics chip, or neural engine allowed | 0.8–0.9 ms | 4.3–4.9 ms |
 
-A word list takes 0.4 seconds to make again after each change to a library of 100,000 songs. The graphics chip needs a second copy of all the text. The vectors
-compare whole words, so they are a poor fit for half-typed ones. The whole search, with sorting, takes under 0.03 seconds for 100,000 songs. We also tried macOS's
-built-in AI: 1.3 seconds for a sentence, and it made up artists.
+The vectors
+compare whole words, so they are a poor fit for half-typed ones. We also tried macOS's
+built-in AI: 1.3 seconds for a sentence, and it made up artists. Apple's language vectors for song titles, to find "winter" songs
+without the word: some good finds, more wrong ones, 0.3–10 ms a title.
 
 ## Reading a NAS
 

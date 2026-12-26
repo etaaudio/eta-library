@@ -41,7 +41,7 @@ struct SearchBubble: View {
         .onChange(of: library.albums) { look() }
     }
 
-    private func look() { found = Search(library.query).found(in: library.albums); hints = Search.hints(library.query, library.albums) }
+    private func look() { found = Search(library.query).found(in: library.albums, words: library.words); hints = Search.hints(library.query, library.albums, words: library.words) }
 
     /// The magnifying glass, the filters in boxes, and the rest to type in.
     private var field: some View {

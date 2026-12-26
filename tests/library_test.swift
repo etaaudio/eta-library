@@ -24,6 +24,17 @@ import ImageIO
         check(abs((album("Red").bpm ?? 0) - 90) < 2, "hears 90 BPM, next to a file that isn't music")
         check(album("Tagged").bpm == 172 && !album("Tagged").heard, "a FLAC's BPM tag counts before what it hears")
         check(album("Aiff").bpm == 133, "an AIFF's BPM tag")
+        do {   // while music plays, the neural engine looks only at the covers of the queue
+            let file = index.appendingPathExtension("quiet"), q = MusicLibrary(file: file, wait: .zero); defer { try? FileManager.default.removeItem(at: file); Things.only(nil) }
+            func named() -> Set<String> { Set(q.albums.filter { $0.look?.things != nil }.map(\.title)) }
+            let all = Set(l.albums.filter { $0.look != nil }.map(\.title)), blue = Set(album("Blue One").songs.map { $0.path })
+            check(all.count > 2 && l.albums.allSatisfy { $0.look == nil || $0.look!.things != nil }, "covers are looked at while the songs are read")
+            await q.done(); q.hear = { _, _ in nil }; q.playing = ["/other/song.flac"]; q.add([music]); await q.done()
+            check(q.albums.count == 6 && Set(q.albums.filter { $0.look != nil }.map(\.title)) == all && named().isEmpty, "not while other music plays, though their colours are there: \(named())")
+            q.playing = blue; await q.done(); check(named() == ["Blue One"], "but those in the queue: \(named())")
+            q.playing = nil; await q.done(); check(named() == all, "and the others after the music: \(named())")
+            check(Set(MusicLibrary(file: file).albums.filter { $0.look?.things != nil }.map(\.title)) == all, "and that is saved")
+        }
         for n in [140_000, 700_001, 1_323_000] {   // 6 s, half a minute, a minute
             let x = (0..<n).map { Float(sin(Double($0) * 0.07) * exp(-Double($0 % 9_000) / 900)) + Float.random(in: -0.02...0.02) }, frames = (n - Tempo.size) / Tempo.hop
             guard let chip = Spectra.chip else { print("skip  no graphics chip to compare"); break }
@@ -58,12 +69,28 @@ import ImageIO
             check(Search("color:bl").albums(in: all, by: .tempo).map(\.id) == ["2"], "half a colour finds covers only")
             check(Search("color:blue sky").albums(in: all, by: .tempo).map(\.id) == ["2"], "every word still counts")
             func hints(_ q: String) -> [String] { Search.hints(q, all).map(\.query) }
-            check(hints("") == ["color:", "genre:", "year:", "bpm:", "artist:"] && hints("miles ") == [] && hints("c") == [], "filters to start with")
-            check(hints("miles col") == ["miles color:"] && hints("co") == ["color:", "composer:"], "a filter suggests itself")
+            check(hints("") == ["color:", "cover:", "genre:", "year:", "bpm:", "artist:"] && hints("miles ") == [] && hints("c") == [], "filters to start with")
+            check(hints("miles col") == ["miles color:"] && hints("co") == ["color:", "cover:", "composer:"], "a filter suggests itself")
             check(hints("jazz color:") == ["jazz color:red ", "jazz color:blue "] && hints("color:b") == ["color:blue "] && hints("color:blue ") == [], "the colours of the library, most albums first")
             check(Search.hints("color:", all).map(\.count) == [3, 1] && Search.hints("hop color:", all).map(\.count) == [1] && Search.hints("artist:", all).map(\.count) == [4], "albums are counted, not songs, and only those that fit the rest")
             for q in ["", "miles", "miles color:", "color:bl", "miles color:blue ", "color:blue genre:\"Hip Hop\" fl", "miles color:blue  x y"] { let b = Search.boxes(q); check(b.boxes.joined() + b.text == q, "\(q): boxes and text are the search again") }
             check(Search.boxes("color:bl") == (["color:"], "bl") && Search.boxes("color:blue ") == (["color:blue "], "") && Search.boxes("miles color:blue x") == (["miles ", "color:blue "], "x"), "filters go into boxes")
+            do {
+                func on(_ id: String, _ things: [String]) -> Album { var s = LibrarySong(path: "/\(id)/1", changed: 0); s.album = id; return Album(id: id, songs: [s], look: Look(hue: nil, light: 0, things: things)) }
+                let some = [on("Hat Trick", []), on("A", ["hat", "people"]), on("B", ["people", "musical instrument"])], ids = { (q: String) in Search(q).matches(in: some).map(\.album.id) }
+                check(ids("cover:hat") == ["A"] && ids("hat") == ["Hat Trick"] && ids("cover:instr") == ["B"] && ids("cover:at") == [], "things on covers, and names")
+                check(Search.hints("cover:", some).map(\.label) == ["People", "Hat", "Musical instrument"] && Search.hints("hat", some).map(\.query) == ["cover:hat "], "which suggest themselves")
+            }
+            do {   // the word list, on the graphics chip and in C, finds what the songs' text does
+                var many: [Album] = []
+                for i in 0..<400 { var s = LibrarySong(path: "/\(i)/1", changed: 0); s.title = ["Morning", "Müde Nacht", "So What", "Symphony", "Blue in Green"][i % 5] + " \(i * 7919 % 1000)"; s.album = "Album \(i % 37)"; many.append(Album(id: "\(i)", songs: [s, s], look: Look(hue: Double(i % 12) / 12, light: 0.5))) }
+                let chip = WordList(many, chip: true), c = WordList(many, chip: false)
+                for q in ["morning", "mornign", "simphony", "mude", "müde", "blue", "791", "zzzzzzzz", "green color:red", "alb", "什么"] {
+                    let want = Search(q).matches(in: many).map(\.album.id)
+                    check(Search(q).matches(in: many, words: chip).map(\.album.id) == want && Search(q).matches(in: many, words: c).map(\.album.id) == want, "word list: \(q)")
+                    for o in Order.allCases where Search(q).albums(in: many, words: c, by: o).map(\.id) != Search(q).albums(in: many, by: o).map(\.id) { check(false, "word list, in order: \(q) \(o)") }
+                }
+            }
             check(hints("genre:") == ["genre:Jazz ", "genre:\"Hip Hop\" "] && hints("genre:\"hip h") == ["genre:\"Hip Hop\" "] && hints("year:") == ["year:1950-1959 ", "year:1970-1979 "], "genres and decades")
             check(Search("one").found(in: all).albums.isEmpty && Search("one").found(in: all).songs.count == 3 && Search("x").found(in: all).albums.count == 4 && Search("x").found(in: all).songs.isEmpty, "an album is one line")
         }
@@ -178,10 +205,11 @@ import ImageIO
         let full = LibrarySong(path: "/away/1.flac", changed: 1.5, title: "t", artist: "a", album: "b", albumArtist: "c", genre: "g", composer: "k", year: 1999, track: 3, seconds: 61.25, bpm: 120.5, heard: true), bare = LibrarySong(path: "/away/é/2.flac", changed: 2)
         let dir = index.appendingPathExtension("old"), before = dir.appending(path: "index.json"), after = dir.appending(path: "library.json")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: dir) }
-        let was = try JSONEncoder().encode(Old(folders: ["/away"], songs: [full.path: full, bare.path: bare], looks: [full.albumID: Look(hue: 0.5, light: 0.25)], dates: ["/away": 5]))
+        let was = try JSONEncoder().encode(Old(folders: ["/away"], songs: [full.path: full, bare.path: bare], looks: [full.albumID: Look(hue: 0.5, light: 0.25, things: nil)], dates: ["/away": 5]))
         try was.write(to: before)
         let o = MusicLibrary(file: after, wait: .zero), had = Set(o.albums); await o.done()
         check(Set(had.flatMap(\.songs)) == [full, bare] && had.contains { $0.look?.hue == 0.5 }, "opens the index of ETA Player 1.2.6")
+        check(had.allSatisfy { $0.look == nil || $0.look!.things == nil }, "whose covers nobody has named")
         check(try Data(contentsOf: before) == was, "and leaves it as it was, for that version")
         try Data().write(to: before)   // now only the new one has them
         let now = try JSONSerialization.jsonObject(with: Data(contentsOf: after)) as! [String: Any], reopened = MusicLibrary(file: after)

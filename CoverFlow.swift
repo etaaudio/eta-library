@@ -174,7 +174,7 @@ struct LibraryView: View {
     }
 
     private func sort() {
-        found = Search(query).albums(in: library.albums, by: order)
+        found = Search(query).albums(in: library.albums, words: library.words, by: order)
         shown = library.narrow(found)
         at = Double(shown.firstIndex { $0.id == library.picked } ?? 0)   // not found in this search: the first, and back to it afterwards
     }
