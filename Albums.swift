@@ -388,21 +388,14 @@ enum Order: String, CaseIterable, Identifiable {
     }
 }
 
-/// Where the albums are on the slab below the covers, from 0 to 1: by colour round the wheel, then white to black; by tempo; or each genre or format with as much room as the next.
-/// So it is crowded in some places and empty in others.
+/// Where the albums are on the slab below the covers, from 0 to 1. By colour and by tempo each album has the same share, so that nothing is empty. Each genre or format has as much room as the next, and is crowded or nearly empty.
 struct Strip {
     let at: [Double]   // for each album, in order
     private(set) var shelves: [Range<Int>] = []   // the albums of each genre or format
 
     init(_ row: [Album], _ order: Order) {
-        func colour(_ a: Album) -> Double { a.look.map { l in l.hue == nil ? 0.9 + 0.09 * (1 - min(max(l.light, 0), 1)) : 0.86 * min(max(l.place, 0), 1) } ?? 1 }
-        let known = row.compactMap(\.bpm), low = known.min() ?? 0, span = max((known.max() ?? 0) - low, 1)
         switch order {
-        case .colour: at = row.map(colour)
-        case .tempo: at = row.map { a in a.bpm.map { 0.01 + 0.93 * ($0 - low) / span } ?? 0.99 }
-        case .both:
-            let first = (low / 10).rounded(.down), n = ((low + span) / 10).rounded(.down) - first + 2
-            at = row.map { a in ((a.bpm.map { ($0 / 10).rounded(.down) - first } ?? n - 1) + colour(a)) / n }
+        case .colour, .tempo, .both: at = row.indices.map { (Double($0) + 0.5) / Double(row.count) }
         case .genre, .format:
             let id = row.map { order.shelfID($0) }
             var parts: [Range<Int>] = [], from = 0
@@ -438,16 +431,16 @@ struct Strip {
         return soft.map { min($0 / full, 1) }
     }
 
-    /// The main colour of the albums around each of `n` places, and how clearly it is that one, 0 to 1. Those with none, black or white, don't count.
+    /// The main colour of the albums around each of `n` places, and how clearly it is that one, 0 to 1. Those with none, black or white, don't count. By tempo, a place without any takes the nearest ones'; clear 0 is none at all.
     func hues(_ row: [Album], _ n: Int) -> [(hue: Double, clear: Double)] {
         var sum = [SIMD3<Double>](repeating: .zero, count: n)   // on the wheel, where red is next to pink; and how many
         for (x, a) in zip(at, row) { if let h = a.look?.hue { sum[min(Int(x * Double(n)), n - 1)] += [cos(2 * .pi * h), sin(2 * .pi * h), 1] } }
-        let wide = n / 24, far = 3 * wide, weight = (-far...far).map { exp(-Double($0 * $0) / Double(2 * wide * wide)) }
+        let wide = n / 24, far = shelves.isEmpty ? n : 3 * wide, weight = (-far...far).map { exp(-Double($0 * $0) / Double(2 * wide * wide)) }
         return (0..<n).map { i in
             var v = SIMD3<Double>.zero
             for d in max(-far, -i)...min(far, n - 1 - i) { v += sum[i + d] * weight[d + far] }
             let turn = atan2(v.y, v.x) / (2 * .pi)
-            return v.z < 1e-6 ? (0, 0) : (turn < 0 ? turn + 1 : turn, 0.5 + 0.5 * min((v.x * v.x + v.y * v.y).squareRoot() / v.z, 1))
+            return v.z < (shelves.isEmpty ? .leastNormalMagnitude : 1e-6) ? (0, 0) : (turn < 0 ? turn + 1 : turn, 0.5 + 0.5 * min((v.x * v.x + v.y * v.y).squareRoot() / v.z, 1))
         }
     }
 }

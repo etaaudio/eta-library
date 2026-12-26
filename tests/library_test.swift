@@ -210,17 +210,23 @@ import ImageIO
         check(Look.of(c2.makeImage()!).name == "White", "a white cover with a little gold is white")
         check(Look(hue: 0.99, light: 0).name == "Red", "red goes round the wheel")
 
-        // The slab: by tempo from 100 to 200, most of them at the slow end.
+        // The slab: by genre 30 albums in the first, one each in the others; by tempo and colour each album has the same share.
         let slow = (0..<30).map { made("s\($0)", 100 + Double($0) / 10, 0.6) }, fast = [made("x", 150, 0.1), made("y", 200, 0.3), Album(id: "z", songs: [LibrarySong(path: "/z/1", changed: 0)], look: nil)]
-        let strip = Strip(slow + fast, .tempo), crowd = strip.crowd(100)
-        check(strip.at == strip.at.sorted() && strip.at.allSatisfy { 0...1 ~= $0 }, "the slab has the albums in their order")
-        check(crowd[2] > 0.9 && crowd[47] > 0 && crowd[47] < crowd[2] && crowd[70] == 0, "dense where there are many, clear where there are none")
-        check(strip.album(0.475) == 30 && strip.album(-1) == 0 && strip.album(2) == 32 && strip.stretch(0.6, 0.4) == strip.stretch(0.4, 0.6), "a place is the album nearest to it, also past the ends")
-        check((0..<33).allSatisfy { abs(strip.place(strip.at[$0]) - Double($0)) < 1e-9 }, "the bubble stays with its album")
+        let crowd = Strip((0..<30).map { tagged("s\($0)", "A") } + [tagged("t", "B"), tagged("u", "C")], .genre).crowd(100)
+        check(crowd[16] > 0.9 && crowd[50] > 0 && crowd[50] < crowd[16] && crowd[66] == 0, "dense where there are many, clear where there are none")
+        for o in [Order.tempo, .both, .colour] {
+            let row = o.sort(slow + fast), strip = Strip(row, o)
+            check(zip(strip.at, strip.at.dropFirst()).allSatisfy { abs($1 - $0 - 1 / 33) < 1e-9 }, "the same share for each album by \(o.rawValue), however far apart they are")
+            check(strip.album(0.5) == 16 && strip.album(-1) == 0 && strip.album(2) == 32 && strip.stretch(0.6, 0.4) == strip.stretch(0.4, 0.6), "a place is the album nearest to it, also past the ends")
+            check((0..<33).allSatisfy { abs(strip.place(strip.at[$0]) - Double($0)) < 1e-9 }, "the bubble stays with its album")
+        }
         let mixed = [made("r", 1, 0), made("g", 1, 0.33), made("b", 1, 0.6)] + [Look(hue: nil, light: 1), Look(hue: nil, light: 0), nil].map { Album(id: "n", songs: [LibrarySong(path: "/n/1", changed: 0)], look: $0) }
         for o in Order.allCases { let r = o.sort(mixed + slow + fast + g), at = Strip(r, o).at; check(at.count == r.count && at == at.sorted() && at.allSatisfy { 0...1 ~= $0 }, "the slab by \(o.rawValue)") }
         let pair = (0..<20).map { made("p\($0)", $0 < 10 ? 100 : 200, $0 < 10 ? [0.98, 0.02][$0 % 2] : 0.6) }, hues = Strip(pair, .tempo).hues(pair, 100)
-        check(hues[1].clear > 0.95 && min(hues[1].hue, 1 - hues[1].hue) < 0.01 && abs(hues[94].hue - 0.6) < 0.01 && hues[50].clear == 0, "the main colour around each place, round the wheel")
+        check(hues[24].clear > 0.95 && min(hues[24].hue, 1 - hues[24].hue) < 0.01 && abs(hues[94].hue - 0.6) < 0.01, "the main colour around each place, round the wheel")
+        let gap = [made("r", 1, 0), made("k", 2, nil), made("l", 3, nil), made("b", 4, 0.6)], filled = Strip(gap, .tempo).hues(gap, 160), grey = [made("k", 1, nil), made("l", 2, nil)]
+        check(filled.allSatisfy { $0.clear >= 0.5 } && min(filled[60].hue, 1 - filled[60].hue) < 0.01 && abs(filled[100].hue - 0.6) < 0.01, "no gap by tempo: where no cover has a colour, that of the nearest")
+        check(Strip(grey, .tempo).hues(grey, 160).allSatisfy { $0.clear == 0 }, "no colour where there is none at all")
         check(Strip([], .genre).at.isEmpty && Strip([], .colour).place(0.5) == 0, "a slab with nothing in it")
         let row = Order.tempo.sort(l.albums), ids = row.map(\.id)
         l.drag(1...3, of: row, middle: 5)
