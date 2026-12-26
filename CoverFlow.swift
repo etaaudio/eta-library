@@ -9,7 +9,7 @@ struct LibraryView: View {
     var drop: (([URL]) -> Void)?
     /// Told of a folder that was removed from the library, such as to take its songs off a playlist.
     var removed: ((String) -> Void)?
-    /// False for a player with a SearchBubble in its bar: here only what is searched for shows then.
+    /// False for a player with a SearchBubble in its bar: with LibraryFolders there too, here only what is searched for shows then.
     var field = true
 
     @AppStorage("libraryOrder") private var order = Order.tempo
@@ -88,14 +88,7 @@ struct LibraryView: View {
             .padding(.horizontal, 10).frame(maxWidth: field ? 420 : 260, minHeight: 30).fixedSize(horizontal: !field, vertical: false).background(.primary.opacity(0.08), in: Capsule())
             .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959") }
             Group { if wide { orders.pickerStyle(.segmented) } else { orders.pickerStyle(.menu) } }.labelsHidden().fixedSize()
-            Menu {
-                Button("Add Folder…") { choose() }
-                Button("Look for Changed Files") { library.scan(everyFile: true) }.disabled(library.folders.isEmpty)
-                Button("Read Everything Again") { library.scan(again: true) }.disabled(library.folders.isEmpty)
-                if !library.folders.isEmpty { Section("Remove from Library") { ForEach(library.folders, id: \.self) { f in Button(f) { library.remove(f); removed?(f) } } } }
-            } label: { Label("Folders", systemImage: "folder") }   // no warning when a NAS is off: its albums still show
-                .labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
-                .help(library.missing.isEmpty ? "Music folders" : "Can't be read completely now: \(library.missing.joined(separator: ", ")). What was found there before still shows.")
+            if field { LibraryFolders(library: library, removed: removed).menuStyle(.borderlessButton).fixedSize() }
             if let d = library.doing { ProgressView().controlSize(.small); Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
             Spacer(minLength: 0).layoutPriority(-1)   // everything to the left: ETA Player's receiver floats over the right end
         }.padding(.horizontal, 28).padding(.vertical, 12)
@@ -201,7 +194,7 @@ struct LibraryView: View {
 
     @ViewBuilder private var empty: some View {
         if library.folders.isEmpty {
-            ContentUnavailableView { Label("No music yet", systemImage: "square.stack") } description: { Text("Add the folder your music is in, on this Mac or on a NAS.") } actions: { Button("Add Folder…") { choose() } }
+            ContentUnavailableView { Label("No music yet", systemImage: "square.stack") } description: { Text("Add the folder your music is in, on this Mac or on a NAS.") } actions: { Button("Add Folder…") { LibraryFolders(library: library).choose() } }
         } else if !query.isEmpty { ContentUnavailableView.search(text: query) } else if library.doing == nil {
             ContentUnavailableView("No music found", systemImage: "square.stack", description: Text("The library reads FLAC, ALAC, WAV, AIFF, CAF, DSF and DFF files."))
         }
@@ -250,7 +243,24 @@ struct LibraryView: View {
     private func playAlbum() { if let a = album { play(a.songs.map(\.url), 0) } }
     private func playSong(_ a: Album, _ ids: Set<LibrarySong.ID>) { if let i = a.songs.firstIndex(where: { ids.contains($0.id) }) { play(a.songs.map(\.url), i) } }
 
-    private func choose() {
+}
+
+/// The library's folders, to add, read again and remove: for the bar of a player with a SearchBubble, too.
+struct LibraryFolders: View {
+    @ObservedObject var library: MusicLibrary
+    var removed: ((String) -> Void)?
+
+    var body: some View {
+        Menu {
+            Button("Add Folder…") { choose() }
+            Button("Look for Changed Files") { library.scan(everyFile: true) }.disabled(library.folders.isEmpty)
+            Button("Read Everything Again") { library.scan(again: true) }.disabled(library.folders.isEmpty)
+            if !library.folders.isEmpty { Section("Remove from Library") { ForEach(library.folders, id: \.self) { f in Button(f) { library.remove(f); removed?(f) } } } }
+        } label: { Label("Folders", systemImage: "folder") }.labelStyle(.iconOnly)   // no warning when a NAS is off: its albums still show
+            .help(library.missing.isEmpty ? "Music folders" : "Can't be read completely now: \(library.missing.joined(separator: ", ")). What was found there before still shows.")
+    }
+
+    func choose() {
         let o = NSOpenPanel()
         o.canChooseFiles = false; o.canChooseDirectories = true; o.allowsMultipleSelection = true; o.prompt = "Add"
         if o.runModal() == .OK { library.add(o.urls) }
