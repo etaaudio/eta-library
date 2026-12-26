@@ -71,7 +71,14 @@ import ImageIO
             check(row.map(\.format) == ["DSD1024", "DSD512", "DSD256", "DSD128", "DSD64", "384 kHz / 32-bit", "192 kHz / 24-bit", "96 kHz / 24-bit", "48 kHz / 24-bit", "44.1 kHz / 24-bit", "48 kHz / 16-bit", "44.1 kHz / 16-bit", "AAC 44.1 kHz", "", ""], "by format, high to low, unknown last: \(row.map(\.format))")
             check(on("a", [pcm(44.1, 16), pcm(96, 24), pcm(44.1, 16)]).format == "44.1 kHz / 16-bit" && on("b", [pcm(44.1, 16), pcm(96, 24), nil]).format == "96 kHz / 24-bit", "the format of most songs, else the better one")
             check(Order.format.sort([on("a", [pcm(96, 24)], artist: "B", year: 1960), on("b", [pcm(96, 24)], artist: "A"), on("c", [pcm(96, 24)], artist: "A", year: 1970), on("d", [pcm(96, 24)], artist: "A", year: 1959)]).map(\.id) == ["d", "c", "b", "a"], "within a format by artist, then year")
-            check(Set(Strip(row, .format).at.map { Int($0 * 14) }).count == 14, "each format has the same room on the slab")
+            let bar = Strip(row, .format)
+            check(row.map(Order.format.shelf) == ["DSD1024", "DSD512", "DSD256", "DSD128", "DSD64"] + [String](repeating: "Hi-Res", count: 5) + ["CD", "CD", "Other", "No format", "No format"], "in sections: \(row.map(Order.format.shelf))")
+            check(bar.shelves.count == 9 && bar.shelves[5] == 5..<10 && [0.001, 0.05, 0.11].allSatisfy { bar.album($0) == 0 } && bar.album(0.112) == 1 && (5..<10).contains(bar.album(0.557)) && bar.album(0.66) < 10 && bar.album(0.67) == 10 && bar.album(9) == 14, "each with the same room, and a click finds an album of the section it is in")
+            func find(_ q: String) -> [String] { Search(q).albums(in: row, by: .format).map(\.format) }
+            check(find("format:dsd").count == 5 && find("format:dsd256") == ["DSD256"] && find("format:hi-res").count == 5 && find("format:cd") == ["48 kHz / 16-bit", "44.1 kHz / 16-bit"] && find("format:flac").count == 7 && find("format:").count == 15, "format: finds sections and file types")
+            func lists(_ q: String) -> [String] { Search.hints(q, row).map(\.label) }
+            check(lists("format:") == ["DSD1024", "DSD512", "DSD256", "DSD128", "DSD64", "Hi-Res", "CD", "FLAC"] && Search.hints("format:h", row).map(\.query) == ["format:hi-res "] && Search.hints("format:", row).map(\.count) == [1, 1, 1, 1, 1, 5, 2, 7], "and lists what is there, high to low: \(lists("format:"))")
+            check(lists("form") == ["Format"] && lists("dsd").count == 5 && lists("dsd256") == ["DSD256"] && lists("flac") == ["FLAC"] && lists("alac") == [], "which suggest themselves")
         }
         for n in [140_000, 700_001, 1_323_000] {   // 6 s, half a minute, a minute
             let x = (0..<n).map { Float(sin(Double($0) * 0.07) * exp(-Double($0 % 9_000) / 900)) + Float.random(in: -0.02...0.02) }, frames = (n - Tempo.size) / Tempo.hop

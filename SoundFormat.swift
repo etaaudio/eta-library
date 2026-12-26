@@ -16,8 +16,21 @@ struct SoundFormat: Codable, Hashable {
         return bits > 0 ? "\(khz) / \(bits)-bit" : "\(kind) \(khz)"
     }
 
-    /// Higher is better: DSD, then lossless by what there is to hear in a second, so that 44.1/24 comes before 48/16, then the rest. The rate decides between equals.
-    var worth: Double { bits == 1 ? 1e12 + Double(rate) : Double(bits) * Double(rate) + Double(rate) / 1e7 }
+    /// Where it stands in the library: "DSD256" and the like, "Hi-Res" for lossless above 48 kHz or 16 bits, "CD", "Other"; empty: not known.
+    var section: String {
+        if bits == 1 || label.isEmpty { return label }
+        return bits == 0 ? "Other" : rate > 48000 || bits > 16 ? "Hi-Res" : bits == 16 && rate >= 44100 ? "CD" : "Other"
+    }
+
+    /// Higher is better: by section, then by rate, then by bits.
+    var worth: Double { (bits == 1 ? 3e12 : ["Hi-Res": 2e12, "CD": 1e12][section] ?? (bits > 0 ? 1e11 : 0)) + Double(rate) * 100 + Double(bits) }
+
+    /// Does `format:` with this find it? The start of its section or its type: "dsd", "hires", "flac".
+    func fits(_ v: String) -> Bool { let v = Self.bare(v); return [section, kind].contains { Self.bare($0).hasPrefix(v) } }
+    private static func bare(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+
+    /// What `format:` lists, high to low: DSD by its rate, then these.
+    static func rank(_ name: String) -> Double { ["Hi-Res", "CD", "FLAC", "ALAC", "WAV", "AIFF", "CAF"].firstIndex(of: name).map { Double($0) } ?? (name.hasPrefix("DSD") ? -(Double(name.dropFirst(3)) ?? 1) : .infinity) }
 
     /// As macOS sees the file.
     init(_ d: AudioStreamBasicDescription, _ url: URL) {

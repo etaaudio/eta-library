@@ -28,7 +28,7 @@ struct Album: Identifiable, Hashable {
     var title: String, artist: String, songs: [LibrarySong], look: Look?
     var bpm: Double?, heard = false
     var genre = "", genreID = ""   // the ID is for shelves: "Hip-Hop", "hip hop" and "HipHop" stand together
-    var format = "", worth = -1.0   // "DSD256"; see SoundFormat
+    var format = "", section = "", worth = -1.0   // "96 kHz / 24-bit", "Hi-Res"; see SoundFormat
     var text: [String] = []   // for each song, what a search looks through
 
     init(id: String, songs: [LibrarySong], look: Look?) {
@@ -46,8 +46,8 @@ struct Album: Identifiable, Hashable {
         let count = Dictionary(genres.map { ($0.1, 1) }, uniquingKeysWith: +)
         if let most = count.values.max(), let g = genres.first(where: { count[$0.1] == most }) { (genre, genreID) = g }
         // The format most of its songs have; of two as frequent, the better one.
-        let formats = Dictionary(grouping: self.songs.compactMap(\.format).filter { !$0.label.isEmpty }) { $0.label }
-        if let f = formats.max(by: { ($0.value.count, $0.value[0].worth) < ($1.value.count, $1.value[0].worth) }) { (format, worth) = (f.key, f.value[0].worth) }
+        func most(_ f: [SoundFormat], _ k: (SoundFormat) -> String) -> [SoundFormat] { Dictionary(grouping: f, by: k).values.max { ($0.count, $0[0].worth) < ($1.count, $1[0].worth) } ?? [] }
+        if let f = most(most(self.songs.compactMap(\.format).filter { !$0.label.isEmpty }, \.section), \.label).first { (format, section, worth) = (f.label, f.section, f.worth) }
         var known: [String: String] = [:]   // most songs of an album share these
         func plain(_ s: String) -> String { if let p = known[s] { return p }; let p = Search.plain(s); known[s] = p; return p }
         text = self.songs.map { [Search.plain($0.title), plain($0.artist), plain($0.album), plain($0.albumArtist), plain($0.genre), plain($0.composer), $0.year.map(String.init) ?? "", Search.plain($0.name)].joined(separator: "\n") }
@@ -158,10 +158,10 @@ extension LibrarySong {
 // MARK: - Search
 
 /// "miles blue": albums with a song that has every word somewhere in its tags or file name.
-/// Also `artist:"miles davis"`, `title:`, `album:`, `genre:`, `composer:`, `year:1959` or `1950-1960`, `bpm:120`, `118-126`, `>140`, `color:blue`, and `cover:hat` for what is on the cover.
+/// Also `artist:"miles davis"`, `title:`, `album:`, `genre:`, `composer:`, `year:1959` or `1950-1960`, `bpm:120`, `118-126`, `>140`, `color:blue`, `format:dsd`, and `cover:hat` for what is on the cover.
 /// A colour, with `color:` or without, is that of the cover or a word like any other: "blue" finds blue covers first, then "Kind of Blue".
 struct Search {
-    enum Term { case word(String), thing(String), field(KeyPath<LibrarySong, String>, String), artist(String), bpm(ClosedRange<Double>), year(ClosedRange<Double>), colour(String, word: String?) }
+    enum Term { case word(String), thing(String), format(String), field(KeyPath<LibrarySong, String>, String), artist(String), bpm(ClosedRange<Double>), year(ClosedRange<Double>), colour(String, word: String?) }
     var terms: [Term] = []
     /// How many letters of a long word may be wrong; see `matches`.
     private var typos = 0
@@ -212,6 +212,7 @@ struct Search {
             case "genre": if !v.isEmpty { terms.append(.field(\.genre, v)) }
             case "composer": if !v.isEmpty { terms.append(.field(\.composer, v)) }
             case "cover": if !v.isEmpty { terms.append(.thing(v)) }
+            case "format": if !v.isEmpty { terms.append(.format(v)) }
             case "bpm", "tempo": if let r = Self.range(v, near: 2) { terms.append(.bpm(r)) }   // heard tempos are a little off
             case "year": if let r = Self.range(v, near: 0) { terms.append(.year(r)) }
             case "color", "colour":   // half typed, only covers: "bl" is in too many words
@@ -273,6 +274,7 @@ struct Search {
             switch terms[n] {
             case .word(let w): has(n, w, a, i, song)
             case .thing(let v): a.look?.things?.contains { (" " + $0).contains(" " + v) } ?? false
+            case .format(let v): s.format?.fits(v) ?? false
             case .field(let k, let v): hasPlain(s[keyPath: k], v)
             case .artist(let v): hasPlain(s.artist, v) || hasPlain(s.albumArtist, v)
             case .bpm(let r): (s.bpm ?? a.bpm).map(r.contains) ?? false
@@ -332,7 +334,7 @@ extension Search {
         ("Color", "color:", "paintpalette", "Blue covers first, then blue in names"), ("Cover", "cover:", "photo", "Things on it, such as a hat"),
         ("Genre", "genre:", "guitars", "Jazz, electronic and others you have"),
         ("Year", "year:", "calendar", "A decade, or a year such as 1959"), ("Tempo", "bpm:", "metronome", "Slow to fast, or beats a minute"),
-        ("Artist", "artist:", "music.mic", "Albums by an artist"), ("Composer", "composer:", "pianokeys", "Albums with a composer's music"),
+        ("Artist", "artist:", "music.mic", "Albums by an artist"), ("Format", "format:", "waveform", "DSD256, hi-res, CD or a type such as FLAC"), ("Composer", "composer:", "pianokeys", "Albums with a composer's music"),
         ("Album", "album:", "square.stack", "Only in album names"), ("Title", "title:", "music.note", "Only in song titles"),
     ]
 
@@ -365,7 +367,8 @@ extension Search {
             let some = t.isEmpty ? head.isEmpty ? Array(fields.prefix(6)) : [] : t.count < 2 ? [] : fields.filter { $0.0.lowercased().hasPrefix(t) || $0.1.hasPrefix(t) }
             // "hat" finds names; the covers with a hat are a click away.
             let seen: [Hint] = t.count < 3 ? [] : hints(head + "cover:" + t, all, words: list).prefix(2).map { h in var h = h; h.label += " on the cover"; return h }
-            return some.map { Hint(label: $0.0, query: head + $0.1, icon: $0.2, note: $0.3, look: nil) } + seen
+            let formats: [Hint] = t.count < 3 && t != "cd" ? [] : hints(head + "format:" + t, all, words: list).prefix(5).map { h in var h = h; h.note = "Format"; return h }
+            return some.map { Hint(label: $0.0, query: head + $0.1, icon: $0.2, note: $0.3, look: nil) } + formats + seen
         }
         let albums = Search(head).matches(in: all, words: list).map(\.album), v = p[1]
         guard let icon = fields.first(where: { $0.1 == (["colour": "color", "tempo": "bpm"][p[0]] ?? p[0]) + ":" })?.2 else { return [] }
@@ -388,6 +391,8 @@ extension Search {
             return count { a in a.look.map { [($0.name.lowercased(), $0.name, $0.name.lowercased())] }?.filter { $0.0.hasPrefix(v == "gray" ? "grey" : v) } ?? [] }
                 .map { h in var h = h; h.look = Look.names.firstIndex(of: h.label.lowercased()).map { Look.samples[$0] }; return h }
         case "cover": return count { a in (a.look?.things ?? []).filter { (" " + $0).contains(" " + v) }.map { ($0, $0.prefix(1).uppercased() + $0.dropFirst(), $0) } }
+        case "format":
+            return count { a in Set(a.songs.compactMap(\.format).flatMap { [$0.section, $0.kind] }).filter { SoundFormat.rank($0) < .infinity && (v.isEmpty || SoundFormat(kind: $0).fits(v)) }.map { ($0, $0, $0.lowercased()) } }.sorted { SoundFormat.rank($0.label) < SoundFormat.rank($1.label) }
         case "genre": return count { a in v.isEmpty || plain(a.genre).contains(v) ? [(a.genreID, a.genre, a.genre)] : [] }
         case "artist": return names { [$0.artist] + $0.songs.map(\.artist) }
         case "composer": return names { $0.songs.map(\.composer) }
@@ -452,17 +457,17 @@ enum Order: String, CaseIterable, Identifiable {
     var id: Self { self }
 
     /// What stands together, for the orders that have as much room for each shelf as for the next.
-    func shelfID(_ a: Album) -> String? { self == .genre ? a.genreID : self == .format ? a.format : nil }
+    func shelfID(_ a: Album) -> String? { self == .genre ? a.genreID : self == .format ? a.section : nil }
 
     /// The shelf an album stands on.
     func shelf(_ a: Album) -> String {
         if self == .genre { return a.genre.isEmpty ? "No genre" : a.genre }
-        if self == .format { return a.format.isEmpty ? "No format" : a.format }
+        if self == .format { return a.section.isEmpty ? "No format" : a.section }
         let t = a.bpm.map { "\(Int($0 / 10) * 10)–\(Int($0 / 10) * 10 + 9) BPM" } ?? "No tempo", c = a.look?.name ?? "No cover"
         return self == .tempo ? t : self == .colour ? c : "\(t) · \(c)"
     }
 
-    /// Both: shelves of 10 BPM, each by colour. Genre: A to Z, each by artist. Format: the best first, each by artist, then year. What isn't known comes last.
+    /// Both: shelves of 10 BPM, each by colour. Genre: A to Z, each by artist. Format: DSD, Hi-Res, CD, the best first, each by artist, then year. What isn't known comes last.
     func sort(_ albums: [Album]) -> [Album] {
         func key(_ a: Album) -> (Double, Double, String, String, String, String) {
             if self == .genre { return (a.genreID.isEmpty ? 1 : 0, 0, a.genreID, a.artist, a.title, a.id) }
@@ -479,6 +484,7 @@ enum Order: String, CaseIterable, Identifiable {
 /// So it is crowded in some places and empty in others.
 struct Strip {
     let at: [Double]   // for each album, in order
+    private(set) var shelves: [Range<Int>] = []   // the albums of each genre or format
 
     init(_ row: [Album], _ order: Order) {
         func colour(_ a: Album) -> Double { a.look.map { l in l.hue == nil ? 0.9 + 0.09 * (1 - min(max(l.light, 0), 1)) : 0.86 * min(max(l.place, 0), 1) } ?? 1 }
@@ -491,14 +497,23 @@ struct Strip {
             at = row.map { a in ((a.bpm.map { ($0 / 10).rounded(.down) - first } ?? n - 1) + colour(a)) / n }
         case .genre, .format:
             let id = row.map { order.shelfID($0) }
-            var shelves: [Range<Int>] = [], from = 0
-            for i in row.indices where i + 1 == row.count || id[i + 1] != id[i] { shelves.append(from..<i + 1); from = i + 1 }
-            at = shelves.enumerated().flatMap { n, s in s.map { (Double(n) + (Double($0 - s.lowerBound) + 0.5) / Double(s.count)) / Double(shelves.count) } }
+            var parts: [Range<Int>] = [], from = 0
+            for i in row.indices where i + 1 == row.count || id[i + 1] != id[i] { parts.append(from..<i + 1); from = i + 1 }
+            at = parts.enumerated().flatMap { n, s in s.map { (Double(n) + (Double($0 - s.lowerBound) + 0.5) / Double(s.count)) / Double(parts.count) } }
+            shelves = parts
         }
     }
 
     /// Where the row is with this place in the middle: 2.5 is between the third and the fourth album.
     func place(_ x: Double) -> Double {
+        guard let last = at.indices.last else { return 0 }
+        if !shelves.isEmpty {   // not on the next shelf before x is there
+            let s = shelves[min(max(Int(x * Double(shelves.count)), 0), shelves.count - 1)]
+            return min(max(between(x), Double(s.lowerBound) - 0.49, 0), Double(s.upperBound) - 0.51, Double(last))
+        }
+        return between(x)
+    }
+    private func between(_ x: Double) -> Double {
         guard let last = at.indices.last, x > at[0] else { return 0 }
         var a = 0, b = last + 1   // the first one after x
         while a < b { let m = (a + b) / 2; if at[m] > x { b = m } else { a = m + 1 } }

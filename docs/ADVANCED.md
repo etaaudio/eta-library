@@ -24,12 +24,12 @@ This app plays through macOS, so not bit-perfect.
 *   **Tempo + Color** (double-click Tempo or Color): shelves of 10 BPM, each by color.
 *   **Genre**: A to Z, each by artist. From the genre tags: the one most of the album's songs have, and the first of "Jazz; Fusion".
     "Hip-Hop" and "hip hop" are one genre. Albums without the tag come last.
-*   **Format**: high resolution first, each by artist, then year. DSD1024 to DSD64, then lossless by bit depth times sample rate, so 44.1 kHz / 24-bit
-    comes before 48 kHz / 16-bit. An album counts as the format most of its songs have. Songs from an older index get theirs in the background, not while music plays.
+*   **Format**: high resolution first, each by artist, then year. DSD1024 to DSD64, then Hi-Res (lossless above 48 kHz or 16 bits, the highest sample rate first),
+    CD (44.1 or 48 kHz, 16 bits), others and unknown. An album counts as the format most of its songs have. Songs from an older index get theirs in the background, not while music plays.
 
 The glass bar below the covers is the whole library: dense where there are many albums, clear where there are few. By color it runs round the color wheel, then from white to black; by tempo from slow to fast; by genre and by format each has the same room. The bubble is where you are: drag it, and the covers follow.
 Click the bar to go there. Drag beside the bubble to show only those albums: it stretches over them. Drag beside it again, or click ✕, to show all of them.
-In the Genre and Format orders, the genre or format you are in is lit. In all orders but Color, the bar has the color of the cover in the middle, and faintly the main colors of the albums around each place.
+In the Genre and Format orders, the genre or format you are in is lit, and small gaps part them. In all orders but Color, the bar has the color of the cover in the middle, and faintly the main colors of the albums around each place.
 
 Click the middle cover, or press Return, to open the album: its songs, and a button to play it. Click beside it, or press Escape, to go back to the covers.
 Dropping an album that is in the library already, its folder or its songs, opens it too.
@@ -38,7 +38,7 @@ Dropping an album that is in the library already, its folder or its songs, opens
 
 Every word must be in the song's title, artist, album, genre, composer, year or file name; capitals and accents don't matter.
 Fields narrow it down: `artist:"miles davis"` `title:` `album:` `genre:` `composer:` `year:1959` `year:1970-1979` `bpm:118-126` `bpm:>140`
-`color:blue` (red, orange, yellow, green, cyan, blue, purple, pink, white, grey, black) `cover:hat`.
+`color:blue` (red, orange, yellow, green, cyan, blue, purple, pink, white, grey, black) `cover:hat` `format:dsd` (`dsd256`, `hi-res`, `cd`, or a file type such as `flac`; `format:` alone lists yours).
 
 A color, with `color:` or without, finds blue covers first, then albums with "blue" in any tag or file name.
 

@@ -86,7 +86,7 @@ struct LibraryView: View {
                 }
             }
             .padding(.horizontal, 10).frame(maxWidth: field ? 420 : 260, minHeight: 30).fixedSize(horizontal: !field, vertical: false).background(.primary.opacity(0.08), in: Capsule())
-            .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959") }
+            .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color: format:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959") }
             if field { OrderSlider() }
             if field { LibraryFolders(library: library, removed: removed).menuStyle(.borderlessButton).fixedSize() }
             if let d = library.doing { ProgressView().controlSize(.small); Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
@@ -128,8 +128,14 @@ struct LibraryView: View {
     private func facts(_ a: Album) -> some View {
         HStack(spacing: 6) {
             if a.look?.hue != nil { CoverGlass.drop(a.look, 11) }
-            Text([order == .format ? order.shelf(a) : nil, a.genre.isEmpty ? order == .genre ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)].compactMap { $0 }.joined(separator: " · "))
+            Text(line(a))
         }.foregroundStyle(.secondary).monospacedDigit()
+    }
+
+    private func line(_ a: Album) -> String {
+        var all: [String?] = order == .format ? [order.shelf(a), a.format == a.section ? nil : a.format] : []
+        all += [a.genre.isEmpty ? order == .genre ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)]
+        return all.compactMap { $0 }.joined(separator: " · ")
     }
 
     /// An open album, as ETA Player's playlist shows one. A click beside it goes back to the covers.
@@ -432,6 +438,9 @@ struct Shelves: View {
                     ZStack(alignment: .topLeading) {
                         knob(b - a + 28).scaleEffect(held != nil && a == b ? 1.12 : 1).position(x: (a + b) / 2, y: 16)
                         CoverGlass.drop(albums.indices.contains(middle) ? albums[middle].look : nil, 14).scaleEffect(held == nil ? 1 : 1.12).position(x: drop, y: 16)
+                        if held != nil || marked != nil, shelf != nil, albums.indices.contains(middle) {   // the name of the section you are over
+                            Text(order.shelf(albums[middle])).font(.callout.weight(.semibold)).fixedSize().padding(.horizontal, 10).padding(.vertical, 3).background(.regularMaterial, in: Capsule()).position(x: min(max(drop, 50), g.size.width - 50), y: 46)
+                        }
                     }
                     .animation(still || held != nil || marked != nil ? nil : .spring(duration: 0.3, bounce: 0.2), value: [here, from, to]).animation(still ? nil : .spring(duration: 0.2), value: held == nil)
                 }
@@ -468,9 +477,9 @@ struct Shelves: View {
 
     private func slab(_ c: GraphicsContext, _ r: CGRect, _ strip: Strip) {
         let n = 160, crowd = strip.crowd(n), glass = CoverGlass(c.environment), shape = Path(roundedRect: r, cornerRadius: 8, style: .continuous)
-        var some = picked
-        if some == nil, let shelf, let a = albums.firstIndex(where: { order.shelfID($0) == shelf }), let b = albums.lastIndex(where: { order.shelfID($0) == shelf }) { some = a...b }
-        let lit = some.map { strip.at[$0.lowerBound] - 0.5 / Double(n)...strip.at[$0.upperBound] + 0.5 / Double(n) }
+        var lit = picked.map { strip.at[$0.lowerBound] - 0.5 / Double(n)...strip.at[$0.upperBound] + 0.5 / Double(n) }
+        let many = Double(strip.shelves.count), wide = (r.width - 2 * end) / max(many, 1)
+        if lit == nil, let i = strip.shelves.firstIndex(where: { $0.contains(middle) }) { lit = Double(i) / many...Double(i + 1) / many }
         var one = albums.indices.contains(middle) ? albums[middle].look : nil   // by tempo, genre or format all of it has the middle cover's colour, and faintly over it the main colour of the albums around each place: a plain mix would be mud
         if let l = one, l.hue == nil { one?.light = c.environment.colorScheme == .dark ? max(l.light, 0.7) : min(l.light, 0.3) }   // a black cover would hide on a dark window
         func colours(_ most: Double, _ own: [(hue: Double, clear: Double)]? = nil) -> GraphicsContext.Shading {
@@ -482,6 +491,8 @@ struct Shelves: View {
             }), startPoint: CGPoint(x: r.minX + end, y: 0), endPoint: CGPoint(x: r.maxX - end, y: 0))
         }
         func down(_ stops: [Gradient.Stop]) -> GraphicsContext.Shading { .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: 0, y: r.minY), endPoint: CGPoint(x: 0, y: r.maxY)) }
+        var c = c
+        if wide > 9 { c.clip(to: Path { p in for i in strip.shelves.indices.dropFirst() { p.addRect(CGRect(x: r.minX + end + Double(i) * wide - 1.25, y: 0, width: 2.5, height: r.maxY + 20)) } }, options: .inverse) }   // a small gap between genres or formats
         c.drawLayer { l in l.addFilter(.blur(radius: 3)); l.fill(Path(roundedRect: r.insetBy(dx: 3, dy: 2).offsetBy(dx: 0, dy: 4), cornerRadius: 8), with: colours(0.6)) }   // its light on the ground
         c.fill(shape, with: .color(.white.opacity(0.08)))   // clear glass
         c.fill(shape, with: colours(0.96))
