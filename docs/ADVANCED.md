@@ -46,6 +46,9 @@ bins and snapshots that Synology and QNAP keep in a share are left out.
 What was found before shows at once, and is taken to be there. 15 seconds later it looks quietly for differences: only folders where
 something was added, deleted or renamed since are read. Some tag editors write into a file without its folder changing: *Look for Changed Files* in the folder menu finds those.
 
+A folder removed from the library keeps what was read from its songs in the index: added again, they show at once, and only changed files are read.
+The player hears of it with `LibraryView(library:play:removed:)`, and can take the songs off its playlist. The music itself is never copied or deleted.
+
 ## Not yet
 
 DSD files have no tempo or length here: macOS can't decode them, and their BPM tags aren't read.

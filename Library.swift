@@ -361,6 +361,13 @@ private final class First<T>: @unchecked Sendable {
     private struct Kept: Codable, Equatable {
         var folders: [String] = [], songs: [String: LibrarySong] = [:], looks: [String: Look] = [:]
         var dates: [String: Double]?   // of every folder with all its songs known: only those with another date are read
+
+        /// `songs` also has those of folders that were removed, in case they come back. These are the others.
+        // ponytail: kept for good, about 200 bytes a song; forget the oldest if that ever adds up
+        var current: [LibrarySong] {
+            let roots = folders.map { $0.hasSuffix("/") ? $0 : $0 + "/" }
+            return songs.values.filter { s in roots.contains { s.path.hasPrefix($0) } }
+        }
     }
 
     /// `Kept` as it is in the file, a list for each field: opens in about 60% of the time that an object for each song takes, and saves three times as fast.
@@ -408,7 +415,7 @@ private final class First<T>: @unchecked Sendable {
         // In ETA Player 1.2.6 it was index.json, with an object for each song. Left as it is: that version can't read the new one, and would start anew over it.
         else if let d = try? Data(contentsOf: file.deletingLastPathComponent().appending(path: "index.json")), let k = try? JSONDecoder().decode(Kept.self, from: d) { kept = k }   // not `saved`: the first look saves it
         folders = kept.folders
-        albums = Album.gather(kept.songs.values, looks: kept.looks)
+        albums = Album.gather(kept.current, looks: kept.looks)
         if !folders.isEmpty { work = Task { try? await Task.sleep(for: wait); if !Task.isCancelled { await look() } } }
     }
 
@@ -421,6 +428,7 @@ private final class First<T>: @unchecked Sendable {
         scan()
     }
 
+    /// What was read from its songs is kept: added again, they show at once, and only changed files are read.
     func remove(_ folder: String) { kept.folders.removeAll { $0 == folder }; scan() }
 
     /// Reads the folders where something was added, deleted or renamed. `everyFile` also finds files that were only written
@@ -440,7 +448,7 @@ private final class First<T>: @unchecked Sendable {
 
     private func look() async {
         if kept.dates == nil { doing = "Looking for music…" }   // else it is a moment's work, and mostly for nothing
-        if kept.folders != saved.folders { await save() }   // the player may be closed before anything is read
+        if kept.folders != saved.folders { await show(); await save() }   // the player may be closed before anything is read
         await lookThrough()
         if kept != saved { await show(); await save() }
         if !Task.isCancelled { doing = nil }
@@ -463,11 +471,12 @@ private final class First<T>: @unchecked Sendable {
             }
         }
         missing = gone
-        if listed.isEmpty, dates == old, kept.songs.keys.allSatisfy({ s in kept.folders.contains { Self.inside(s, $0) } }) { return }   // as it was
-        kept.songs = kept.songs.filter { s in found.contains(s.key) || unlisted.contains { Self.inside(s.key, $0) } }   // a NAS that is off keeps its songs
+        if listed.isEmpty, dates == old { return }   // as it was
+        let folders = kept.folders
+        kept.songs = kept.songs.filter { s in found.contains(s.key) || unlisted.contains { Self.inside(s.key, $0) } || !folders.contains { Self.inside(s.key, $0) } }   // a NAS that is off keeps its songs
         kept.dates = kept.dates?.filter { dates[$0.key] != nil }   // with their songs, or a folder that comes back would count as known
 
-        let all = await gathered(), ids = Set(all.map(\.id))
+        let all = await gathered(), songs = kept.songs, ids = await Task.detached { Set(songs.values.map(\.albumID)) }.value
         kept.looks = kept.looks.filter { ids.contains($0.key) }
         let here = { (a: Album) in !gone.contains { Self.inside(a.songs[0].path, $0) } }
         // An album without a cover gets another look when its folder changed
@@ -535,7 +544,7 @@ private final class First<T>: @unchecked Sendable {
     // Both away from the main thread: with 50,000 songs each takes about a second. ponytail: always all albums; only the changed ones if that is ever too slow.
     private func gathered() async -> [Album] {
         let k = kept
-        return await Task.detached { Album.gather(k.songs.values, looks: k.looks) }.value
+        return await Task.detached { Album.gather(k.current, looks: k.looks) }.value
     }
     private func show() async { albums = await gathered(); shown = Date() }
 

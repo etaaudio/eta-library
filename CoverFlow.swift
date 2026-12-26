@@ -7,6 +7,8 @@ struct LibraryView: View {
     let play: ([URL], Int) -> Void
     /// What to do with files and folders dropped here; without it, the folders join the library.
     var drop: (([URL]) -> Void)?
+    /// Told of a folder that was removed from the library, such as to take its songs off a playlist.
+    var removed: ((String) -> Void)?
 
     @AppStorage("libraryOrder") private var order = Order.tempo
     @State private var found: [Album] = []   // the whole row: what the search finds, in order
@@ -84,7 +86,7 @@ struct LibraryView: View {
                 Button("Add Folder…") { choose() }
                 Button("Look for Changed Files") { library.scan(everyFile: true) }.disabled(library.folders.isEmpty)
                 Button("Read Everything Again") { library.scan(again: true) }.disabled(library.folders.isEmpty)
-                if !library.folders.isEmpty { Section("Remove from Library") { ForEach(library.folders, id: \.self) { f in Button(f) { library.remove(f) } } } }
+                if !library.folders.isEmpty { Section("Remove from Library") { ForEach(library.folders, id: \.self) { f in Button(f) { library.remove(f); removed?(f) } } } }
             } label: { Label("Folders", systemImage: "folder") }   // no warning when a NAS is off: its albums still show
                 .labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
                 .help(library.missing.isEmpty ? "Music folders" : "Can't be read completely now: \(library.missing.joined(separator: ", ")). What was found there before still shows.")
