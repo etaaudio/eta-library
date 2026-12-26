@@ -24,6 +24,12 @@ import ImageIO
         check(abs((album("Red").bpm ?? 0) - 90) < 2, "hears 90 BPM, next to a file that isn't music")
         check(album("Tagged").bpm == 172 && !album("Tagged").heard, "a FLAC's BPM tag counts before what it hears")
         check(album("Aiff").bpm == 133, "an AIFF's BPM tag")
+        for n in [140_000, 700_001, 1_323_000] {   // 6 s, half a minute, a minute
+            let x = (0..<n).map { Float(sin(Double($0) * 0.07) * exp(-Double($0 % 9_000) / 900)) + Float.random(in: -0.02...0.02) }, frames = (n - Tempo.size) / Tempo.hop
+            guard let chip = Spectra.chip else { print("skip  no graphics chip to compare"); break }
+            let a = Tempo.starts(x, frames: frames)!, b = chip.starts(x, frames: frames)!
+            check(a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) < 0.001 * a.max()! }, "the graphics chip hears what the processor hears, \(n) samples")
+        }
         var drone: [Double?] = []   // many times: macOS's reader never gives quite the same samples
         for _ in 0..<20 { drone.append(await Tempo.of(music.appending(path: "Drone/01.wav"), seconds: 40)) }
         check(album("Drone").bpm == nil && drone.allSatisfy { $0 == nil }, "no tempo without a beat, 20 times")
