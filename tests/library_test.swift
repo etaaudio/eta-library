@@ -157,7 +157,15 @@ import ImageIO
         again.scan(); await again.done()
         check(again.albums.count == 5 && again.missing.isEmpty, "forgets a deleted album")
         again.remove(l.folders[0]); await again.done()
-        check(again.albums.isEmpty, "forgets a removed folder")
+        check(again.albums.isEmpty && again.folders.isEmpty, "a removed folder's albums are gone")
+        let back = MusicLibrary(file: index, wait: .zero); await back.done()
+        check(back.albums.isEmpty, "also when opened again")
+        try FileManager.default.removeItem(at: music.appending(path: "Tagged")); try FileManager.default.moveItem(at: music, to: away)
+        back.add([away]); await back.done(); back.remove(back.folders[0]); await back.done()   // another folder comes and goes meanwhile
+        try FileManager.default.moveItem(at: away, to: music)
+        back.look = { _ in Look(hue: 0.123, light: 0.5) }; back.hear = { _, _ in 199 }   // what is read anew would show
+        back.add([music]); await back.done()
+        check(back.albums.count == 4 && back.albums.allSatisfy { a in l.albums.contains { $0.id == a.id && $0.bpm == a.bpm && ($0.look == nil || $0.look == a.look) } }, "added again: only what had no cover is read again, and what was deleted meanwhile is gone")
 
         // Covers and sounds that never answer, more of them than Swift has threads.
         let stuck = music.appendingPathExtension("stuck"); defer { try? FileManager.default.removeItem(at: stuck) }
