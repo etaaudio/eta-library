@@ -409,6 +409,18 @@ enum Order: String, CaseIterable, Identifiable {
     }
 }
 
+/// Scrolling far goes faster: the first 20 albums as the fingers go, then more and more, up to ten times as fast. A rest of half a second or turning back starts anew.
+struct Momentum {
+    private var gone = 0.0, last = -Double.infinity   // albums at the fingers' own pace; when
+
+    /// How far to go for a scroll of `d` albums, `now` in seconds.
+    mutating func step(_ d: Double, now: Double) -> Double {
+        if now - last > 0.5 || d * gone < 0 { gone = 0 }
+        gone += d; last = now
+        return d * min(max(1 + (abs(gone) - 20) / 10, 1), 10)
+    }
+}
+
 /// Where the albums are on the slab below the covers, from 0 to 1. Each has the same share, so a colour, a genre, a format or 10 BPM is as long as the part of the albums that have it, and nothing is empty.
 struct Strip {
     let at: [Double]   // for each album, in order

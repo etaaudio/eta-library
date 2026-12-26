@@ -260,6 +260,13 @@ import ImageIO
         }
         let mixed = [made("r", 1, 0), made("g", 1, 0.33), made("b", 1, 0.6)] + [Look(hue: nil, light: 1), Look(hue: nil, light: 0), nil].map { Album(id: "n", songs: [LibrarySong(path: "/n/1", changed: 0)], look: $0) }
         for o in Order.allCases { let r = o.sort(mixed + slow + fast + g), at = Strip(r, o).at; check(at.count == r.count && at == at.sorted() && at.allSatisfy { 0...1 ~= $0 }, "the slab by \(o.rawValue)") }
+        var m = Momentum(), clock = 0.0
+        func scroll(_ d: Double, _ n: Int) -> Double { (0..<n).reduce(0) { sum, _ in clock += 0.01; return sum + m.step(d, now: clock) } }
+        check(abs(scroll(0.5, 40) - 20) < 1e-9, "scrolls 20 albums as the fingers go")
+        let sped = [scroll(0.5, 40), scroll(0.5, 40)], most = [scroll(0.5, 200), scroll(0.5, 40)][1]
+        check(sped[0] > 30 && sped[1] > sped[0] && abs(most - 200) < 1e-9, "then faster and faster, up to ten times: \(sped)")
+        check(scroll(-0.5, 2) == -1, "turning back is precise at once"); _ = scroll(0.5, 200); clock += 0.6
+        check(scroll(0.5, 2) == 1, "and so is scrolling after a rest")
         check(Strip([], .genre).at.isEmpty && Strip([], .colour).place(0.5) == 0, "a slab with nothing in it")
         let row = Order.tempo.sort(l.albums), ids = row.map(\.id)
         l.drag(1...3, of: row, middle: 5)

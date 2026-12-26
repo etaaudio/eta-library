@@ -33,6 +33,7 @@ The glass bar below the covers is the whole library. By color it runs round the 
 Click the bar to go there. Drag beside the bubble to show only those albums: it stretches over them. Drag beside it again, or click ✕, to show all of them.
 In the Tempo, Key, Genre and Format orders, the 10 BPM, key, genre or format you are in is lit, and the bubble is as long as it: drag it to go through them. By tempo and by key, each album has the color of its key on the Camelot wheel, grey without one; by genre, the covers of each genre run through their colors; by format, also within genres, each part has the color of its sample rate.
 Below a cover, one drop is the color of its sample rate and the other that of the cover: 44.1 kHz red, 48 orange, 88.2 yellow, 96 green, 176.4 light blue, 192 blue, 352.8 magenta, 384 purple, 705.6 and 768 pale pink, DSD white. MP3 and the like have none. By tempo and by key there is also one for the key, with its Camelot number.
+Scrolling over the covers goes faster once you have passed 20 albums in one go, up to ten times. Rest for half a second or turn back, and it goes album by album again.
 The bar keeps its colors while you scroll. The window takes the color of a cover once you stop there.
 
 Click the middle cover, or press Return, to open the album: its songs, and a button to play it. Click beside it, or press Escape, to go back to the covers.
