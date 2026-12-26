@@ -85,7 +85,7 @@ struct LibraryView: View {
                 Button("Look for Changed Files") { library.scan(everyFile: true) }.disabled(library.folders.isEmpty)
                 Button("Read Everything Again") { library.scan(again: true) }.disabled(library.folders.isEmpty)
                 if !library.folders.isEmpty { Section("Remove from Library") { ForEach(library.folders, id: \.self) { f in Button(f) { library.remove(f) } } } }
-            } label: { Label("Folders", systemImage: library.missing.isEmpty ? "folder" : "exclamationmark.triangle") }
+            } label: { Label("Folders", systemImage: "folder") }   // no warning when a NAS is off: its albums still show
                 .labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
                 .help(library.missing.isEmpty ? "Music folders" : "Can't be read completely now: \(library.missing.joined(separator: ", ")). What was found there before still shows.")
             if let d = library.doing { ProgressView().controlSize(.small); Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
