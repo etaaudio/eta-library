@@ -21,6 +21,9 @@ struct LibraryView: View {
     @State private var settle: Task<Void, Never>?
     @State private var wheel: Any?
     @State private var over = false
+    @State private var bar = false         // the pointer is over the bar
+    @State private var roll: Double?       // while scrolling on the bar: where the bubble is on it, 0 to 1
+    @State private var ground: Look?       // the window's colour: that of the cover you stopped at, so that nothing flashes while you scroll
     @FocusState private var keys: Bool     // the covers have the arrow keys
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
@@ -38,20 +41,20 @@ struct LibraryView: View {
                 GeometryReader { g in row(side: min(g.size.height / 1.3, g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
                     .frame(minHeight: 150)
                 about(album).frame(maxWidth: .infinity).overlay(alignment: .bottomLeading) { if !library.chosen.isEmpty { selection } }
-                Shelves(albums: found, order: order, chosen: library.chosen, shelf: order.shelfID(album), middle: place) { i in
+                Shelves(albums: found, order: order, chosen: library.chosen, shelf: order.shelfID(album), middle: place, look: order == .colour ? album.look : ground, roll: roll) { i in
                     let id = library.nearest(i, in: found)
                     if let i = shown.firstIndex(where: { $0.id == id }) { go(Double(i), animated: false) }
-                } follow: { x in
-                    if library.chosen.isEmpty { go(x, animated: false); return }   // between two covers too
-                    let id = library.nearest(Int(x.rounded()), in: found)
-                    if let i = shown.firstIndex(where: { $0.id == id }) { go(Double(i), animated: false) }
-                } drag: { library.drag($0, of: found, middle: place) }
-                    .frame(height: 34).padding(.horizontal, 28).padding(.top, 14)
+                } follow: { follow($0) } drag: { library.drag($0, of: found, middle: place) }
+                    .frame(height: 34).onHover { bar = $0 }.padding(.horizontal, 28).padding(.top, 14)
                 songs(album).padding(.horizontal, 14).padding(.top, 8).frame(minHeight: 70, idealHeight: 170, maxHeight: 190)
             } else { empty.frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .overlay(alignment: .topLeading) { if !field, opened == nil, !query.isEmpty || library.doing != nil { top.fixedSize().background(.regularMaterial, in: Capsule()).padding(.leading, 28).padding(.top, 4) } }
-        .background { floor.ignoresSafeArea().animation(still ? nil : .easeInOut(duration: 0.6), value: album?.id) }
+        .background { floor.ignoresSafeArea() }
+        .task(id: album?.look) {
+            if ground != nil { try? await Task.sleep(for: .seconds(0.3)) }   // the next cover starts this anew
+            if !Task.isCancelled, let look = album?.look { withAnimation(still || ground == nil ? nil : .easeInOut(duration: 0.8)) { ground = look } }
+        }
         .onAppear { sort(); wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { scrolled($0) ? nil : $0 } }
         .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil }
         .onChange(of: library.albums) { sort() }
@@ -68,9 +71,9 @@ struct LibraryView: View {
         }
     }
 
-    /// The middle cover's colour, deep in dark mode and pale in light mode, as in ETA Player.
+    /// The colour of the cover you stopped at, deep in dark mode and pale in light mode, as in ETA Player.
     private var floor: Color {
-        let hue = album?.look?.hue, dark = scheme == .dark
+        let hue = ground?.hue, dark = scheme == .dark
         return Color(hue: hue ?? 0, saturation: hue == nil ? 0 : dark ? 0.75 : 0.34, brightness: dark ? (hue == nil ? 0.16 : 0.26) : 0.92)
     }
 
@@ -95,7 +98,7 @@ struct LibraryView: View {
     }
 
     private func row(side: CGFloat) -> some View {
-        Covers(at: at, albums: shown, side: side, floor: floor, flat: still) { i in if i == middle { open() } else { go(Double(i)) } }
+        Covers(at: at, floor: floor.resolve(in: EnvironmentValues()), albums: shown, side: side, flat: still) { i in if i == middle { open() } else { go(Double(i)) } }
             .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).clipped()
             .onHover { over = $0 }
             .gesture(DragGesture(minimumDistance: 4).onChanged {
@@ -216,12 +219,19 @@ struct LibraryView: View {
         library.picked = album?.id
     }
 
+    /// To where the bubble is held, between two covers too.
+    private func follow(_ x: Double) {
+        if library.chosen.isEmpty { go(x, animated: false); return }
+        let id = library.nearest(Int(x.rounded()), in: found)
+        if let i = shown.firstIndex(where: { $0.id == id }) { go(Double(i), animated: false) }
+    }
+
     /// The second click of a double-click: the first one was for the other view.
     private var again: Bool { NSApp.currentEvent.map { [.leftMouseDown, .leftMouseUp].contains($0.type) && $0.clickCount > 1 } ?? false }
 
     private func open() {
         guard let album, !again else { return }
-        settle?.cancel(); go(at.rounded()); over = false
+        settle?.cancel(); roll = nil; go(at.rounded()); over = false; bar = false
         withAnimation(still ? nil : .easeOut(duration: 0.2)) { library.opened = album.id }
     }
 
@@ -242,13 +252,18 @@ struct LibraryView: View {
     /// Tells the library what is on screen, from the middle out.
     private func near() { library.near = (max(middle - 9, 0)..<max(min(middle + 10, shown.count), max(middle - 9, 0))).sorted { abs($0 - middle) < abs($1 - middle) }.map { shown[$0].id } }
 
-    /// Over the covers, two fingers or a wheel move the row; it comes to rest on a cover.
+    /// Over the covers, two fingers or a wheel move the row, over the bar the bubble; it comes to rest on a cover.
     private func scrolled(_ e: NSEvent) -> Bool {
-        guard over, opened == nil, !shown.isEmpty else { return false }
-        let d = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) ? e.scrollingDeltaX : e.scrollingDeltaY
-        go(e.hasPreciseScrollingDeltas ? at - d / 70 : (at - (d == 0 ? 0 : d > 0 ? 1 : -1)).rounded(), animated: !e.hasPreciseScrollingDeltas)
+        guard over || bar, opened == nil, let first = shown.first, let last = shown.last else { return false }
+        let across = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY), d = across ? e.scrollingDeltaX : e.scrollingDeltaY
+        if bar {
+            let strip = Strip(found, order), ends = [first, last].map { a in strip.at[found.firstIndex { $0.id == a.id } ?? 0] }
+            let step = (across && e.isDirectionInvertedFromDevice ? d : -d) * (e.hasPreciseScrollingDeltas ? 1 : 8)   // sideways it goes with the fingers, down is on
+            let x = min(max((roll ?? strip.at[place]) + step / max((e.window?.frame.width ?? 900) - 80, 1), ends[0]), ends[1])   // ponytail: as if the bar were as wide as the window, which it is in ETA Player
+            roll = x; follow(strip.place(x))
+        } else { go(e.hasPreciseScrollingDeltas ? at - d / 70 : (at - (d == 0 ? 0 : d > 0 ? 1 : -1)).rounded(), animated: !e.hasPreciseScrollingDeltas) }
         settle?.cancel()
-        settle = Task { try? await Task.sleep(for: .seconds(0.12)); if !Task.isCancelled { go(at.rounded()) } }
+        settle = Task { try? await Task.sleep(for: .seconds(0.12)); if !Task.isCancelled { roll = nil; go(at.rounded()) } }
         return true
     }
 
