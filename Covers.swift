@@ -93,7 +93,7 @@ struct CoverGlass {
     }
 }
 
-/// The whole library as one slab of coloured glass: dense where there are many albums, clear where there are few. The bubble is where you are: drag it, and the covers follow. Click to go there; drag elsewhere to show only a stretch, and the bubble covers that; drag beside it again for all.
+/// The whole library as one slab of coloured glass: by colour and tempo each album has the same share, and nothing is clear; by genre and format it is dense where there are many albums, clear where there are few. The bubble is where you are: drag it, and the covers follow. Click to go there; drag elsewhere to show only a stretch, and the bubble covers that; drag beside it again for all.
 /// Lit: what is dragged over or chosen, else the genre or format you are in.
 struct Shelves: View {
     let albums: [Album], order: Order, chosen: Set<Album.ID>, shelf: String?, middle: Int, look: Look?, roll: Double?, go: (Int) -> Void, follow: (Double) -> Void, drag: (ClosedRange<Int>) -> Void
@@ -165,16 +165,17 @@ struct Shelves: View {
     }
 
     private func slab(_ c: GraphicsContext, _ r: CGRect, _ strip: Strip) {
-        let n = 160, crowd = strip.crowd(n), glass = CoverGlass(c.environment), shape = Path(roundedRect: r, cornerRadius: 8, style: .continuous)
+        let each = order == .colour || strip.shelves.isEmpty && albums.allSatisfy { $0.look?.hue == nil }   // in the covers' own colours; also by tempo, when all are black, white or grey
+        let n = each ? min(albums.count, 160) : 160, crowd = strip.shelves.isEmpty ? [Double](repeating: 1, count: n) : strip.crowd(n), glass = CoverGlass(c.environment), shape = Path(roundedRect: r, cornerRadius: 8, style: .continuous)
         var lit = picked.map { strip.at[$0.lowerBound] - 0.5 / Double(n)...strip.at[$0.upperBound] + 0.5 / Double(n) }
         let many = Double(strip.shelves.count)
         if lit == nil, let i = strip.shelves.firstIndex(where: { $0.contains(middle) }) { lit = Double(i) / many...Double(i + 1) / many }
         let plain = Look(hue: nil, light: c.environment.colorScheme == .dark ? 0.7 : 0.3)   // by tempo, genre or format it is plain glass with the main colour of the albums around each place: a plain mix would be mud. It stays the same wherever you are
-        let some = order == .colour ? 1 : 0.3
+        let some = each ? 1 : 0.3
         func colours(_ most: Double, _ own: [(hue: Double, clear: Double)]? = nil) -> GraphicsContext.Shading {
             .linearGradient(Gradient(stops: (0..<n).map { i in
                 let x = (Double(i) + 0.5) / Double(n)
-                let look = own.map { Look(hue: $0[i].hue, light: 0) } ?? (order != .colour ? plain : x < 0.88 ? Look(hue: (x / 0.86 + 23.0 / 24).truncatingRemainder(dividingBy: 1), light: 0) : Look(hue: nil, light: min(max(1 - (x - 0.9) / 0.09, 0), 1)))
+                let look = own.map { Look(hue: $0[i].hue, light: 0) } ?? (each ? albums[strip.album(x)].look : plain)
                 let dim = lit.map { $0.contains(x) ? 1 : own == nil ? 0.3 : 0.6 } ?? 1
                 return .init(color: glass.ink(look).opacity(most * (own?[i].clear ?? 1) * pow(crowd[i], 0.5) * dim), location: x)
             }), startPoint: CGPoint(x: r.minX + end, y: 0), endPoint: CGPoint(x: r.maxX - end, y: 0))
@@ -183,7 +184,7 @@ struct Shelves: View {
         c.drawLayer { l in l.addFilter(.blur(radius: 3)); l.fill(Path(roundedRect: r.insetBy(dx: 3, dy: 2).offsetBy(dx: 0, dy: 4), cornerRadius: 8), with: colours(0.6 * some)) }   // its light on the ground
         c.fill(shape, with: .color(.white.opacity(0.08)))   // clear glass
         c.fill(shape, with: colours(0.96 * some))
-        if order != .colour, !albums.isEmpty { c.drawLayer { l in l.clip(to: shape); l.addFilter(.blur(radius: 12)); l.fill(Path(r.insetBy(dx: -24, dy: -24)), with: colours(0.9, strip.hues(albums, n))) } }
+        if !each { c.drawLayer { l in l.clip(to: shape); l.addFilter(.blur(radius: 12)); l.fill(Path(r.insetBy(dx: -24, dy: -24)), with: colours(0.9, strip.hues(albums, n))) } }
         c.fill(shape, with: down([.init(color: .white.opacity(0.3), location: 0), .init(color: .white.opacity(0.07), location: 0.45), .init(color: .clear, location: 0.6), .init(color: .white.opacity(0.2), location: 1)]))
         c.stroke(Path(roundedRect: r.insetBy(dx: 0.4, dy: 0.4), cornerRadius: 8, style: .continuous), with: down([.init(color: .white.opacity(0.8), location: 0), .init(color: .white.opacity(0.15), location: 0.6), .init(color: .white.opacity(0.35), location: 1)]), lineWidth: 0.8)
     }
