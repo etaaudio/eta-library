@@ -49,10 +49,73 @@ import Foundation
         check(Look.of(c2.makeImage()!).name == "White", "a white cover with a little gold is white")
         check(Look(hue: 0.99, light: 0).name == "Red", "red goes round the wheel")
 
+        // The strip: 10 albums of 26 points in the middle of 300, so from 20 to 280.
+        let strip = Strip(width: 300, count: 10)
+        check(strip.stretch(50, 130) == 1...4 && strip.stretch(130, 50) == 1...4, "a stretch of the strip, dragged either way")
+        check(strip.stretch(-40, 900) == 0...9 && Strip(width: 500, count: 1000).stretch(100, 101) == 200...202, "past its ends, and with thin lines")
+        let row = Order.tempo.sort(l.albums), ids = row.map(\.id)
+        l.drag(1...3, of: row, middle: 5)
+        check(l.narrow(row).map(\.id) == Array(ids[1...3]) && l.picked == ids[3], "shows only the selected albums, at the one nearest to where it was")
+        check(l.nearest(0, in: row) == ids[1] && l.nearest(2, in: row) == ids[2], "a click outside goes to the nearest selected one")
+        check(l.narrow(row.reversed()).map(\.id) == ids[1...3].reversed(), "another order keeps the selection")
+        check(l.narrow(Array(row[3...])).map(\.id) == [ids[3]] && l.narrow([]).isEmpty && l.chosen.count == 3, "so does a search with one of them, or with nothing")
+        l.drag(0...1, of: row, middle: 2)
+        check(l.chosen.isEmpty && l.narrow(row) == row && l.picked == ids[2], "a second drag shows all again, at the same album")
+        l.drag(1...3, of: row, middle: 2)
+        check(l.narrow(Array(row[4...])).map(\.id) == Array(ids[4...]) && l.chosen.isEmpty, "a search with other albums clears it")
+        l.drag(1...3, of: row, middle: 2); l.show(ids[5])
+        check(l.narrow(row) == row && l.picked == ids[5], "a dropped album shows whatever was selected")
+
+        // Opened again: only folders that changed are read, and nothing is written when none did.
+        func written() -> Date { try! FileManager.default.attributesOfItem(atPath: index.path)[.modificationDate] as! Date }
+        func age(_ f: String) throws { try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: music.appending(path: f).path) }
+        for f in [""] + (FileManager.default.subpaths(atPath: music.path) ?? []).reversed() { try age(f) }   // files made just now count as still being copied
+        l.scan(everyFile: true); await l.done()
+        func opened() async -> [Album] { let m = MusicLibrary(file: index, wait: .zero); await m.done(); return m.albums }
+        let first = written()
+        var n = await opened()
+        check(n.count == 6 && written() == first, "nothing changed: nothing written")
+        let tagged = music.appending(path: "Tagged/01.flac"), blue = music.appending(path: "Blue/01.flac"), kept = try Data(contentsOf: tagged)
+        let h = try FileHandle(forWritingTo: tagged); try h.truncate(atOffset: 0); try h.write(contentsOf: Data(contentsOf: blue)); try h.close()   // the folder keeps its date
+        n = await opened()
+        check(n.contains { $0.title == "Tagged" }, "takes a file to be as it was")
+        l.scan(everyFile: true); await l.done()
+        check(!l.albums.contains { $0.title == "Tagged" }, "every file: finds one that was only written to")
+        let new = music.appending(path: "New/Deep"); try FileManager.default.createDirectory(at: new, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: music.appending(path: "Aiff/01.aiff"), to: new.appending(path: "01.aiff"))
+        n = await opened()
+        check(n.contains { $0.id.contains("/New/Deep\n") }, "finds a new folder in a new folder")
+        try FileManager.default.removeItem(at: new.appending(path: "01.aiff"))
+        n = await opened()
+        check(!n.contains { $0.id.contains("/New/Deep\n") }, "forgets a song deleted deep inside")
+        try FileManager.default.removeItem(at: music.appending(path: "New"))
+        let q = MusicLibrary(file: FileManager.default.temporaryDirectory.appending(path: "quick.json")); q.add([music]); q.remove(q.folders[0]); await q.done()
+        check(q.albums.isEmpty && q.folders.isEmpty, "a folder removed before it was read leaves nothing")
+        let extra = music.appending(path: "Blue/03.flac"); try FileManager.default.copyItem(at: blue, to: extra)
+        n = await opened(); check(n.first { $0.title == "Blue One" && $0.id.contains("/Blue\n") }?.songs.count == 3, "finds a new song")
+        try FileManager.default.removeItem(at: extra)
+        n = await opened(); check(n.first { $0.title == "Blue One" && $0.id.contains("/Blue\n") }?.songs.count == 2, "forgets it when it goes again at once, and nothing else")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: blue.path); l.scan(again: true); await l.done(); _ = await opened()
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: blue.path)
+        n = await opened(); check(n.first { $0.id.contains("/Blue\n") }?.songs.count == 2, "a song that couldn't be read is still there later")
+        try kept.write(to: tagged); l.scan(everyFile: true); await l.done()
+        check(l.albums.count == 6, "all as before")
+
+        let calm = MusicLibrary(file: index, wait: .seconds(1)); try await Task.sleep(for: .seconds(0.5))
+        check(calm.albums.count == 6 && calm.doing == nil && calm.missing.isEmpty, "opens without looking at the folders")
+        calm.scan(); let asked = Date(); await calm.done()
+        check(-asked.timeIntervalSinceNow < 0.5, "looks at once when asked to")
+
+        l.add([music.appending(path: "Red")]); await l.done()
+        check(l.folders.count == 1 && l.albums.count == 6, "a folder inside a music folder is there already")
+        let part = MusicLibrary(file: index.appendingPathExtension("part")); defer { try? FileManager.default.removeItem(at: index.appendingPathExtension("part")) }
+        part.add([music.appending(path: "Red")]); await part.done(); part.add([music]); await part.done()
+        check(part.folders == l.folders && part.albums.count == 6, "the folder around it takes its place")
+
         // What was found stays while a NAS is off, and goes when a file is deleted.
         let away = music.appendingPathExtension("off")
         try FileManager.default.moveItem(at: music, to: away)
-        let again = MusicLibrary(file: index); await again.done()
+        let again = MusicLibrary(file: index, wait: .zero); await again.done()
         check(again.albums.count == 6 && again.missing == l.folders, "keeps the albums of a folder that is away")
         again.scan(again: true); await again.done()
         check(again.albums.count == 6, "also when everything is read again")
@@ -62,6 +125,32 @@ import Foundation
         check(again.albums.count == 5 && again.missing.isEmpty, "forgets a deleted album")
         again.remove(l.folders[0]); await again.done()
         check(again.albums.isEmpty, "forgets a removed folder")
+
+        // A file that never answers holds up nobody else; when nearly all do, the folder counts as away.
+        let many = music.appendingPathExtension("many")
+        try? FileManager.default.removeItem(at: many)
+        try FileManager.default.createDirectory(at: many, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: many) }
+        for i in 0..<200 { try Data().write(to: many.appending(path: "\(i).wav")) }
+        func timed(_ hangs: @escaping @Sendable (Int) -> Bool) async -> (read: Int, found: Int?, seconds: Double) {
+            await Task.detached {
+                let s = FolderScan(many.path, kinds: ["wav"], known: [:], patience: 0.5, workers: 8) { u, _ -> Int? in
+                    let n = Int(u.deletingPathExtension().lastPathComponent)!
+                    Thread.sleep(forTimeInterval: hangs(n) ? 20 : 0.02); return n
+                }
+                var read = 0; let t = Date(), f = try? s.run { new, _, _ in read += new.count }
+                return (read, f?.files.count, -t.timeIntervalSinceNow)
+            }.value
+        }
+        let all = await timed { _ in false }, two = await timed { $0 == 3 || $0 == 7 }, half = await timed { $0 >= 100 }
+        check(all.read == 200 && all.seconds < 2, "reads side by side: 4 s of waiting in \(all.seconds) s")
+        check(two.read == 198 && two.found == 200 && two.seconds < 4, "goes on without two files that hang")
+        check(half.found == nil && half.seconds < 8, "gives up when nearly everything hangs")
+
+        let flac = try Data(contentsOf: music.appending(path: "Blue/01.flac")), cut = many.appending(path: "cut.flac")
+        for n in Array(0..<300) + [1000, 5000] { try flac.prefix(n).write(to: cut); _ = FLACHeader(cut, picture: true) }
+        for i in 0..<400 { var d = flac.prefix(9000); d[4 + i] = 255; try d.write(to: cut); _ = FLACHeader(cut, picture: true) }
+        check(true, "damaged FLAC files do no harm")
         if failed { exit(1) }
     }
 }
