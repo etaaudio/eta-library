@@ -58,24 +58,24 @@ import ImageIO
             let dir = index.appendingPathExtension("from" + old), file = dir.appending(path: "library.json"), copy = dir.appending(path: "library.before.json"); defer { try? FileManager.default.removeItem(at: dir) }
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             var had = try JSONSerialization.jsonObject(with: Data(contentsOf: index)) as! [String: Any]
-            for k in ["format", "formats", "version", "whole"] + (old == "1.2.10" ? ["things"] : []) { had[k] = nil }
+            for k in ["format", "formats", "version", "whole", "key"] + (old == "1.2.10" ? ["things"] : []) { had[k] = nil }
             let date = (had["dated"] as! [String]).map { var st = stat(); stat($0, &st); return Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9 }
             had["date"] = date
             var bytes = try JSONSerialization.data(withJSONObject: had)
             if old == "1.2.6" {
                 struct Old: Codable { var folders: [String], songs: [String: LibrarySong], looks: [String: Look], dates: [String: Double]? }
-                let songs = l.albums.flatMap(\.songs).map { s in var s = s; s.format = nil; return s }
+                let songs = l.albums.flatMap(\.songs).map { s in var s = s; s.format = nil; s.key = nil; return s }
                 bytes = try JSONEncoder().encode(Old(folders: l.folders, songs: Dictionary(uniqueKeysWithValues: songs.map { ($0.path, $0) }), looks: Dictionary(uniqueKeysWithValues: l.albums.compactMap { a in a.look.map { (a.id, Look(hue: $0.hue, light: $0.light, things: nil)) } }), dates: Dictionary(uniqueKeysWithValues: zip(had["dated"] as! [String], date))))
             }
             try bytes.write(to: old == "1.2.6" ? dir.appending(path: "index.json") : file)
-            let q = MusicLibrary(file: file, wait: .zero), look = q.look
-            nonisolated(unsafe) var looks: [String] = [], heard = 0; q.look = { looks.append($0.path); return look($0, $1) }; q.hear = { _, _ in heard += 1; return nil }
+            let q = MusicLibrary(file: file, wait: .zero), look = q.look, hear = q.hear
+            nonisolated(unsafe) var looks: [String] = [], heard = 0; q.look = { looks.append($0.path); return look($0, $1) }; q.hear = { heard += 1; return await hear($0, $1) }
             var said: Set<String> = []; let listen = q.$doing.sink { if let d = $0 { said.insert(d) } }; defer { listen.cancel() }
             check(q.folders == l.folders && Set(q.albums.map(\.id)) == Set(l.albums.map(\.id)) && q.albums.allSatisfy { $0.format.isEmpty } && q.doing == nil && looks.isEmpty, "opens the index of \(old) with its folders and songs, reading nothing")
             let first = album("Red").id; q.near = [first]; await q.done()
-            check(Set(q.albums) == Set(l.albums) && heard == 0 && looks.count == (old == "1.2.11" ? 0 : l.albums.filter { $0.look != nil }.count), "fills in what it lacks, and only that: \(looks.count) covers, \(heard) tempos")
+            check(Set(q.albums) == Set(l.albums) && heard == l.albums.map { min($0.songs.count, 3) }.reduce(0, +) && looks.count == (old == "1.2.11" ? 0 : l.albums.filter { $0.look != nil }.count), "fills in what it lacks, and only that: \(looks.count) covers, \(heard) keys")
             check(old == "1.2.11" || looks.first == album("Red").songs[0].path, "what is on screen first")
-            check(said == ["Updating library, 1 of 6"] && q.doing == nil, "and says so: \(said)")
+            check(said.contains("Updating library, 1 of 6") && said.allSatisfy { $0.hasPrefix("Updating library, ") || $0.hasPrefix("Listening for keys, ") } && q.doing == nil, "and says so: \(said)")
             check(old == "1.2.6" ? (try? Data(contentsOf: copy)) == nil && (try? Data(contentsOf: dir.appending(path: "index.json"))) == bytes : (try? Data(contentsOf: copy)) == bytes, "the old file is beside it")
             let now = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any], saved = try Data(contentsOf: file)
             check(now["whole"] as? Bool == true && now["version"] as? Int == 1, "and it is marked as whole")
@@ -113,8 +113,11 @@ import ImageIO
             let types = [("a", "FLAC", 44100, 16), ("b", "WAV", 44100, 24), ("c", "FLAC", 44100, 24), ("d", "WAV", 48000, 16), ("e", "MP3", 48000, 0), ("f", "PCM", 5644800, 32), ("g", "DSF", 0, 1), ("h", "DSF", 2822400, 1)].map { on($0.0, [SoundFormat(kind: $0.1, rate: $0.2, bits: $0.3)]) }
             check(Order.format.sort(types).map(\.id) == ["h", "g", "f", "d", "c", "a", "b", "e"], "DSD above everything; then the sample rate counts first, then the type, and the bits last")
             let bar = Strip(row, .format)
+            let tints = [44.1, 48, 88.2, 96, 176.4, 192, 352.8, 384, 768].map { SoundFormat.tint(pcm($0, 24).section) } + [SoundFormat.tint(row[2].section)]
+            check(!tints.contains(nil) && Set(tints).count == 10 && SoundFormat.tint(row[0].section) == SoundFormat.tint(row[4].section), "a colour for each sample rate, and one for all DSD")
+            check(SoundFormat.tint(SoundFormat(kind: "MP3", rate: 44100).section) == nil && SoundFormat.tint("") == nil, "none for MP3, or when it isn't known")
             check(row.map(Order.format.shelf) == ["DSD1024", "DSD512", "DSD256", "DSD128", "DSD64"] + ["384 kHz", "192 kHz", "96 kHz", "48 kHz", "48 kHz", "44.1 kHz", "44.1 kHz", "Other", "No format", "No format"], "in sections: \(row.map(Order.format.shelf))")
-            check(bar.shelves.count == 12 && bar.shelves[8] == 8..<10 && [0.001, 0.05, 0.08].allSatisfy { bar.album($0) == 0 } && bar.album(0.09) == 1 && bar.album(0.67) == 8 && bar.album(0.74) == 9 && bar.album(0.76) == 10 && bar.album(9) == 14, "each with the same room, and a click finds an album of the section it is in")
+            check(bar.shelves.count == 12 && bar.shelves[8] == 8..<10 && bar.at.first == 0.5 / 15 && bar.album(0.001) == 0 && bar.album(0.07) == 1 && bar.album(0.55) == 8 && bar.album(0.65) == 9 && bar.album(9) == 14, "each as long as it has albums, and a click finds an album of the section it is in")
             func find(_ q: String) -> [String] { Search(q).albums(in: row, by: .format).map(\.format) }
             check(find("format:dsd").count == 5 && find("format:dsd256") == ["DSD256"] && find("format:hi-res").count == 5 && find("format:cd") == ["48 kHz / 16-bit", "44.1 kHz / 16-bit"] && find("format:flac").count == 7 && find("format:").count == 15, "format: finds Hi-Res, CD, DSD and file types")
             func lists(_ q: String) -> [String] { Search.hints(q, row).map(\.label) }
@@ -127,8 +130,33 @@ import ImageIO
             let a = Tempo.starts(x, frames: frames)!, b = chip.starts(x, frames: frames)!
             check(a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) < 0.001 * a.max()! }, "the graphics chip hears what the processor hears, \(n) samples")
         }
+        do {   // an index without keys, while music plays
+            let file = index.appendingPathExtension("keys"); defer { try? FileManager.default.removeItem(at: file) }
+            var old = try JSONSerialization.jsonObject(with: Data(contentsOf: index)) as! [String: Any]; old["key"] = nil
+            old["date"] = (old["dated"] as! [String]).map { var st = stat(); stat($0, &st); return Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9 }
+            try JSONSerialization.data(withJSONObject: old).write(to: file)
+            let q = MusicLibrary(file: file, wait: .zero); q.playing = Set(album("Tagged").songs.map(\.path)); await q.done()
+            check(q.albums.filter { $0.key != nil }.map(\.title) == ["Tagged"], "while music plays only the queue's keys are heard")
+            q.playing = nil; await q.done(); check(Set(q.albums) == Set(l.albums), "and the others after it")
+        }
+        do {   // the key: I, IV, V, I in every one, a little out of tune
+            func song(_ key: Int) -> [Float] {
+                let minor = key >= 12, chords = [0, 5, 7, 0].map { r in [r - 24, r, r + (minor && r != 7 ? 3 : 4), r + 7] }
+                return (0..<Int(12 * Tempo.rate)).map { i in
+                    let t = Double(i) / Tempo.rate
+                    var v = 0.0
+                    for n in chords[Int(t / 0.75) % 4] { let f = 264.2 * pow(2, Double(n + key % 12) / 12); for h in 1...4 { v += sin(2 * .pi * f * Double(h) * t) / Double(h * h) } }
+                    return Float(v / 8)
+                }
+            }
+            let got = (0..<24).map { Key.of(song($0)) }
+            check(got == Array(0..<24), "hears all 24 keys: \(got.map { $0.map(Camelot.name) ?? "-" })")
+            check(Key.of([Float](repeating: 0, count: 200_000)) == nil && Key.of([0, 1]) == nil, "no key in silence")
+            check([0, 21, 7, 4, 19, 5].map(Camelot.name) == ["8B", "8A", "9B", "12B", "6A", "7B"] && Set((0..<24).map(Camelot.place)) == Set(0..<24), "as Camelot numbers them")
+            check(l.albums.allSatisfy { $0.songs[0].key != nil } && Set(MusicLibrary(file: index).albums.map(\.key)) == Set(l.albums.map(\.key)), "keys are heard and saved, also where a tag has the tempo")
+        }
         var drone: [Double?] = []   // many times: macOS's reader never gives quite the same samples
-        for _ in 0..<20 { drone.append(await Tempo.of(music.appending(path: "Drone/01.wav"), seconds: 40)) }
+        for _ in 0..<20 { drone.append(await Tempo.hear(music.appending(path: "Drone/01.wav"), seconds: 40)?.bpm) }
         check(album("Drone").bpm == nil && drone.allSatisfy { $0 == nil }, "no tempo without a beat, 20 times")
         check(album("Blue One").look?.name == "Blue" && album("Red").look?.name == "Red" && album("Tagged").look?.name == "Green", "the covers' colours")
 
@@ -199,6 +227,10 @@ import ImageIO
         check(Array(c.prefix(3)) == ["Red", "Tagged", "Blue One"], "by colour: red, green, blue, then none")
         func made(_ id: String, _ bpm: Double, _ hue: Double?) -> Album { var s = LibrarySong(path: "/\(id)/1", changed: 0); s.bpm = bpm; return Album(id: id, songs: [s], look: Look(hue: hue, light: 0.5)) }
         check(Order.both.sort([made("a", 121, 0.6), made("b", 128, 0.0), made("c", 131, 0.0), made("d", 125, nil)]).map(\.id) == ["b", "a", "d", "c"], "by both: colour within ten BPM")
+        func keyed(_ id: String, _ bpm: Double?, _ key: Int?...) -> Album { Album(id: id, songs: key.enumerated().map { var s = LibrarySong(path: "/\(id)/\($0)", changed: 0); s.bpm = bpm; s.key = $1; return s }, look: nil) }
+        let k = Order.tempo.sort([keyed("a", 121, -1), keyed("b", 122, 0), keyed("c", 129, 21), keyed("d", 124, 21), keyed("e", 131, 21), keyed("f", 119, 4, 0, 4), keyed("g", nil, 21)])
+        check(k.map(\.id) == ["f", "d", "c", "b", "a", "e", "g"] && k[0].key == 4 && k[4].key == nil, "by tempo: in each 10 BPM round the wheel, then slow to fast, no key last")
+        check(Strip(k, .tempo).shelves == [0..<1, 1..<5, 5..<6, 6..<7], "each 10 BPM as long as it has albums")
         func tagged(_ id: String, _ genres: String...) -> Album { Album(id: id, songs: genres.enumerated().map { var s = LibrarySong(path: "/\(id)/\($0)", changed: 0); s.artist = id; s.genre = $1; return s }, look: nil) }
         let g = Order.genre.sort([tagged("a", ""), tagged("b", "Rock"), tagged("c", "hip hop"), tagged("d", "House"), tagged("e", "Hip-Hop", "Rock", "HipHop"), tagged("f", "; Jazz; Fusion"), tagged("g", "Électro"), tagged("h", "演歌")])
         check(g.map(\.id) == ["g", "c", "e", "d", "f", "b", "h", "a"], "by genre, however it is spelled, then by artist, unknown last")
@@ -210,10 +242,11 @@ import ImageIO
         check(Look.of(c2.makeImage()!).name == "White", "a white cover with a little gold is white")
         check(Look(hue: 0.99, light: 0).name == "Red", "red goes round the wheel")
 
-        // The slab: by genre 30 albums in the first, one each in the others; by tempo and colour each album has the same share.
+        // The slab: by tempo and colour each album has the same share.
         let slow = (0..<30).map { made("s\($0)", 100 + Double($0) / 10, 0.6) }, fast = [made("x", 150, 0.1), made("y", 200, 0.3), Album(id: "z", songs: [LibrarySong(path: "/z/1", changed: 0)], look: nil)]
-        let crowd = Strip((0..<30).map { tagged("s\($0)", "A") } + [tagged("t", "B"), tagged("u", "C")], .genre).crowd(100)
-        check(crowd[16] > 0.9 && crowd[50] > 0 && crowd[50] < crowd[16] && crowd[66] == 0, "dense where there are many, clear where there are none")
+        func genred(_ id: String, _ genre: String, _ hue: Double?) -> Album { var s = LibrarySong(path: "/\(id)/1", changed: 0); s.genre = genre; s.artist = id; return Album(id: id, songs: [s], look: Look(hue: hue, light: 0)) }
+        let genres = Order.genre.sort([genred("a", "Rock", 0.6), genred("b", "Jazz", nil), genred("c", "Jazz", 0.3), genred("d", "Rock", 0.1), genred("e", "Jazz", 0)])
+        check(genres.map(\.id) == ["e", "c", "b", "d", "a"] && Strip(genres, .genre).shelves == [0..<3, 3..<5], "in each genre by colour, black last")
         for o in [Order.tempo, .both, .colour] {
             let row = o.sort(slow + fast), strip = Strip(row, o)
             check(zip(strip.at, strip.at.dropFirst()).allSatisfy { abs($1 - $0 - 1 / 33) < 1e-9 }, "the same share for each album by \(o.rawValue), however far apart they are")
@@ -352,7 +385,7 @@ import ImageIO
         try FileManager.default.removeItem(at: music.appending(path: "Tagged")); try FileManager.default.moveItem(at: music, to: away)
         back.add([away]); await back.done(); back.remove(back.folders[0]); await back.done()   // another folder comes and goes meanwhile
         try FileManager.default.moveItem(at: away, to: music)
-        back.look = { _, _ in Look(hue: 0.123, light: 0.5) }; back.hear = { _, _ in 199 }   // what is read anew would show
+        back.look = { _, _ in Look(hue: 0.123, light: 0.5) }; back.hear = { _, _ in Heard(bpm: 199) }   // what is read anew would show
         back.add([music]); await back.done()
         check(back.albums.count == 4 && back.albums.allSatisfy { a in l.albums.contains { $0.id == a.id && $0.bpm == a.bpm && ($0.look == nil || $0.look == a.look) } }, "added again: only what had no cover is read again, and what was deleted meanwhile is gone")
 
@@ -370,7 +403,7 @@ import ImageIO
         s.scan(); try await Task.sleep(for: .seconds(0.7)); began = Date(); s.add([music.appending(path: "Red"), music.appending(path: "Blue")])
         while !s.albums.contains(where: { $0.look?.name == "Blue" }), -began.timeIntervalSinceNow < 10 { try await Task.sleep(for: .seconds(0.1)) }
         check(-began.timeIntervalSinceNow < 5, "music added meanwhile shows after \(-began.timeIntervalSinceNow) s"); await s.done()
-        s.look = { _, _ in Look(hue: 0, light: 0.5) }; s.hear = { _, _ in 99 }; s.scan(); await s.done()
+        s.look = { _, _ in Look(hue: 0, light: 0.5) }; s.hear = { _, _ in Heard(bpm: 99) }; s.scan(); await s.done()
         check(s.albums.filter { $0.look?.name == "Red" && $0.bpm == 99 }.count >= 20, "what hung is looked at and heard next time")
         let huge = CGContext(data: nil, width: 8000, height: 8000, bitsPerComponent: 8, bytesPerRow: 8000, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!.makeImage()!
         let at = stuck.appending(path: "0/cover.png"), png = CGImageDestinationCreateWithURL(at as CFURL, "public.png" as CFString, 1, nil)!

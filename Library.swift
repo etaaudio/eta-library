@@ -164,7 +164,7 @@ private final class First<T>: @unchecked Sendable {
     @Published private(set) var folders: [String] = []
 
     var patience = 30.0   // seconds until a file counts as hung; a sleeping NAS disk needs about 15
-    var look: @Sendable (URL, FLACHeader?) -> Look? = { Read.look($0, $1) }, hear: @Sendable (URL, Double) async -> Double? = { await Tempo.of($0, seconds: $1) }   // the tests have some that hang
+    var look: @Sendable (URL, FLACHeader?) -> Look? = { Read.look($0, $1) }, hear: @Sendable (URL, Double) async -> Heard? = { await Tempo.hear($0, seconds: $1) }   // the tests have some that hang
 
     // Where the view is, so that it is there again after another one took its place.
     @Published var query = ""
@@ -229,6 +229,7 @@ private final class First<T>: @unchecked Sendable {
         var path, title, artist, album, albumArtist, genre, composer: [String]
         var changed, seconds: [Double], year, track: [Int?], bpm: [Double?], heard: [Bool]
         var formats: [SoundFormat]?, format: [Int]?   // each different one once, and for each song which; -1: not known. Since the order by format
+        var key: [Int?]?   // since the order by tempo goes by key
         var version: Int?   // of the ETA Player that wrote it; nil: 1.2.11 or older
         var whole: Bool?    // nothing is missing that `fill` could find
         var lookID: [String], hue: [Double?], light: [Double], things: [[String]?]?
@@ -245,6 +246,7 @@ private final class First<T>: @unchecked Sendable {
             year = s.map(\.year); track = s.map(\.track); bpm = s.map(\.bpm); heard = s.map(\.heard)
             let f = Array(Set(s.compactMap(\.format))), number = Dictionary(uniqueKeysWithValues: zip(f, f.indices))
             formats = f; format = s.map { $0.format.flatMap { number[$0] } ?? -1 }
+            key = s.map(\.key)
             lookID = l.map(\.key); hue = l.map(\.value.hue); light = l.map(\.value.light); things = l.map(\.value.things)
             dated = d?.map(\.key); date = d?.map(\.value)
         }
@@ -253,13 +255,13 @@ private final class First<T>: @unchecked Sendable {
         var kept: Kept? {
             let n = path.count
             guard [title, artist, album, albumArtist, genre, composer].allSatisfy({ $0.count == n }), [changed.count, seconds.count, year.count, track.count, bpm.count, heard.count].allSatisfy({ $0 == n }),
-                  format.map({ $0.count == n }) ?? true, hue.count == lookID.count, light.count == lookID.count, things.map({ $0.count == lookID.count }) ?? true, dated?.count == date?.count else { return nil }
+                  format.map({ $0.count == n }) ?? true, key.map({ $0.count == n }) ?? true, hue.count == lookID.count, light.count == lookID.count, things.map({ $0.count == lookID.count }) ?? true, dated?.count == date?.count else { return nil }
             var k = Kept(); k.folders = folders
             let formats = formats ?? [], format = format
             k.songs = Dictionary(path.indices.map { i in
                 (path[i], LibrarySong(path: path[i], changed: changed[i], title: title[i], artist: artist[i], album: album[i], albumArtist: albumArtist[i], genre: genre[i], composer: composer[i],
                                       year: year[i], track: track[i], seconds: seconds[i], bpm: bpm[i], heard: heard[i],
-                                      format: format.flatMap { formats.indices.contains($0[i]) ? formats[$0[i]] : nil }))
+                                      format: format.flatMap { formats.indices.contains($0[i]) ? formats[$0[i]] : nil }, key: key?[i]))
             }) { $1 }
             k.looks = Dictionary(lookID.indices.map { (lookID[$0], Look(hue: hue[$0], light: light[$0], things: things?[$0])) }) { $1 }
             if let dated, let date { k.dates = Dictionary(zip(dated, date)) { $1 } }
@@ -279,7 +281,7 @@ private final class First<T>: @unchecked Sendable {
         self.file = file
         func open(_ u: URL) -> Columns? { (try? Data(contentsOf: u)).flatMap { try? JSONDecoder().decode(Columns.self, from: $0) } }
         if let c = open(file), let k = c.kept {
-            kept = k; saved = k; whole = c.whole == true
+            kept = k; saved = k; whole = c.whole == true && c.key != nil
             if c.version != Columns.now { before = .copy }
         } else {
             if FileManager.default.fileExists(atPath: file.path) { before = .aside }
@@ -320,6 +322,7 @@ private final class First<T>: @unchecked Sendable {
     var playing: Set<String>? { didSet { if playing != oldValue { Things.only(playing); if looked { fill() } } } }
     private var filling: Task<Void, Never>?, looked = false
     private var whole = false   // see Columns
+    private var failed: Set<String> = []   // folders where a cover or a song hung in the last look
     /// The albums on screen: they get what they lack first.
     var near: [Album.ID] = []
 
@@ -328,7 +331,7 @@ private final class First<T>: @unchecked Sendable {
         if whole { return }
         let last = filling
         last?.cancel()
-        filling = Task { [look] in
+        filling = Task { [look, hear] in
             await last?.value
             @MainActor func lacks(_ a: Album) -> Bool { a.songs.contains { kept.songs[$0.path]?.format == nil } || a.look != nil && kept.looks[a.id].map { $0.things == nil } == true }
             var left = albums.filter { a in lacks(a) && playing.map { q in a.songs.contains { q.contains($0.path) } } ?? true }.map(\.id)
@@ -352,8 +355,24 @@ private final class First<T>: @unchecked Sendable {
                 }
                 if saved.timeIntervalSinceNow < -10, some { await show(); await save(); saved = Date(); some = false }
             }
+            // Then the keys, which take the longest: the same three songs speak for an album as for tempo.
+            @MainActor func unheard(_ a: Album) -> [LibrarySong] { a.songs.prefix(3).filter { kept.songs[$0.path].map { $0.key == nil } ?? false } }
+            // Not where something hung or couldn't be read just now: next time.
+            var mute = Set(albums.filter { a in !unheard(a).isEmpty && !a.songs.contains { failed.contains($0.folder) } && playing.map { q in a.songs.contains { q.contains($0.path) } } ?? true }.map(\.id)), done = 0
+            let count = mute.count
+            while !Task.isCancelled, let id = near.first(where: mute.contains) ?? mute.first {
+                mute.remove(id); done += 1
+                guard let a = all[id] else { continue }
+                if told.timeIntervalSinceNow < -0.5 { doing = "Listening for keys, \(done.formatted()) of \(count.formatted())"; told = Date() }
+                for s in unheard(a) where !Task.isCancelled && !away.contains(where: { Self.inside(s.path, $0) }) {
+                    let got = await within(4 * patience) { await Self.listen(s, hear) }
+                    if Task.isCancelled { break }   // cut short, it may be wrong
+                    if let (h, read) = got { if read { keep(h, s.path); some = true } } else { away += kept.folders.filter { Self.inside(s.path, $0) } }
+                }
+                if saved.timeIntervalSinceNow < -10, some { await show(); await save(); saved = Date(); some = false }
+            }
             if some { await show() }
-            whole = !Task.isCancelled && !albums.contains { lacks($0) }
+            whole = !Task.isCancelled && !albums.contains { lacks($0) || !unheard($0).isEmpty }
             if some || whole { await save() }   // whole: anew in this version's form, even if little was missing
             if !Task.isCancelled { doing = nil }
         }
@@ -389,7 +408,7 @@ private final class First<T>: @unchecked Sendable {
         }
         missing = gone
         if listed.isEmpty, dates == old { return }   // as it was
-        whole = false
+        whole = false; failed = []
         let folders = kept.folders
         kept.songs = kept.songs.filter { s in found.contains(s.key) || unlisted.contains { Self.inside(s.key, $0) } || !folders.contains { Self.inside(s.key, $0) } }   // a NAS that is off keeps its songs
         kept.dates = kept.dates?.filter { dates[$0.key] != nil }   // with their songs, or a folder that comes back would count as known
@@ -400,19 +419,27 @@ private final class First<T>: @unchecked Sendable {
         // When its folder changed, and with `everyFile`, an album gets another look: its cover may be new, or gone. Not if it was read just now, or its folder was only added again.
         let again = all.filter { a in here(a) && a.songs.contains { listed.contains($0.folder) && (a.look == nil || had[a.id] != nil && (every || old[$0.folder] != nil)) } }
         await each(again, "Looking at covers", limit: patience, { [look] a in await onThread { let u = a.songs[0].url, l = look(u, nil); return (l, l != nil || FileManager.default.isReadableFile(atPath: u.path)) } }) { a, seen in
-            if let (l, read) = seen, read { self.kept.looks[a.id] = l } else { dates[a.songs[0].folder] = -1 }   // it hung, or the NAS went off: next time
+            if let (l, read) = seen, read { self.kept.looks[a.id] = l } else { dates[a.songs[0].folder] = -1; self.failed.insert(a.songs[0].folder) }   // it hung, or the NAS went off: next time
         }
 
         // ponytail: three songs speak for an album without tempo tags; all of them if that ever sorts badly.
         let quiet = all.filter { $0.bpm == nil && here($0) }.flatMap { $0.songs.prefix(3) }.filter { !$0.heard }
-        await each(quiet, "Listening for tempo", limit: 4 * patience, { [hear] s -> (Double?, Bool) in   // a minute of a large file, over Wi-Fi
-            let t = await hear(s.url, s.seconds)
-            if t != nil { return (t, true) }
-            return (nil, await onThread { FileManager.default.isReadableFile(atPath: s.path) })
-        }) { s, heard in
-            if let (t, read) = heard, read { self.kept.songs[s.path]?.heard = true; self.kept.songs[s.path]?.bpm = t } else { dates[s.folder] = -1 }   // it hung, or the NAS went off: next time
+        await each(quiet, "Listening for tempo", limit: 4 * patience, { [hear] s in await Self.listen(s, hear) }) { s, heard in   // a minute of a large file, over Wi-Fi
+            if let (h, read) = heard, read { self.keep(h, s.path) } else { dates[s.folder] = -1; self.failed.insert(s.folder) }   // it hung, or the NAS went off: next time
         }
         if !Task.isCancelled { kept.dates = dates }   // only now is everything in them known
+    }
+
+    /// What is heard in a song, and whether it could be read at all.
+    private nonisolated static func listen(_ s: LibrarySong, _ hear: @Sendable (URL, Double) async -> Heard?) async -> (Heard?, Bool) {
+        if let h = await hear(s.url, s.seconds) { return (h, true) }
+        return (nil, await onThread { FileManager.default.isReadableFile(atPath: s.path) })
+    }
+
+    /// A tempo from a tag stays.
+    private func keep(_ h: Heard?, _ path: String) {
+        kept.songs[path]?.key = h?.key ?? -1
+        if kept.songs[path]?.bpm == nil { kept.songs[path]?.heard = true; kept.songs[path]?.bpm = h?.bpm }
     }
 
     /// Reads what is new or changed in a folder. An album's cover comes with its first song, so that both show at once.
