@@ -9,6 +9,8 @@ struct LibraryView: View {
     var drop: (([URL]) -> Void)?
     /// Told of a folder that was removed from the library, such as to take its songs off a playlist.
     var removed: ((String) -> Void)?
+    /// False for a player with a SearchBubble in its bar: here only what is searched for shows then.
+    var field = true
 
     @AppStorage("libraryOrder") private var order = Order.tempo
     @State private var found: [Album] = []   // the whole row: what the search finds, in order
@@ -72,15 +74,15 @@ struct LibraryView: View {
 
     private var top: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search", text: $library.query, prompt: Text("Search, or bpm:118-126  color:blue  year:1970-1979")).textFieldStyle(.plain).onExitCommand { library.query = "" }
+            if field || !query.isEmpty { HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").fontWeight(.semibold)
+                if !field { Text(query).lineLimit(1) } else { TextField("Search", text: $library.query, prompt: Text("Search, or bpm:118-126  color:blue  year:1970-1979")).textFieldStyle(.plain).onExitCommand { library.query = "" } }
                 if !query.isEmpty {
                     Button { library.query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear Search")
                 }
             }
-            .padding(.horizontal, 10).frame(maxWidth: 420, minHeight: 30).background(.primary.opacity(0.08), in: Capsule())
-            .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959")
+            .padding(.horizontal, 10).frame(maxWidth: field ? 420 : 260, minHeight: 30).fixedSize(horizontal: !field, vertical: false).background(.primary.opacity(0.08), in: Capsule())
+            .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959") }
             Group { if wide { orders.pickerStyle(.segmented) } else { orders.pickerStyle(.menu) } }.labelsHidden().fixedSize()
             Menu {
                 Button("Add Folder…") { choose() }
@@ -141,7 +143,7 @@ struct LibraryView: View {
     private func bpm(_ b: Double, _ heard: Bool) -> String { "\(heard ? "≈ " : "")\(Int(b.rounded())) BPM" }
 
     private func songs(_ a: Album) -> some View {
-        let fit = Set(Search(query).songs(in: a).map(\.id))
+        let fit = Set(Search(query).matches(in: [a]).first?.songs.map(\.id) ?? [])
         return List(Array(a.songs.enumerated()), id: \.element.id, selection: $picks) { i, s in
             HStack(spacing: 14) {
                 Text("\(s.track ?? i + 1)").foregroundStyle(.secondary).frame(width: 26, alignment: .trailing)
@@ -172,8 +174,7 @@ struct LibraryView: View {
     }
 
     private func sort() {
-        let s = Search(query)
-        found = order.sort(s.terms.isEmpty ? library.albums : library.albums.filter { !s.songs(in: $0).isEmpty })
+        found = Search(query).albums(in: library.albums, by: order)
         shown = library.narrow(found)
         at = Double(shown.firstIndex { $0.id == library.picked } ?? 0)   // not found in this search: the first, and back to it afterwards
     }
@@ -236,8 +237,8 @@ struct CoverArt: View {
         ZStack {
             if let i = large ?? image { Image(nsImage: i).resizable().scaledToFill() } else {
                 Rectangle().fill(Color(white: 0.24))
-                VStack(spacing: 6) { Text(album.title).font(.system(size: side * 0.08, weight: .semibold)); Text(album.artist).font(.system(size: side * 0.055)).opacity(0.7) }
-                    .multilineTextAlignment(.center).foregroundStyle(.white).padding(side * 0.08)
+                if side < 80 { Image(systemName: "music.note").foregroundStyle(.white.opacity(0.7)) } else { VStack(spacing: 6) { Text(album.title).font(.system(size: side * 0.08, weight: .semibold)); Text(album.artist).font(.system(size: side * 0.055)).opacity(0.7) }
+                    .multilineTextAlignment(.center).foregroundStyle(.white).padding(side * 0.08) }
             }
         }
         .frame(width: side, height: side).clipped()

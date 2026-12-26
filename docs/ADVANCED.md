@@ -35,6 +35,29 @@ Every word must be in the song's title, artist, album, genre, composer, year or 
 Fields narrow it down: `artist:"miles davis"` `title:` `album:` `genre:` `composer:` `year:1959` `year:1970-1979` `bpm:118-126` `bpm:>140`
 `color:blue` (red, orange, yellow, green, cyan, blue, purple, pink, white, grey, black).
 
+A color, with `color:` or without, finds blue covers first, then albums with "blue" in any tag or file name.
+
+`SearchBubble.swift` is the same search for a player's bar. It suggests filters while you type and lists what your library has for each,
+the most albums first, and adds what it finds to a playlist. An album is one line; a song stands alone when no other song of its album fits.
+
+When nothing fits as it is written, words may have a letter wrong, missing or too many: one from 5 letters, two from 8.
+
+We tried several ways to find words with typos, on an M1 (average of six words):
+
+| Way | 3,000 songs on a NAS | 100,000 songs |
+|---|---|---|
+| C, all cores (used) | 0.2 ms | 9.4 ms |
+| Swift, all cores | 0.2 ms | 9.1 ms |
+| Rust, all cores | 0.3 ms | 11 ms |
+| C, Rust or Swift, one core | 1 ms | 51–56 ms |
+| Graphics chip | 0.4 ms | 2.5 ms |
+| List of all the different words, one core | under 0.01 ms | 1.0–1.4 ms |
+| Letter patterns as vectors: processor, graphics chip, or neural engine allowed | 0.8–0.9 ms | 4.3–4.9 ms |
+
+A word list takes 0.4 seconds to make again after each change to a library of 100,000 songs. The graphics chip needs a second copy of all the text. The vectors
+compare whole words, so they are a poor fit for half-typed ones. The whole search, with sorting, takes under 0.03 seconds for 100,000 songs. We also tried macOS's
+built-in AI: 1.3 seconds for a sentence, and it made up artists.
+
 ## Reading a NAS
 
 Albums show with their covers while the folder is still being read. Many files are read at once, and one that doesn't answer for
@@ -56,7 +79,7 @@ DSD files have no tempo or length here: macOS can't decode them, and their BPM t
 
 ## For programmers
 
-`Library.swift` (reading, search, order), `LibraryCore.c` (its innermost loops, in C), `FolderScan.swift` (many files at once), `FLACHeader.swift` (tags and cover), `Tempo.swift` (listening) and `CoverFlow.swift` (the view), to compile into the player:
+`Library.swift` (reading, search, order), `LibraryCore.c` (its innermost loops, in C), `FolderScan.swift` (many files at once), `FLACHeader.swift` (tags and cover), `Tempo.swift` (listening) `CoverFlow.swift` (the view) and `SearchBubble.swift` (the search in a bar), to compile into the player:
 
 ```swift
 @StateObject var library = MusicLibrary()

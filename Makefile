@@ -17,7 +17,7 @@ $(CORE): LibraryCore.c LibraryCore.h
 	@mkdir -p build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -target $(ARCH)-apple-macos14.0 -c LibraryCore.c -o $@
 
-build/eta-library: $(PARTS) CoverFlow.swift demo/Demo.swift $(CORE)
+build/eta-library: $(PARTS) CoverFlow.swift SearchBubble.swift demo/Demo.swift $(CORE)
 	@mkdir -p build
 	$(SWIFT) -O $^ -o $@
 

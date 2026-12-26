@@ -149,9 +149,12 @@ extension LibrarySong {
 
 /// "miles blue": albums with a song that has every word somewhere in its tags or file name.
 /// Also `artist:"miles davis"`, `title:`, `album:`, `genre:`, `composer:`, `year:1959` or `1950-1960`, `bpm:120`, `118-126`, `>140`, and `color:blue`.
+/// A colour, with `color:` or without, is that of the cover or a word like any other: "blue" finds blue covers first, then "Kind of Blue".
 struct Search {
-    enum Term { case word(String), field(KeyPath<LibrarySong, String>, String), artist(String), bpm(ClosedRange<Double>), year(ClosedRange<Double>), colour(String) }
+    enum Term { case word(String), field(KeyPath<LibrarySong, String>, String), artist(String), bpm(ClosedRange<Double>), year(ClosedRange<Double>), colour(String, word: String?) }
     var terms: [Term] = []
+    /// How many letters of a long word may be wrong; see `matches`.
+    private var typos = 0
 
     /// Without capitals and accents, and each letter written in one way only: file names from a Mac's disk have others than tags.
     static func plain(_ s: String) -> String {
@@ -165,16 +168,21 @@ struct Search {
     }
 
     /// Is this word, already plain, in this plain text?
-    private static func has(_ text: String, _ word: String) -> Bool {
+    private func has(_ text: String, _ word: String) -> Bool {
         var t = text, w = word
-        return t.withUTF8 { t in w.withUTF8 { eta_find(t.baseAddress, t.count, $0.baseAddress, $0.count) } }
+        // One typo from 5 letters, two from 8: fewer letters, and it would fit almost any song.
+        return t.withUTF8 { t in w.withUTF8 { w in
+            let k = min(typos, w.count < 5 ? 0 : w.count < 8 ? 1 : 2)
+            return eta_find(t.baseAddress, t.count, w.baseAddress, w.count) || k > 0 && eta_near(t.baseAddress, t.count, w.baseAddress, w.count, Int32(k))
+        } }
     }
 
     /// The same for a text as it is in the tag.
-    private static func hasPlain(_ text: String, _ word: String) -> Bool {
+    private func hasPlain(_ text: String, _ word: String) -> Bool {
+        if typos > 0 { return has(Self.plain(text), word) }
         var t = text, w = word
         let r = t.withUTF8 { t in w.withUTF8 { eta_find_folded(t.baseAddress, t.count, $0.baseAddress, $0.count) } }
-        return r < 0 ? has(plain(text), word) : r == 1
+        return r < 0 ? has(Self.plain(text), word) : r == 1
     }
 
     init(_ s: String) {
@@ -184,7 +192,7 @@ struct Search {
         }
         for w in words where !w.isEmpty {
             let p = w.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-            guard p.count == 2 else { terms.append(.word(w)); continue }
+            guard p.count == 2 else { let c = w == "gray" ? "grey" : w; terms.append(Look.names.contains(c) ? .colour(c, word: w) : .word(w)); continue }
             let v = p[1]
             switch p[0] {   // a field that isn't finished yet ("bpm:") finds everything
             case "artist": if !v.isEmpty { terms.append(.artist(v)) }
@@ -194,7 +202,9 @@ struct Search {
             case "composer": if !v.isEmpty { terms.append(.field(\.composer, v)) }
             case "bpm", "tempo": if let r = Self.range(v, near: 2) { terms.append(.bpm(r)) }   // heard tempos are a little off
             case "year": if let r = Self.range(v, near: 0) { terms.append(.year(r)) }
-            case "color", "colour": if !v.isEmpty { terms.append(.colour(v == "gray" ? "grey" : v)) }
+            case "color", "colour":   // half typed, only covers: "bl" is in too many words
+                let c = v == "gray" ? "grey" : v
+                if !v.isEmpty { terms.append(.colour(c, word: Look.names.contains(c) || !Look.names.contains { $0.hasPrefix(c) } ? v : nil)) }
             default: terms.append(.word(w))
             }
         }
@@ -208,20 +218,146 @@ struct Search {
         return nil
     }
 
-    /// The songs of the album that fit.
+    /// The albums with something that fits, each with those songs, on all cores. Only when nothing fits, the same with a letter wrong, then two:
+    /// a search without a typo costs nothing extra and never finds more than it says.
+    func matches(in all: [Album]) -> [(album: Album, songs: [LibrarySong])] {
+        if terms.isEmpty { return all.map { ($0, $0.songs) } }
+        for typos in 0...2 {
+            var s = self; s.typos = typos
+            let one = s, n = min(64, all.count)
+            var parts = [[(album: Album, songs: [LibrarySong])]](repeating: [], count: n)
+            parts.withUnsafeMutableBufferPointer { p in
+                nonisolated(unsafe) let p = p   // each its own part
+                DispatchQueue.concurrentPerform(iterations: n) { i in
+                    p[i] = all[(i * all.count / n)..<((i + 1) * all.count / n)].compactMap { let f = one.songs(in: $0); return f.isEmpty ? nil : ($0, f) }
+                }
+            }
+            let found = parts.flatMap { $0 }
+            if !found.isEmpty { return found }
+        }
+        return []
+    }
+
+    /// The songs of the album that fit, without typos.
     func songs(in a: Album) -> [LibrarySong] { terms.isEmpty ? a.songs : a.songs.indices.filter { fits(a, $0) }.map { a.songs[$0] } }
 
     private func fits(_ a: Album, _ i: Int) -> Bool {
         let s = a.songs[i]
         return terms.allSatisfy {
             switch $0 {
-            case .word(let w): Self.has(a.text[i], w)
-            case .field(let k, let v): Self.hasPlain(s[keyPath: k], v)
-            case .artist(let v): Self.hasPlain(s.artist, v) || Self.hasPlain(s.albumArtist, v)
+            case .word(let w): has(a.text[i], w)
+            case .field(let k, let v): hasPlain(s[keyPath: k], v)
+            case .artist(let v): hasPlain(s.artist, v) || hasPlain(s.albumArtist, v)
             case .bpm(let r): (s.bpm ?? a.bpm).map(r.contains) ?? false
             case .year(let r): s.year.map { r.contains(Double($0)) } ?? false
-            case .colour(let c): a.look.map { $0.name.lowercased().hasPrefix(c) } ?? false
+            case .colour(let c, let w): Self.isColour(a, c) || w.map { has(a.text[i], $0) } ?? false
             }
+        }
+    }
+}
+
+// MARK: - The search bubble (SearchBubble.swift)
+
+extension Search {
+    private static func isColour(_ a: Album, _ c: String) -> Bool { a.look.map { $0.name.lowercased().hasPrefix(c) } ?? false }
+
+    /// The colours asked for; nil without any.
+    var colours: [String]? { var c: [String] = []; for case .colour(let n, _) in terms where !c.contains(n) { c.append(n) }; return c.isEmpty ? nil : c }
+
+    /// The albums with something that fits, in this order; with a colour, those whose cover has it come first.
+    func albums(in all: [Album], by order: Order) -> [Album] { sort(matches(in: all).map(\.album), by: order) }
+
+    private func sort(_ fit: [Album], by order: Order) -> [Album] {
+        let row = order.sort(fit)
+        guard let colours else { return row }
+        func has(_ a: Album) -> Bool { colours.allSatisfy { Self.isColour(a, $0) } }
+        return row.filter(has) + row.filter { !has($0) }
+    }
+
+    /// What the bubble lists. An album is one line, however many of its songs fit; only a song that fits alone stands by itself.
+    struct Found {
+        var colour: String?, covers: [Hit] = [], albums: [Hit] = [], songs: [Hit] = []
+        var isEmpty: Bool { covers.isEmpty && albums.isEmpty && songs.isEmpty }
+    }
+    struct Hit: Identifiable { var album: Album, songs: [LibrarySong]; var id: Album.ID { album.id } }
+
+    func found(in all: [Album]) -> Found {
+        guard !terms.isEmpty else { return Found() }
+        var f = Found(colour: colours.map { $0.map(\.capitalized).joined(separator: ", ") + " covers" })
+        let fit = matches(in: all), songs = Dictionary(fit.map { ($0.album.id, $0.songs) }) { a, _ in a }
+        for a in sort(fit.map(\.album), by: .genre) {
+            let hit = Hit(album: a, songs: songs[a.id] ?? [])
+            if let colours, colours.allSatisfy({ Self.isColour(a, $0) }) { f.covers.append(hit) } else if hit.songs.count > 1 || a.songs.count == 1 { f.albums.append(hit) } else { f.songs.append(hit) }
+        }
+        return f
+    }
+
+    /// Something to click instead of typing it. `query` is the whole search with it. A filter has a note, a value the number of its albums.
+    struct Hint: Equatable { var label: String, query: String, icon: String, note = "", look: Look?, count = 0 }
+
+    private static let fields = [
+        ("Color", "color:", "paintpalette", "Blue covers first, then blue in names"), ("Genre", "genre:", "guitars", "Jazz, electronic and others you have"),
+        ("Year", "year:", "calendar", "A decade, or a year such as 1959"), ("Tempo", "bpm:", "metronome", "Slow to fast, or beats a minute"),
+        ("Artist", "artist:", "music.mic", "Albums by an artist"), ("Composer", "composer:", "pianokeys", "Albums with a composer's music"),
+        ("Album", "album:", "square.stack", "Only in album names"), ("Title", "title:", "music.note", "Only in song titles"),
+    ]
+
+    /// The search cut into words, spaces at the end of each included. Quotes keep words together.
+    private static func cut(_ q: String) -> [Substring] {
+        var out: [Substring] = [], start = q.startIndex, quoted = false
+        for i in q.indices { if "\"“”".contains(q[i]) { quoted.toggle() } else if q[i].isWhitespace, !quoted { out.append(q[start...i]); start = q.index(after: i) } }
+        return start < q.endIndex ? out + [q[start...]] : out
+    }
+
+    /// The search as its field shows it: everything up to the last filter in boxes, and the rest to type in. Together they are the search again.
+    static func boxes(_ q: String) -> (boxes: [String], text: String) {
+        var words = cut(q).map(String.init)
+        func filter(_ w: String) -> Bool { fields.contains { w.lowercased().hasPrefix($0.1) } || ["colour:", "tempo:"].contains { w.lowercased().hasPrefix($0) } }
+        guard let last = words.lastIndex(where: filter) else { return ([], q) }
+        if last == words.count - 1, words[last].last?.isWhitespace != true, let c = words[last].firstIndex(of: ":") {   // still being typed: only its name in a box
+            let w = words[last]
+            words[last] = String(w[...c]); words.append(String(w[w.index(after: c)...]))
+        }
+        return (Array(words[...last]), words[(last + 1)...].joined())
+    }
+
+    /// For what is being typed, the last word: "col" suggests `color:`, and `color:` the colours in the library, those with the most albums first.
+    /// With nothing typed yet, the filters.
+    static func hints(_ q: String, _ all: [Album]) -> [Hint] {
+        let words = cut(q), open = words.last.flatMap { $0.last?.isWhitespace == true ? nil : String($0) } ?? "", head = String(q.dropLast(open.count))
+        let p = plain(open).split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map { $0.filter { !"\"“”".contains($0) } }
+        guard p.count == 2 else {
+            let t = p.first ?? ""
+            let some = t.isEmpty ? head.isEmpty ? Array(fields.prefix(5)) : [] : t.count < 2 ? [] : fields.filter { $0.0.lowercased().hasPrefix(t) || $0.1.hasPrefix(t) }
+            return some.map { Hint(label: $0.0, query: head + $0.1, icon: $0.2, note: $0.3, look: nil) }
+        }
+        let albums = Search(head).matches(in: all).map(\.album), v = p[1]
+        guard let icon = fields.first(where: { $0.1 == (["colour": "color", "tempo": "bpm"][p[0]] ?? p[0]) + ":" })?.2 else { return [] }
+
+        /// Each album counts once for each of these, under its plain name.
+        func count(_ values: (Album) -> [(key: String, label: String, value: String)]) -> [Hint] {
+            var n: [String: Hint] = [:]
+            for a in albums {
+                var seen = Set([""])
+                for (k, label, value) in values(a) where seen.insert(k).inserted {
+                    n[k, default: Hint(label: label, query: "\(head)\(p[0]):\(value.contains(" ") ? "\"\(value)\"" : value) ", icon: icon, look: nil)].count += 1
+                }
+            }
+            return n.sorted { ($1.value.count, $0.key) < ($0.value.count, $1.key) }.prefix(40).map(\.value)
+        }
+        func names(_ k: @escaping (Album) -> [String]) -> [Hint] { count { a in Set(k(a)).map { (plain($0), $0, $0) }.filter { v.isEmpty || $0.0.contains(v) } } }
+
+        switch p[0] {
+        case "color", "colour":
+            return count { a in a.look.map { [($0.name.lowercased(), $0.name, $0.name.lowercased())] }?.filter { $0.0.hasPrefix(v == "gray" ? "grey" : v) } ?? [] }
+                .map { h in var h = h; h.look = Look.names.firstIndex(of: h.label.lowercased()).map { Look.samples[$0] }; return h }
+        case "genre": return count { a in v.isEmpty || plain(a.genre).contains(v) ? [(a.genreID, a.genre, a.genre)] : [] }
+        case "artist": return names { [$0.artist] + $0.songs.map(\.artist) }
+        case "composer": return names { $0.songs.map(\.composer) }
+        case "year" where v.isEmpty: return count { a in a.songs.compactMap(\.year).min().map { let d = $0 / 10 * 10; return [("\(d)", "\(d)s", "\(d)-\(d + 9)")] } ?? [] }
+        case "bpm" where v.isEmpty, "tempo" where v.isEmpty:
+            return count { a in a.bpm.map { $0 < 90 ? ("a", "Under 90", "<90") : $0 <= 120 ? ("b", "90–120", "90-120") : $0 <= 150 ? ("c", "120–150", "120-150") : ("d", "Over 150", ">150") }.map { [$0] } ?? [] }
+        default: return []
         }
     }
 }
@@ -229,6 +365,9 @@ struct Search {
 // MARK: - Order
 
 extension Look {
+    static let names = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white", "grey", "black"]
+    static let samples = [0, 1, 2, 4, 6, 7.5, 9, 10.5].map { Look(hue: $0 / 12, light: 0.5) } + [0.95, 0.5, 0.05].map { Look(hue: nil, light: $0) }   // in the same order
+
     /// Red first, round the colour wheel; then covers without colour, light to dark.
     var place: Double { hue.map { ($0 + 1.0 / 24).truncatingRemainder(dividingBy: 1) } ?? 2 - light }
     var name: String {
