@@ -1,6 +1,7 @@
 // Scans the albums of make_music.sh, then searches and sorts them. SPDX-License-Identifier: MIT
 import CoreGraphics
 import Foundation
+import ImageIO
 
 @MainActor func check(_ ok: Bool, _ what: String) { print(ok ? "ok   " : "FAIL ", what); if !ok { failed = true } }
 @MainActor var failed = false
@@ -23,6 +24,12 @@ import Foundation
         check(abs((album("Red").bpm ?? 0) - 90) < 2, "hears 90 BPM, next to a file that isn't music")
         check(album("Tagged").bpm == 172 && !album("Tagged").heard, "a FLAC's BPM tag counts before what it hears")
         check(album("Aiff").bpm == 133, "an AIFF's BPM tag")
+        for n in [140_000, 700_001, 1_323_000] {   // 6 s, half a minute, a minute
+            let x = (0..<n).map { Float(sin(Double($0) * 0.07) * exp(-Double($0 % 9_000) / 900)) + Float.random(in: -0.02...0.02) }, frames = (n - Tempo.size) / Tempo.hop
+            guard let chip = Spectra.chip else { print("skip  no graphics chip to compare"); break }
+            let a = Tempo.starts(x, frames: frames)!, b = chip.starts(x, frames: frames)!
+            check(a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) < 0.001 * a.max()! }, "the graphics chip hears what the processor hears, \(n) samples")
+        }
         var drone: [Double?] = []   // many times: macOS's reader never gives quite the same samples
         for _ in 0..<20 { drone.append(await Tempo.of(music.appending(path: "Drone/01.wav"), seconds: 40)) }
         check(album("Drone").bpm == nil && drone.allSatisfy { $0 == nil }, "no tempo without a beat, 20 times")
@@ -48,6 +55,11 @@ import Foundation
         check(Array(c.prefix(3)) == ["Red", "Tagged", "Blue One"], "by colour: red, green, blue, then none")
         func made(_ id: String, _ bpm: Double, _ hue: Double?) -> Album { var s = LibrarySong(path: "/\(id)/1", changed: 0); s.bpm = bpm; return Album(id: id, songs: [s], look: Look(hue: hue, light: 0.5)) }
         check(Order.both.sort([made("a", 121, 0.6), made("b", 128, 0.0), made("c", 131, 0.0), made("d", 125, nil)]).map(\.id) == ["b", "a", "d", "c"], "by both: colour within ten BPM")
+        func tagged(_ id: String, _ genres: String...) -> Album { Album(id: id, songs: genres.enumerated().map { var s = LibrarySong(path: "/\(id)/\($0)", changed: 0); s.artist = id; s.genre = $1; return s }, look: nil) }
+        let g = Order.genre.sort([tagged("a", ""), tagged("b", "Rock"), tagged("c", "hip hop"), tagged("d", "House"), tagged("e", "Hip-Hop", "Rock", "HipHop"), tagged("f", "; Jazz; Fusion"), tagged("g", "Électro"), tagged("h", "演歌")])
+        check(g.map(\.id) == ["g", "c", "e", "d", "f", "b", "h", "a"], "by genre, however it is spelled, then by artist, unknown last")
+        check(g.map(Order.genre.shelf) == ["Électro", "hip hop", "Hip-Hop", "House", "Jazz", "Rock", "演歌", "No genre"], "each on the shelf of most of its songs")
+        check(album("Blue One").genre == "Electronic", "a genre that only one song has")
         let c2 = CGContext(data: nil, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 400, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         c2.setFillColor(.white); c2.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
         c2.setFillColor(CGColor(red: 0.8, green: 0.6, blue: 0.1, alpha: 1)); c2.fill(CGRect(x: 20, y: 20, width: 40, height: 15))
@@ -58,6 +70,8 @@ import Foundation
         let strip = Strip(width: 300, count: 10)
         check(strip.stretch(50, 130) == 1...4 && strip.stretch(130, 50) == 1...4, "a stretch of the strip, dragged either way")
         check(strip.stretch(-40, 900) == 0...9 && Strip(width: 500, count: 1000).stretch(100, 101) == 200...202, "past its ends, and with thin lines")
+        check(strip.place(33) == 0 && strip.place(98) == 2.5 && strip.place(-40) == 0 && strip.place(900) == 9, "the covers follow a drag, and stop at the ends")
+        check((0..<3000).allSatisfy { let x = Double($0) / 10, p = strip.place(x); return abs(p - Double(strip.album(x))) < 0.501 }, "the cover in the middle is the one under the cursor")
         let row = Order.tempo.sort(l.albums), ids = row.map(\.id)
         l.drag(1...3, of: row, middle: 5)
         check(l.narrow(row).map(\.id) == Array(ids[1...3]) && l.picked == ids[3], "shows only the selected albums, at the one nearest to where it was")
@@ -130,6 +144,28 @@ import Foundation
         check(again.albums.count == 5 && again.missing.isEmpty, "forgets a deleted album")
         again.remove(l.folders[0]); await again.done()
         check(again.albums.isEmpty, "forgets a removed folder")
+
+        // Covers and sounds that never answer, more of them than Swift has threads.
+        let stuck = music.appendingPathExtension("stuck"); defer { try? FileManager.default.removeItem(at: stuck) }
+        try? FileManager.default.removeItem(at: stuck)
+        for i in 0..<20 { try FileManager.default.createDirectory(at: stuck.appending(path: "\(i)"), withIntermediateDirectories: true); try FileManager.default.copyItem(at: blue, to: stuck.appending(path: "\(i)/01.flac")) }
+        let s = MusicLibrary(file: index.appendingPathExtension("stuck")); defer { try? FileManager.default.removeItem(at: index.appendingPathExtension("stuck")) }
+        let look = s.look, hear = s.hear
+        s.patience = 1
+        s.look = { if $0.path.contains(".stuck/") { Thread.sleep(forTimeInterval: 60) }; return look($0) }
+        s.hear = { u, n in if u.path.contains(".stuck/") { await onThread { Thread.sleep(forTimeInterval: 60) } }; return await hear(u, n) }
+        var began = Date(); s.add([stuck]); await s.done()
+        check(s.albums.count == 20 && s.doing == nil && -began.timeIntervalSinceNow < 15, "covers and sounds that hang cost no song, and it ends: \(-began.timeIntervalSinceNow) s")
+        s.scan(); try await Task.sleep(for: .seconds(0.7)); began = Date(); s.add([music.appending(path: "Red"), music.appending(path: "Blue")])
+        while !s.albums.contains(where: { $0.look?.name == "Blue" }), -began.timeIntervalSinceNow < 10 { try await Task.sleep(for: .seconds(0.1)) }
+        check(-began.timeIntervalSinceNow < 5, "music added meanwhile shows after \(-began.timeIntervalSinceNow) s"); await s.done()
+        s.look = { _ in Look(hue: 0, light: 0.5) }; s.hear = { _, _ in 99 }; s.scan(); await s.done()
+        check(s.albums.filter { $0.look?.name == "Red" && $0.bpm == 99 }.count >= 20, "what hung is looked at and heard next time")
+        let huge = CGContext(data: nil, width: 8000, height: 8000, bitsPerComponent: 8, bytesPerRow: 8000, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!.makeImage()!
+        let at = stuck.appending(path: "0/cover.png"), png = CGImageDestinationCreateWithURL(at as CFURL, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(png, huge, nil); check(CGImageDestinationFinalize(png) && look(at.deletingLastPathComponent().appending(path: "01.flac")) == nil, "a cover of 64 million pixels isn't opened")
+        began = Date(); let none: Void? = await within(0.3) { await onThread { Thread.sleep(forTimeInterval: 5) } }
+        check(none == nil && -began.timeIntervalSinceNow < 2, "a job that hangs is left behind")
 
         // A file that never answers holds up nobody else; when nearly all do, the folder counts as away.
         let many = music.appendingPathExtension("many")
