@@ -15,6 +15,9 @@ bool eta_find(const uint8_t *_Nullable text, size_t n, const uint8_t *_Nullable 
 /* The same for a text that isn't folded yet; the word is. 1: yes, 0: no, -1: not ASCII, or too long to say. */
 int eta_find_folded(const uint8_t *_Nullable text, size_t n, const uint8_t *_Nullable word, size_t m);
 
+/* Is something at most `typos` letters away from `word` in the text? A letter wrong, missing or too many is one. The word: ASCII, 1 to 64 letters. */
+bool eta_near(const uint8_t *_Nullable text, size_t n, const uint8_t *_Nullable word, size_t m, int typos);
+
 /* Where the last / of a plain absolute path is. -1: not one ("", "a/b", "/a/", "/a//b"). */
 ptrdiff_t eta_slash(const uint8_t *_Nullable path, size_t n);
 

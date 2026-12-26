@@ -45,6 +45,35 @@ import ImageIO
         check(Search("second").songs(in: album("Blue One")).map(\.title) == ["Second"], "only the songs that fit")
         check(find("bjork nothing").isEmpty, "no album when a word is missing")
         check(find("color:blue") == ["Blue One"] && find("colour:RED") == ["Red"], "by colour")
+        do {   // a colour is the cover's first, then a word like any other
+            func a(_ id: String, _ title: String, _ hue: Double, songs: [String] = ["One", "Two"], genre: String = "Jazz", year: Int = 1959) -> Album {
+                Album(id: id, songs: songs.enumerated().map { i, t in var s = LibrarySong(path: "/\(id)/\(i).flac", changed: 0); s.title = t; s.album = title; s.artist = "X"; s.genre = genre; s.year = year; return s }, look: Look(hue: hue, light: 0.5))
+            }
+            let all = [a("1", "Kind of Blue", 0), a("2", "Sky", 7.5 / 12, year: 1974), a("3", "Fire", 0, songs: ["Blue Flame", "Ash"], genre: "Hip Hop"), a("4", "Fire Too", 0)]
+            for q in ["blue", "color:blue"] {
+                let f = Search(q).found(in: all)
+                check(Search(q).albums(in: all, by: .tempo).map(\.id).first == "2" && Search(q).albums(in: all, by: .tempo).count == 3, "\(q): blue covers first, then names")
+                check(f.covers.map(\.id) == ["2"] && f.albums.map(\.id) == ["1"] && f.songs.flatMap(\.songs).map(\.title) == ["Blue Flame"], "\(q): what the bubble lists")
+            }
+            check(Search("color:bl").albums(in: all, by: .tempo).map(\.id) == ["2"], "half a colour finds covers only")
+            check(Search("color:blue sky").albums(in: all, by: .tempo).map(\.id) == ["2"], "every word still counts")
+            func hints(_ q: String) -> [String] { Search.hints(q, all).map(\.query) }
+            check(hints("") == ["color:", "genre:", "year:", "bpm:", "artist:"] && hints("miles ") == [] && hints("c") == [], "filters to start with")
+            check(hints("miles col") == ["miles color:"] && hints("co") == ["color:", "composer:"], "a filter suggests itself")
+            check(hints("jazz color:") == ["jazz color:red ", "jazz color:blue "] && hints("color:b") == ["color:blue "] && hints("color:blue ") == [], "the colours of the library, most albums first")
+            check(Search.hints("color:", all).map(\.count) == [3, 1] && Search.hints("hop color:", all).map(\.count) == [1] && Search.hints("artist:", all).map(\.count) == [4], "albums are counted, not songs, and only those that fit the rest")
+            for q in ["", "miles", "miles color:", "color:bl", "miles color:blue ", "color:blue genre:\"Hip Hop\" fl", "miles color:blue  x y"] { let b = Search.boxes(q); check(b.boxes.joined() + b.text == q, "\(q): boxes and text are the search again") }
+            check(Search.boxes("color:bl") == (["color:"], "bl") && Search.boxes("color:blue ") == (["color:blue "], "") && Search.boxes("miles color:blue x") == (["miles ", "color:blue "], "x"), "filters go into boxes")
+            check(hints("genre:") == ["genre:Jazz ", "genre:\"Hip Hop\" "] && hints("genre:\"hip h") == ["genre:\"Hip Hop\" "] && hints("year:") == ["year:1950-1959 ", "year:1970-1979 "], "genres and decades")
+            check(Search("one").found(in: all).albums.isEmpty && Search("one").found(in: all).songs.count == 3 && Search("x").found(in: all).albums.count == 4 && Search("x").found(in: all).songs.isEmpty, "an album is one line")
+        }
+        do {   // typos: only when nothing fits as it is written
+            func near(_ q: String) -> Set<String> { Set(Search(q).matches(in: l.albums).map(\.album.title)) }
+            check(near("bjrok frist").isEmpty && near("bjrk") == [] && near("bjoork") == ["Blue One"] && near("artist:bjoork") == ["Blue One"], "a letter wrong, missing or too many, from 5 letters")
+            check(near("bjork") == ["Blue One"] && near("bjoork nothing").isEmpty && Search("bjoork").songs(in: album("Blue One")).isEmpty, "every word still counts")
+            check(near("electrnicc") == near("electronic") && !near("electronic").isEmpty, "two typos in a long word")
+            check(near("비욬크크").isEmpty, "not ASCII: as it is written")
+        }
         check(find("bpm:120-130") == ["Blue One"] && find("bpm:>150") == ["Tagged"] && find("bpm:<95") == ["Red"], "by tempo")
         check(find("year:1990-1999") == ["Blue One"] && find("year:1997 genre:electro") == ["Blue One"], "by year and genre")
         check(find("artist:\"the box\"") == ["Box"], "quotes keep words together")

@@ -16,6 +16,26 @@ static bool find(const uint8_t *t, size_t n, const uint8_t *w, size_t m)
 }
 #define S(s) (const uint8_t *)s, sizeof s - 1
 
+/* The slow way: the whole table. */
+static bool near(const uint8_t *t, size_t n, const uint8_t *w, size_t m, int typos)
+{
+    int d[65] = { 0 };
+    for (size_t i = 0; i <= m; i++) d[i] = (int)i;
+    bool yes = d[m] <= typos;
+    for (size_t k = 0; k < n; k++) {
+        int corner = d[0];
+        for (size_t i = 1; i <= m; i++) {
+            int best = corner + (t[k] != w[i - 1]);
+            corner = d[i];
+            if (d[i] + 1 < best) best = d[i] + 1;
+            if (d[i - 1] + 1 < best) best = d[i - 1] + 1;
+            d[i] = best;
+        }
+        yes |= d[m] <= typos;
+    }
+    return yes;
+}
+
 int main(void)
 {
     unsigned hits = 0;
@@ -36,6 +56,15 @@ int main(void)
     assert(eta_find_folded(big, 1025, S("a")) == -1 && eta_find_folded(big, 1024, S("a")) == 1);
     free(big);
     assert(eta_fold(NULL, 0, NULL) && eta_find(NULL, 0, NULL, 0) && !eta_find(NULL, 0, S("a")) && eta_slash(NULL, 0) == -1 && !eta_disc(NULL, 0));
+
+    for (int i = 0; i < 200000; i++) {
+        size_t n = any(60), m = 1 + any(i % 4 ? 9 : 64);
+        int k = (int)any(3);
+        uint8_t *t = made(n, "abcd\xc3", 5), *w = made(m, "abcd", 4);
+        assert(eta_near(t, n, w, m, k) == near(t, n, w, m, k));
+        free(t); free(w);
+    }
+    assert(eta_near(S("vlvet"), S("velvet"), 1) && !eta_near(S("vlvt"), S("velvet"), 1) && !eta_near(S("a"), S(""), 1) && !eta_near(S("\xc3\xa9"), S("\xc3\xa9"), 0));
 
     assert(eta_slash(S("/a/bc/d")) == 5 && eta_slash(S("/a")) == 0);
     assert(eta_slash(S("/")) == -1 && eta_slash(S("a/b")) == -1 && eta_slash(S("/a/")) == -1 && eta_slash(S("/a//b")) == -1 && eta_slash(S("//a")) == -1);

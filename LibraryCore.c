@@ -44,6 +44,30 @@ int eta_find_folded(const uint8_t *text, size_t n, const uint8_t *word, size_t m
     return eta_find(folded, n, word, m);
 }
 
+/* Myers' bit-parallel edit distance (1999): one column of the table in two 64-bit words, whose first row is all zeros so that a match starts anywhere. */
+bool eta_near(const uint8_t *text, size_t n, const uint8_t *word, size_t m, int typos)
+{
+    if (!m || m > 64) return false;
+    uint64_t letters[128] = { 0 };
+    for (size_t i = 0; i < m; i++) { if (word[i] > 127) return false; letters[word[i]] |= 1ull << i; }
+    uint64_t up = ~0ull, down = 0;
+    const uint64_t last = 1ull << (m - 1);
+    int away = (int)m;
+    if (away <= typos) return true;
+    for (size_t i = 0; i < n; i++) {
+        uint64_t eq = text[i] < 128 ? letters[text[i]] : 0, v = eq | down, h = (((eq & up) + up) ^ up) | eq;
+        uint64_t right = down | ~(h | up), left = up & h;
+        away += !!(right & last);
+        away -= !!(left & last);
+        if (away <= typos) return true;
+        right <<= 1;
+        left <<= 1;
+        up = left | ~(v | right);
+        down = right & v;
+    }
+    return false;
+}
+
 ptrdiff_t eta_slash(const uint8_t *path, size_t n)
 {
     if (!n || path[0] != '/' || path[n - 1] == '/') return -1;
