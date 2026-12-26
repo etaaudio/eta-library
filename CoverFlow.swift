@@ -22,7 +22,6 @@ struct LibraryView: View {
     @State private var wheel: Any?
     @State private var over = false
     @FocusState private var keys: Bool     // the covers have the arrow keys
-    @State private var wide = true         // room for every order side by side, also while a message shows
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -87,15 +86,12 @@ struct LibraryView: View {
             }
             .padding(.horizontal, 10).frame(maxWidth: field ? 420 : 260, minHeight: 30).fixedSize(horizontal: !field, vertical: false).background(.primary.opacity(0.08), in: Capsule())
             .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959") }
-            Group { if wide { orders.pickerStyle(.segmented) } else { orders.pickerStyle(.menu) } }.labelsHidden().fixedSize()
+            OrderSlider(order: $order)
             if field { LibraryFolders(library: library, removed: removed).menuStyle(.borderlessButton).fixedSize() }
             if let d = library.doing { ProgressView().controlSize(.small); Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
             Spacer(minLength: 0).layoutPriority(-1)   // everything to the left: ETA Player's receiver floats over the right end
         }.padding(.horizontal, 28).padding(.vertical, 12)
-            .onGeometryChange(for: Bool.self) { $0.size.width >= 1080 } action: { wide = $0 }   // by the width only: a message that comes or goes changes nothing
     }
-
-    private var orders: some View { Picker("Sort by", selection: $order) { ForEach(Order.allCases) { Text($0.rawValue).tag($0) } } }
 
     private func row(side: CGFloat) -> some View {
         Covers(at: at, albums: shown, side: side, floor: floor, flat: still) { i in if i == middle { open() } else { go(Double(i)) } }
@@ -264,6 +260,46 @@ struct LibraryFolders: View {
         let o = NSOpenPanel()
         o.canChooseFiles = false; o.canChooseDirectories = true; o.allowsMultipleSelection = true; o.prompt = "Add"
         if o.runModal() == .OK { library.add(o.urls) }
+    }
+}
+
+/// The orders on a glass slider: click one, or drag the glass. A double-click on Tempo or Color sorts by both, with the glass over the two.
+struct OrderSlider: View {
+    @Binding var order: Order
+    @GestureState private var moved: CGFloat?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.accessibilityReduceTransparency) private var plain
+    private let all: [Order] = [.tempo, .colour, .genre], w: CGFloat = 84, h: CGFloat = 28
+
+    var body: some View {
+        let start = CGFloat(all.firstIndex(of: order) ?? 0) * w, place = { (by: CGFloat) in min(max(start + by, 0), CGFloat(all.count - 1) * w) }
+        ZStack(alignment: .leading) {
+            glass.frame(width: order == .both && moved == nil ? 2 * w : w, height: h).scaleEffect(moved == nil ? 1 : 1.06).offset(x: place(moved ?? 0))
+            HStack(spacing: 0) {
+                ForEach(all) { o in
+                    Button { order = o != .genre && twice ? .both : o } label: { Text(o.rawValue).fontWeight(on(o) ? .semibold : .regular).frame(width: w, height: h).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).accessibilityAddTraits(on(o) ? .isSelected : [])
+                }
+            }
+        }
+        .contentShape(Rectangle())
+        .highPriorityGesture(DragGesture(minimumDistance: 3).updating($moved) { v, m, _ in m = v.translation.width }
+            .onEnded { v in order = all[Int((place(v.translation.width) / w).rounded())] })
+        .animation(still ? nil : .spring(duration: 0.35, bounce: 0.25), value: order).animation(still ? nil : .spring(duration: 0.3), value: moved == nil)
+        .padding(3).background(.primary.opacity(0.09), in: Capsule()).fixedSize()
+        .accessibilityElement(children: .contain).accessibilityLabel("Sort by").accessibilityAction(named: "Tempo and Color") { order = .both }
+    }
+
+    private func on(_ o: Order) -> Bool { o == order || order == .both && o != .genre }
+    private var twice: Bool { NSApp.currentEvent.map { [.leftMouseDown, .leftMouseUp].contains($0.type) && $0.clickCount == 2 } ?? false }
+
+    private var glass: some View {
+        Group {
+            if #available(macOS 26, *), !plain { Color.white.opacity(scheme == .dark ? 0.1 : 0.35).clipShape(Capsule()).glassEffect(.clear.interactive(), in: Capsule()) } else { Capsule().fill(scheme == .dark ? Color(white: 0.4) : .white) }
+        }
+        .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.7), .white.opacity(0.1)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
+        .shadow(color: .black.opacity(0.22), radius: 5, y: 2).allowsHitTesting(false)
     }
 }
 

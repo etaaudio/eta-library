@@ -21,7 +21,7 @@ This app plays through macOS, so not bit-perfect.
 *   **Tempo**: slow to fast. From the BPM tags; an album without any is listened to, three songs of it, and shows "≈". Such a guess
     can be half or double the tempo you would tap.
 *   **Color**: round the color wheel by the cover's strongest color, then white, grey and black covers.
-*   **Tempo + Color**: shelves of 10 BPM, each by color.
+*   **Tempo + Color** (double-click Tempo or Color): shelves of 10 BPM, each by color.
 *   **Genre**: A to Z, each by artist. From the genre tags: the one most of the album's songs have, and the first of "Jazz; Fusion".
     "Hip-Hop" and "hip hop" are one genre. Albums without the tag come last.
 
