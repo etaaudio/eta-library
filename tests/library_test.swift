@@ -58,6 +58,8 @@ import Foundation
         let strip = Strip(width: 300, count: 10)
         check(strip.stretch(50, 130) == 1...4 && strip.stretch(130, 50) == 1...4, "a stretch of the strip, dragged either way")
         check(strip.stretch(-40, 900) == 0...9 && Strip(width: 500, count: 1000).stretch(100, 101) == 200...202, "past its ends, and with thin lines")
+        check(strip.place(33) == 0 && strip.place(98) == 2.5 && strip.place(-40) == 0 && strip.place(900) == 9, "the covers follow a drag, and stop at the ends")
+        check((0..<3000).allSatisfy { let x = Double($0) / 10, p = strip.place(x); return abs(p - Double(strip.album(x))) < 0.501 }, "the cover in the middle is the one under the cursor")
         let row = Order.tempo.sort(l.albums), ids = row.map(\.id)
         l.drag(1...3, of: row, middle: 5)
         check(l.narrow(row).map(\.id) == Array(ids[1...3]) && l.picked == ids[3], "shows only the selected albums, at the one nearest to where it was")

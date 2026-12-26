@@ -271,6 +271,8 @@ struct Strip {
     var left: CGFloat { (width - line * CGFloat(count)) / 2 }
 
     func album(_ x: CGFloat) -> Int { line > 0 ? min(max(Int((x - left) / line), 0), count - 1) : 0 }
+    /// Where the row is with this point in the middle: 2.5 is between the third and the fourth album.
+    func place(_ x: CGFloat) -> Double { line > 0 ? min(max(Double((x - left) / line) - 0.5, 0), Double(max(count - 1, 0))) : 0 }
     func stretch(_ a: CGFloat, _ b: CGFloat) -> ClosedRange<Int> { album(min(a, b))...album(max(a, b)) }
 }
 

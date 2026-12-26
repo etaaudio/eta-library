@@ -35,6 +35,10 @@ struct LibraryView: View {
                 Shelves(albums: found, chosen: library.chosen, middle: place) { i in
                     let id = library.nearest(i, in: found)
                     if let i = shown.firstIndex(where: { $0.id == id }) { go(Double(i), animated: false) }
+                } follow: { x in
+                    if library.chosen.isEmpty { go(x, animated: false); return }   // between two covers too
+                    let id = library.nearest(Int(x.rounded()), in: found)
+                    if let i = shown.firstIndex(where: { $0.id == id }) { go(Double(i), animated: false) }
                 } drag: { library.drag($0, of: found, middle: place) }
                     .frame(height: 34).padding(.horizontal, 28).padding(.top, 14)
                 songs(album).frame(minHeight: 70, idealHeight: 170, maxHeight: 190)
@@ -242,9 +246,9 @@ struct CoverArt: View {
     }
 }
 
-/// Every album as a line: its cover's colour, higher the faster it is. Click to go there, drag to show only a stretch, drag again for all.
+/// Every album as a line: its cover's colour, higher the faster it is. Click to go there, drag to show only a stretch, drag again for all. The covers follow the drag.
 struct Shelves: View {
-    let albums: [Album], chosen: Set<Album.ID>, middle: Int, go: (Int) -> Void, drag: (ClosedRange<Int>) -> Void
+    let albums: [Album], chosen: Set<Album.ID>, middle: Int, go: (Int) -> Void, follow: (Double) -> Void, drag: (ClosedRange<Int>) -> Void
     @GestureState private var marked: ClosedRange<Int>?   // while dragging
 
     var body: some View {
@@ -263,8 +267,10 @@ struct Shelves: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).updating($marked) { v, m, _ in
                 m = chosen.isEmpty && abs(v.translation.width) >= 4 ? strip.stretch(v.startLocation.x, v.location.x) : nil
+            }.onChanged {
+                if abs($0.translation.width) >= 4 { follow(strip.place($0.location.x)) }
             }.onEnded {
-                if abs($0.translation.width) >= 4 { drag(strip.stretch($0.startLocation.x, $0.location.x)) } else { go(strip.album($0.location.x)) }
+                if abs($0.translation.width) >= 4 { follow(strip.place($0.location.x)); drag(strip.stretch($0.startLocation.x, $0.location.x)) } else { go(strip.album($0.location.x)) }
             })
         }.accessibilityHidden(true)   // the covers go to every album too
     }
