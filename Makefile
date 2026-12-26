@@ -1,7 +1,7 @@
 # make: the library as a small app of its own. make test: search, order, tempo and scanning (needs ffmpeg for the tagged files).
 ARCH  ?= $(shell uname -m)
 SWIFT := swiftc -swift-version 5 -parse-as-library -target $(ARCH)-apple-macos14.0 -import-objc-header LibraryCore.h
-PARTS := Library.swift FolderScan.swift FLACHeader.swift Tempo.swift from-eta/Cover.swift from-eta/CoverHue.swift from-eta/DSDTags.swift
+PARTS := Library.swift WordList.swift FolderScan.swift FLACHeader.swift Tempo.swift from-eta/Cover.swift from-eta/CoverHue.swift from-eta/DSDTags.swift
 
 CORE  := build/LibraryCore.o
 

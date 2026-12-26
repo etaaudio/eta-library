@@ -21,6 +21,7 @@ struct LibraryView: View {
     @State private var settle: Task<Void, Never>?
     @State private var wheel: Any?
     @State private var over = false
+    @FocusState private var keys: Bool     // the covers have the arrow keys
     @State private var wide = true         // room for every order side by side, also while a message shows
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
@@ -28,12 +29,13 @@ struct LibraryView: View {
     private var query: String { library.query }
     private var middle: Int { min(max(Int(at.rounded()), 0), max(shown.count - 1, 0)) }
     private var album: Album? { shown.indices.contains(middle) ? shown[middle] : nil }
+    private var opened: Album? { album?.id == library.opened ? album : nil }   // shown by itself, with its songs
     private var place: Int { found.firstIndex { $0.id == album?.id } ?? 0 }   // the middle one's in the whole row
 
     var body: some View {
         VStack(spacing: 0) {
             top
-            if let album {
+            if let opened { page(opened).id(opened.cover).transition(.opacity) } else if let album {
                 GeometryReader { g in row(side: min(g.size.height / 1.3, g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
                     .frame(minHeight: 150)
                 about(album).frame(maxWidth: .infinity).overlay(alignment: .bottomLeading) { if !library.chosen.isEmpty { selection } }
@@ -46,7 +48,7 @@ struct LibraryView: View {
                     if let i = shown.firstIndex(where: { $0.id == id }) { go(Double(i), animated: false) }
                 } drag: { library.drag($0, of: found, middle: place) }
                     .frame(height: 34).padding(.horizontal, 28).padding(.top, 14)
-                songs(album).frame(minHeight: 70, idealHeight: 170, maxHeight: 190)
+                songs(album).padding(.horizontal, 14).padding(.top, 8).frame(minHeight: 70, idealHeight: 170, maxHeight: 190)
             } else { empty.frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .background { floor.ignoresSafeArea().animation(still ? nil : .easeInOut(duration: 0.6), value: album?.id) }
@@ -59,8 +61,10 @@ struct LibraryView: View {
         .onChange(of: library.chosen) { sort() }
         .onChange(of: album?.id) { picks = [] }
         .dropDestination(for: URL.self) { urls, _ in
+            let dirs = urls.filter(\.hasDirectoryPath)
+            if let id = library.album(of: urls) { if !dirs.isEmpty { library.add(dirs) }; library.show(id); return true }   // here already: opens
             if let drop { drop(urls); return true }
-            let dirs = urls.filter(\.hasDirectoryPath); library.add(dirs); return !dirs.isEmpty
+            library.add(dirs); return !dirs.isEmpty
         }
     }
 
@@ -101,7 +105,7 @@ struct LibraryView: View {
     private var orders: some View { Picker("Sort by", selection: $order) { ForEach(Order.allCases) { Text($0.rawValue).tag($0) } } }
 
     private func row(side: CGFloat) -> some View {
-        Covers(at: at, albums: shown, side: side, floor: floor, flat: still) { i in if i == middle { playAlbum() } else { go(Double(i)) } }
+        Covers(at: at, albums: shown, side: side, floor: floor, flat: still) { i in if i == middle { open() } else { go(Double(i)) } }
             .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).clipped()
             .onHover { over = $0 }
             .gesture(DragGesture(minimumDistance: 4).onChanged {
@@ -111,26 +115,56 @@ struct LibraryView: View {
             }.onEnded {
                 go(((from ?? at) - $0.predictedEndTranslation.width / (side * 0.3)).rounded()); from = nil
             })
-            .focusable().focusEffectDisabled()
+            .focusable().focused($keys).focusEffectDisabled()
             .onKeyPress(.leftArrow) { go((at - 1).rounded()); return .handled }
             .onKeyPress(.rightArrow) { go((at + 1).rounded()); return .handled }
             .onKeyPress(.home) { go(0); return .handled }
             .onKeyPress(.end) { go(Double(shown.count - 1)); return .handled }
-            .onKeyPress(.return) { playAlbum(); return .handled }
+            .onKeyPress(.return) { open(); return .handled }
             .accessibilityElement().accessibilityLabel("Albums").accessibilityValue(album.map { "\($0.title), \($0.artist), \(order.shelf($0)), \(middle + 1) of \(shown.count)" } ?? "")
             .accessibilityAdjustableAction { go((at + ($0 == .increment ? 1 : -1)).rounded()) }
-            .accessibilityAction { playAlbum() }
+            .accessibilityAction { open() }
     }
 
     private func about(_ a: Album) -> some View {
         VStack(spacing: 2) {
             Text(a.title).font(.title2.bold())
             Text(a.artist).font(.title3)
-            HStack(spacing: 6) {
-                if let hue = a.look?.hue { Circle().fill(Color(hue: hue, saturation: 0.75, brightness: 0.85)).frame(width: 9, height: 9) }
-                Text([a.genre.isEmpty ? order == .genre ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)].compactMap { $0 }.joined(separator: " · "))
-            }.font(.callout).foregroundStyle(.secondary).monospacedDigit()
+            facts(a).font(.callout)
         }.lineLimit(1).padding(.horizontal, 28)
+    }
+
+    /// Its colour, genre, tempo and year.
+    private func facts(_ a: Album) -> some View {
+        HStack(spacing: 6) {
+            if let hue = a.look?.hue { Circle().fill(Color(hue: hue, saturation: 0.75, brightness: 0.85)).frame(width: 9, height: 9) }
+            Text([a.genre.isEmpty ? order == .genre ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)].compactMap { $0 }.joined(separator: " · "))
+        }.foregroundStyle(.secondary).monospacedDigit()
+    }
+
+    /// An open album, as ETA Player's playlist shows one. A click beside it goes back to the covers.
+    private func page(_ a: Album) -> some View {
+        songs(a, large: true)
+            .overlay { Beside(click: close).ignoresSafeArea(edges: .bottom) }
+            .background { Button("Close") { close() }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
+    }
+
+    private func header(_ a: Album) -> some View {
+        HStack(spacing: 32) {
+            CoverArt(album: a, side: 230, sharp: true).shadow(color: .black.opacity(0.35), radius: 14, y: 8).onTapGesture {}
+            VStack(alignment: .leading, spacing: 4) {
+                Group {
+                    Text(a.title).font(.system(size: 28, weight: .bold)).lineLimit(3)
+                    Text(a.artist).font(.system(size: 24)).lineLimit(1)
+                    facts(a).font(.callout.weight(.semibold)).lineLimit(1)
+                }.onTapGesture {}
+                Button { playAlbum() } label: {
+                    Label("Play", systemImage: "play.fill").font(.title3.weight(.semibold))
+                        .foregroundStyle(scheme == .dark ? .black : .white).frame(width: 130, height: 36).background(.primary, in: Capsule())
+                }.buttonStyle(.plain).padding(.top, 24)
+            }
+            Spacer(minLength: 0)
+        }.padding(.horizontal, 28).padding(.vertical, 16).contentShape(Rectangle()).onTapGesture { close() }
     }
 
     private var selection: some View {
@@ -142,19 +176,27 @@ struct LibraryView: View {
 
     private func bpm(_ b: Double, _ heard: Bool) -> String { "\(heard ? "≈ " : "")\(Int(b.rounded())) BPM" }
 
-    private func songs(_ a: Album) -> some View {
+    private func songs(_ a: Album, large: Bool = false) -> some View {
         let fit = Set(Search(query).matches(in: [a]).first?.songs.map(\.id) ?? [])
-        return List(Array(a.songs.enumerated()), id: \.element.id, selection: $picks) { i, s in
-            HStack(spacing: 14) {
-                Text("\(s.track ?? i + 1)").foregroundStyle(.secondary).frame(width: 26, alignment: .trailing)
-                Text(s.title).frame(maxWidth: .infinity, alignment: .leading)
-                if s.artist != a.artist { Text(s.artist).foregroundStyle(.secondary).frame(maxWidth: 220, alignment: .leading) }
-                Text(s.bpm.map { bpm($0, s.heard) } ?? "").foregroundStyle(.secondary).frame(width: 80, alignment: .trailing)
-                Text(s.seconds > 0 ? Duration.seconds(s.seconds).formatted(.time(pattern: .minuteSecond)) : "").foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
-            }.lineLimit(1).monospacedDigit().opacity(fit.contains(s.id) ? 1 : 0.4)
+        return List(selection: $picks) {
+            if large { header(a).listRowSeparator(.hidden).selectionDisabled().listRowInsets(EdgeInsets()) }
+            ForEach(Array(a.songs.enumerated()), id: \.element.id) { i, s in
+                HStack(spacing: 14) {
+                    Text("\(s.track ?? i + 1)").foregroundStyle(.secondary).frame(width: 26, alignment: .trailing)
+                    Text(s.title).frame(maxWidth: .infinity, alignment: .leading)
+                    if s.artist != a.artist { Text(s.artist).foregroundStyle(.secondary).frame(maxWidth: 220, alignment: .leading) }
+                    Text(s.bpm.map { bpm($0, s.heard) } ?? "").foregroundStyle(.secondary).frame(width: 80, alignment: .trailing)
+                    Text(s.seconds > 0 ? Duration.seconds(s.seconds).formatted(.time(pattern: .minuteSecond)) : "").foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
+                }.lineLimit(1).monospacedDigit().opacity(fit.contains(s.id) ? 1 : 0.4).frame(minHeight: large ? 42 : nil).listRowInsets(large ? EdgeInsets(top: 0, leading: 28, bottom: 0, trailing: 28) : nil)
+            }
+            if large {
+                Text("\(a.songs.count) song\(a.songs.count == 1 ? "" : "s"), \(Int(a.songs.map(\.seconds).reduce(0, +) / 60)) minutes").onTapGesture {}
+                    .foregroundStyle(.secondary).padding(.horizontal, 28).padding(.vertical, 16).frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle()).onTapGesture { close() }.listRowSeparator(.hidden).selectionDisabled().listRowInsets(EdgeInsets())
+            }
         }
-        .listStyle(.inset).scrollContentBackground(.hidden).padding(.horizontal, 14).padding(.top, 8)
-        .contextMenu(forSelectionType: LibrarySong.ID.self) { ids in Button("Play") { playSong(a, ids) } } primaryAction: { playSong(a, $0) }
+        .listStyle(.inset).scrollContentBackground(.hidden)
+        .contextMenu(forSelectionType: LibrarySong.ID.self) { ids in if !ids.isEmpty { Button("Play") { playSong(a, ids) } } } primaryAction: { playSong(a, $0) }
     }
 
     @ViewBuilder private var empty: some View {
@@ -173,15 +215,31 @@ struct LibraryView: View {
         library.picked = album?.id
     }
 
+    /// The second click of a double-click: the first one was for the other view.
+    private var again: Bool { NSApp.currentEvent.map { [.leftMouseDown, .leftMouseUp].contains($0.type) && $0.clickCount > 1 } ?? false }
+
+    private func open() {
+        guard let album, !again else { return }
+        settle?.cancel(); go(at.rounded()); over = false
+        withAnimation(still ? nil : .easeOut(duration: 0.2)) { library.opened = album.id }
+    }
+
+    private func close() {
+        if again { return }
+        withAnimation(still ? nil : .easeOut(duration: 0.2)) { library.opened = nil }
+        Task { keys = true }
+    }
+
     private func sort() {
-        found = Search(query).albums(in: library.albums, by: order)
+        found = Search(query).albums(in: library.albums, words: library.words, by: order)
         shown = library.narrow(found)
         at = Double(shown.firstIndex { $0.id == library.picked } ?? 0)   // not found in this search: the first, and back to it afterwards
+        if library.opened != nil, opened == nil { library.opened = nil }
     }
 
     /// Over the covers, two fingers or a wheel move the row; it comes to rest on a cover.
     private func scrolled(_ e: NSEvent) -> Bool {
-        guard over, !shown.isEmpty else { return false }
+        guard over, opened == nil, !shown.isEmpty else { return false }
         let d = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) ? e.scrollingDeltaX : e.scrollingDeltaY
         go(e.hasPreciseScrollingDeltas ? at - d / 70 : (at - (d == 0 ? 0 : d > 0 ? 1 : -1)).rounded(), animated: !e.hasPreciseScrollingDeltas)
         settle?.cancel()
@@ -196,6 +254,27 @@ struct LibraryView: View {
         let o = NSOpenPanel()
         o.canChooseFiles = false; o.canChooseDirectories = true; o.allowsMultipleSelection = true; o.prompt = "Add"
         if o.runModal() == .OK { library.add(o.urls) }
+    }
+}
+
+/// Takes the clicks beside and below an open album's songs, which the list would keep to itself.
+struct Beside: NSViewRepresentable {
+    let click: () -> Void
+    func makeNSView(context: Context) -> Spot { Spot() }
+    func updateNSView(_ v: Spot, context: Context) { v.click = click }
+
+    final class Spot: NSView {
+        var click: () -> Void = {}
+        override func mouseDown(with e: NSEvent) { click() }
+
+        override func hitTest(_ p: NSPoint) -> NSView? {
+            guard let e = NSApp.currentEvent, e.type == .leftMouseDown, super.hitTest(p) != nil, let list = sequence(first: self, next: \.superview).lazy.compactMap(Self.list).first else { return nil }
+            let q = list.convert(e.locationInWindow, from: nil), row = list.row(at: q)
+            if row < 0 { return self }
+            guard row == 0 || row == list.numberOfRows - 1, let cell = list.view(atColumn: 0, row: row, makeIfNecessary: false) else { return nil }   // a song
+            return cell.bounds.contains(cell.convert(q, from: list)) ? nil : self   // the album and the last line see to their own
+        }
+        private static func list(in v: NSView) -> NSTableView? { v as? NSTableView ?? v.subviews.lazy.compactMap(list).first }
     }
 }
 

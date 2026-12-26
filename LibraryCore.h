@@ -18,6 +18,10 @@ int eta_find_folded(const uint8_t *_Nullable text, size_t n, const uint8_t *_Nul
 /* Is something at most `typos` letters away from `word` in the text? A letter wrong, missing or too many is one. The word: ASCII, 1 to 64 letters. */
 bool eta_near(const uint8_t *_Nullable text, size_t n, const uint8_t *_Nullable word, size_t m, int typos);
 
+/* For each of `count` words, one after the other in `text` from starts[i] to starts[i + 1]: how many letters it is away from having `word` in it, 3 for
+ * more than 2. The word as for eta_near; WordList.swift has the same for the graphics chip. */
+void eta_words_away(const uint8_t *_Nonnull text, const uint32_t *_Nonnull starts, size_t count, const uint8_t *_Nonnull word, size_t m, uint8_t *_Nonnull out);
+
 /* Where the last / of a plain absolute path is. -1: not one ("", "a/b", "/a/", "/a//b"). */
 ptrdiff_t eta_slash(const uint8_t *_Nullable path, size_t n);
 
