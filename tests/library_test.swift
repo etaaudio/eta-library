@@ -120,6 +120,18 @@ import ImageIO
         try kept.write(to: tagged); l.scan(everyFile: true); await l.done()
         check(l.albums.count == 6, "all as before")
 
+        // An index with an object for each song, as it was saved before, and what is saved now.
+        struct Old: Codable { var folders: [String], songs: [String: LibrarySong], looks: [String: Look], dates: [String: Double]? }
+        let full = LibrarySong(path: "/away/1.flac", changed: 1.5, title: "t", artist: "a", album: "b", albumArtist: "c", genre: "g", composer: "k", year: 1999, track: 3, seconds: 61.25, bpm: 120.5, heard: true), bare = LibrarySong(path: "/away/é/2.flac", changed: 2)
+        let before = index.appendingPathExtension("old"); defer { try? FileManager.default.removeItem(at: before) }
+        try JSONEncoder().encode(Old(folders: ["/away"], songs: [full.path: full, bare.path: bare], looks: [full.albumID: Look(hue: 0.5, light: 0.25)], dates: ["/away": 5])).write(to: before)
+        let o = MusicLibrary(file: before), had = Set(o.albums)
+        check(Set(had.flatMap(\.songs)) == [full, bare] && had.contains { $0.look?.hue == 0.5 }, "opens an index as it was saved before")
+        o.add([URL(fileURLWithPath: "/away too")]); await o.done()
+        let now = try JSONSerialization.jsonObject(with: Data(contentsOf: before)) as! [String: Any]
+        let reopened = MusicLibrary(file: before)
+        check(now["path"] is [Any] && now["dated"] as? [String] == ["/away"] && Set(reopened.albums) == had && reopened.folders == ["/away", "/away too"], "saves it by columns, with every field")
+
         let calm = MusicLibrary(file: index, wait: .seconds(1)); try await Task.sleep(for: .seconds(0.5))
         check(calm.albums.count == 6 && calm.doing == nil && calm.missing.isEmpty, "opens without looking at the folders")
         calm.scan(); let asked = Date(); await calm.done()
