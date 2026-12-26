@@ -430,11 +430,21 @@ struct Shelves: View {
             let room = max(g.size.width - 2 * end, 1), here = end + (strip.at.indices.contains(middle) ? strip.at[middle] : 0) * room
             let at = { (x: CGFloat) in Double((x - end) / room) }, picked = picked
             let from = picked.map { min(end + strip.at[$0.lowerBound] * room, here) } ?? here, to = picked.map { max(end + strip.at[$0.upperBound] * room, here) } ?? here   // the bubble's middle, or its two ends
-            let bubble = { (v: DragGesture.Value) in grip.flatMap { $0.from == v.startLocation ? $0.bubble : nil } ?? (chosen.isEmpty ? abs(v.startLocation.x - here) <= 16 : from - 16...to + 16 ~= v.startLocation.x) }
+            // By genre or format the bubble is as long as the one it is in. In the hand it reaches into the next one before the dot is there, whichever way it goes, and then draws its other end after it.
+            let shelf = { (x: CGFloat, loose: Bool) -> (CGFloat, CGFloat)? in
+                let n = CGFloat(strip.shelves.count), wide = room / max(n, 1), i = min(max(((x - end) / wide).rounded(.down), 0), n - 1), part = (x - end) / wide - i, reach = 0.35
+                if n < 2 || wide < 44 { return nil }
+                let a = i > 0 && loose ? i - max(1 - part / reach, 0) : i, b = i < n - 1 && loose ? i + 1 + max(1 - (1 - part) / reach, 0) : i + 1
+                return (end + a * wide + 14 - end * max(1 - a, 0), end + b * wide - 14 + end * max(b - n + 1, 0))
+            }
+            let bubble = { (v: DragGesture.Value) in
+                let (a, b) = chosen.isEmpty ? shelf(here, false) ?? (here, here) : (from, to)
+                return grip.flatMap { $0.from == v.startLocation ? $0.bubble : nil } ?? (a - 16...b + 16 ~= v.startLocation.x)
+            }
             let moved = { (v: DragGesture.Value) in abs(v.translation.width) >= (bubble(v) ? 1 : 4) }
             Canvas { c, size in slab(c, CGRect(x: 0, y: 5, width: size.width, height: 22), strip) }
                 .overlay(alignment: .topLeading) {
-                    let drop = held.map { min(max($0, chosen.isEmpty ? end : from), chosen.isEmpty ? end + room : to) } ?? here, a = chosen.isEmpty && held != nil ? drop : from, b = chosen.isEmpty && held != nil ? drop : to
+                    let drop = held.map { min(max($0, chosen.isEmpty ? end : from), chosen.isEmpty ? end + room : to) } ?? here, (a, b) = picked != nil ? (from, to) : shelf(drop, held != nil) ?? (drop, drop)
                     ZStack(alignment: .topLeading) {
                         knob(b - a + 28).scaleEffect(held != nil && a == b ? 1.12 : 1).position(x: (a + b) / 2, y: 16)
                         CoverGlass.drop(albums.indices.contains(middle) ? albums[middle].look : nil, 14).scaleEffect(held == nil ? 1 : 1.12).position(x: drop, y: 16)
@@ -442,7 +452,7 @@ struct Shelves: View {
                             Text(order.shelf(albums[middle])).font(.callout.weight(.semibold)).fixedSize().padding(.horizontal, 10).padding(.vertical, 3).background(.regularMaterial, in: Capsule()).position(x: min(max(drop, 50), g.size.width - 50), y: 46)
                         }
                     }
-                    .animation(still || held != nil || marked != nil ? nil : .spring(duration: 0.3, bounce: 0.2), value: [here, from, to]).animation(still ? nil : .spring(duration: 0.2), value: held == nil)
+                    .animation(still || held != nil || marked != nil ? nil : .spring(duration: 0.3, bounce: 0.2), value: [here, a, b]).animation(still ? nil : .spring(duration: 0.2), value: held == nil)
                 }
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).updating($marked) { v, m, _ in
@@ -478,7 +488,7 @@ struct Shelves: View {
     private func slab(_ c: GraphicsContext, _ r: CGRect, _ strip: Strip) {
         let n = 160, crowd = strip.crowd(n), glass = CoverGlass(c.environment), shape = Path(roundedRect: r, cornerRadius: 8, style: .continuous)
         var lit = picked.map { strip.at[$0.lowerBound] - 0.5 / Double(n)...strip.at[$0.upperBound] + 0.5 / Double(n) }
-        let many = Double(strip.shelves.count), wide = (r.width - 2 * end) / max(many, 1)
+        let many = Double(strip.shelves.count)
         if lit == nil, let i = strip.shelves.firstIndex(where: { $0.contains(middle) }) { lit = Double(i) / many...Double(i + 1) / many }
         var one = albums.indices.contains(middle) ? albums[middle].look : nil   // by tempo, genre or format all of it has the middle cover's colour, and faintly over it the main colour of the albums around each place: a plain mix would be mud
         if let l = one, l.hue == nil { one?.light = c.environment.colorScheme == .dark ? max(l.light, 0.7) : min(l.light, 0.3) }   // a black cover would hide on a dark window
@@ -491,8 +501,6 @@ struct Shelves: View {
             }), startPoint: CGPoint(x: r.minX + end, y: 0), endPoint: CGPoint(x: r.maxX - end, y: 0))
         }
         func down(_ stops: [Gradient.Stop]) -> GraphicsContext.Shading { .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: 0, y: r.minY), endPoint: CGPoint(x: 0, y: r.maxY)) }
-        var c = c
-        if wide > 9 { c.clip(to: Path { p in for i in strip.shelves.indices.dropFirst() { p.addRect(CGRect(x: r.minX + end + Double(i) * wide - 1.25, y: 0, width: 2.5, height: r.maxY + 20)) } }, options: .inverse) }   // a small gap between genres or formats
         c.drawLayer { l in l.addFilter(.blur(radius: 3)); l.fill(Path(roundedRect: r.insetBy(dx: 3, dy: 2).offsetBy(dx: 0, dy: 4), cornerRadius: 8), with: colours(0.6)) }   // its light on the ground
         c.fill(shape, with: .color(.white.opacity(0.08)))   // clear glass
         c.fill(shape, with: colours(0.96))
