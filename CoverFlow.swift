@@ -9,7 +9,7 @@ struct LibraryView: View {
     var drop: (([URL]) -> Void)?
     /// Told of a folder that was removed from the library, such as to take its songs off a playlist.
     var removed: ((String) -> Void)?
-    /// False for a player with a SearchBubble in its bar: with LibraryFolders there too, here only what is searched for shows then.
+    /// False for a player with a SearchBubble in its bar: with LibraryFolders and OrderSlider there too, the covers have the whole height, and what is searched for floats over them.
     var field = true
 
     @AppStorage("libraryOrder") private var order = Order.tempo
@@ -33,7 +33,7 @@ struct LibraryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            top
+            if field { top }
             if let opened { page(opened).id(opened.cover).transition(.opacity) } else if let album {
                 GeometryReader { g in row(side: min(g.size.height / 1.3, g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
                     .frame(minHeight: 150)
@@ -50,6 +50,7 @@ struct LibraryView: View {
                 songs(album).padding(.horizontal, 14).padding(.top, 8).frame(minHeight: 70, idealHeight: 170, maxHeight: 190)
             } else { empty.frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
+        .overlay(alignment: .topLeading) { if !field, opened == nil, !query.isEmpty || library.doing != nil { top.fixedSize().background(.regularMaterial, in: Capsule()).padding(.leading, 28).padding(.top, 4) } }
         .background { floor.ignoresSafeArea().animation(still ? nil : .easeInOut(duration: 0.6), value: album?.id) }
         .onAppear { sort(); wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { scrolled($0) ? nil : $0 } }
         .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil }
@@ -86,11 +87,11 @@ struct LibraryView: View {
             }
             .padding(.horizontal, 10).frame(maxWidth: field ? 420 : 260, minHeight: 30).fixedSize(horizontal: !field, vertical: false).background(.primary.opacity(0.08), in: Capsule())
             .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959") }
-            OrderSlider(order: $order)
+            if field { OrderSlider() }
             if field { LibraryFolders(library: library, removed: removed).menuStyle(.borderlessButton).fixedSize() }
             if let d = library.doing { ProgressView().controlSize(.small); Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
-            Spacer(minLength: 0).layoutPriority(-1)   // everything to the left: ETA Player's receiver floats over the right end
-        }.padding(.horizontal, 28).padding(.vertical, 12)
+            if field { Spacer(minLength: 0) }
+        }.padding(.horizontal, field ? 28 : 6).padding(.vertical, field ? 12 : 3)
     }
 
     private func row(side: CGFloat) -> some View {
@@ -126,7 +127,7 @@ struct LibraryView: View {
     /// Its colour, genre, tempo and year.
     private func facts(_ a: Album) -> some View {
         HStack(spacing: 6) {
-            if let hue = a.look?.hue { Circle().fill(Color(hue: hue, saturation: 0.75, brightness: 0.85)).frame(width: 9, height: 9) }
+            if let hue = a.look?.hue { Canvas { c, size in c.glass(Path(ellipseIn: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5)), Color(hue: hue, saturation: 0.75, brightness: 0.85), light: scheme == .light) }.frame(width: 11, height: 11) }
             Text([a.genre.isEmpty ? order == .genre ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)].compactMap { $0 }.joined(separator: " · "))
         }.foregroundStyle(.secondary).monospacedDigit()
     }
@@ -263,14 +264,14 @@ struct LibraryFolders: View {
     }
 }
 
-/// The orders on a glass slider: click one, or drag the glass. A double-click on Tempo or Color sorts by both, with the glass over the two.
+/// The library's orders on a glass slider, for the bar of a player, too: click one, or drag the glass. A double-click on Tempo or Color sorts by both, with the glass over the two.
 struct OrderSlider: View {
-    @Binding var order: Order
+    @AppStorage("libraryOrder") private var order = Order.tempo
     @GestureState private var moved: CGFloat?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.accessibilityReduceTransparency) private var plain
-    private let all: [Order] = [.tempo, .colour, .genre], w: CGFloat = 84, h: CGFloat = 28
+    private let all: [Order] = [.tempo, .colour, .genre], w: CGFloat = 68, h: CGFloat = 28
 
     var body: some View {
         let start = CGFloat(all.firstIndex(of: order) ?? 0) * w, place = { (by: CGFloat) in min(max(start + by, 0), CGFloat(all.count - 1) * w) }
@@ -378,11 +379,24 @@ struct CoverArt: View {
     }
 }
 
+extension GraphicsContext {
+    /// Coloured glass, only drawn: light from the top, a fine bright edge, and in light mode a dark one around it for white covers.
+    func glass(_ shape: Path, _ ink: Color, light: Bool) {
+        let b = shape.boundingRect, top = CGPoint(x: b.midX, y: b.minY), end = CGPoint(x: b.midX, y: b.maxY)
+        func down(_ stops: [Gradient.Stop]) -> Shading { .linearGradient(Gradient(stops: stops), startPoint: top, endPoint: end) }
+        fill(shape, with: down([.init(color: ink.opacity(0.95), location: 0), .init(color: ink.opacity(0.85), location: 1)]))
+        fill(shape, with: down([.init(color: .white.opacity(0.42), location: 0), .init(color: .white.opacity(0.06), location: 0.45), .init(color: .clear, location: 0.7), .init(color: .white.opacity(0.16), location: 1)]))
+        if light { stroke(shape, with: .color(.black.opacity(0.22)), lineWidth: 1.5) }
+        stroke(shape, with: down([.init(color: .white.opacity(0.85), location: 0), .init(color: .white.opacity(0.25), location: 0.5), .init(color: .white.opacity(0.4), location: 1)]), lineWidth: 0.75)
+    }
+}
+
 /// Every album as a line: its cover's colour, higher the faster it is. Click to go there, drag to show only a stretch, drag again for all. The covers follow the drag.
 /// Lit: what is dragged over or chosen, else the genre you are in.
 struct Shelves: View {
     let albums: [Album], chosen: Set<Album.ID>, genre: String?, middle: Int, go: (Int) -> Void, follow: (Double) -> Void, drag: (ClosedRange<Int>) -> Void
     @GestureState private var marked: ClosedRange<Int>?   // while dragging
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         GeometryReader { g in
@@ -393,7 +407,9 @@ struct Shelves: View {
                     let x = left + w * CGFloat(i), line = CGRect(x: x, y: size.height - h - 5, width: max(w - (w > 3 ? 1.5 : 0), 0.5), height: h)
                     let ink = a.look.map { l in l.hue.map { Color(hue: $0, saturation: 0.7, brightness: 0.85) } ?? Color(white: 0.25 + 0.65 * l.light) } ?? Color.gray
                     let lit = marked?.contains(i) ?? (chosen.isEmpty ? genre.map { $0 == a.genreID } : chosen.contains(a.id))
-                    c.fill(Path(line), with: .color(ink.opacity(lit.map { $0 ? 1 : 0.2 } ?? (i == middle ? 1 : 0.7))))
+                    var c = c; c.opacity = lit.map { $0 ? 1 : 0.2 } ?? (i == middle ? 1 : 0.85)
+                    if w < 6 { c.fill(Path(line), with: .color(ink)) } else { c.glass(Path(roundedRect: line.insetBy(dx: 0.5, dy: 0.5), cornerRadius: min(4, line.width / 4, h / 2)), ink, light: scheme == .light) }   // too narrow to see it, and thousands of them
+                    c.opacity = 1
                     if i == middle { c.fill(Path(ellipseIn: CGRect(x: line.midX - 2, y: size.height - 4, width: 4, height: 4)), with: .color(.primary)) }
                 }
             }
