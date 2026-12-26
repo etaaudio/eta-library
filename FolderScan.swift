@@ -4,7 +4,9 @@ import Foundation
 /// Each folder to list and each file to read is a job of its own, and every worker takes the next one as soon as it is
 /// free. Real threads, not GCD's: a hung read can't be cancelled, only left behind and replaced.
 final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is below it are guarded by `lock`
-    struct Found { var files: Set<String> = [], unlisted: [String] = [] }   // unlisted: folders that couldn't be read
+    /// unlisted: folders that couldn't be read. listed: those that were, as they are new or changed.
+    /// dates: of every folder whose files are all known now, to be given to the next scan.
+    struct Found { var files: Set<String> = [], unlisted: [String] = [], listed: Set<String> = [], dates: [String: Double] = [:] }
     struct Away: Error {}   // the folder can't be reached, or stopped answering
 
     /// Thumbnails, recycle bins and snapshots that Synology, QNAP and others keep inside a share.
@@ -14,6 +16,7 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
     private enum Job { case folder(String), file(File) }
 
     private let root: String, kinds: Set<String>, known: [String: Double], patience: Double, most: Int
+    private let dates: [String: Double], inside: [String: (folders: [String], files: [String])]   // as the last scan left them
     private let read: @Sendable (URL, Double) -> Item?
 
     private let lock = NSCondition()
@@ -22,13 +25,21 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
     private var found = Found(), items: [Item] = [], done = 0, failed = false
 
     /// Reads the files whose date isn't the one in `known`. `read` returns nil if it can't; that file is tried again next
-    /// time. `patience`: seconds until a job counts as hung; a sleeping NAS disk needs about 15.
+    /// time. `dates`: of the folders at the last scan. One that still has its date is not listed: what `known` and `dates`
+    /// have in it is taken to be there. A folder's date changes when something in it is added, deleted or renamed, but not
+    /// when a file is only written to: leave `dates` out to find those too. `patience`: seconds until a job counts as hung; a sleeping NAS disk needs about 15.
     /// Workers: twice the cores, as most of the time goes on waiting for the network. Measured with 3,000 songs over SMB
     /// with 5 ms delay on 8 cores: 8 workers 17 s, 16 10 s, 32 14 s.
-    init(_ root: String, kinds: Set<String>, known: [String: Double], patience: Double = 30,
+    init(_ root: String, kinds: Set<String>, known: [String: Double], dates: [String: Double] = [:], patience: Double = 30,
          workers: Int = max(8, ProcessInfo.processInfo.activeProcessorCount * 2), read: @escaping @Sendable (URL, Double) -> Item?) {
         (self.root, self.kinds, self.known, self.patience, self.read) = (root, kinds, known, patience, read)
-        (most, folders) = (workers, [root])
+        (most, folders, self.dates) = (workers, [root], dates)
+        var inside: [String: (folders: [String], files: [String])] = [:]
+        if !dates.isEmpty {
+            for d in dates.keys where d != root { inside[Self.parent(d), default: ([], [])].folders.append(d) }
+            for f in known.keys { inside[Self.parent(f), default: ([], [])].files.append(f) }
+        }
+        self.inside = inside
     }
 
     /// Blocks: not for the main thread. `got` has the new items, how many files are read and how many there are to read,
@@ -67,7 +78,7 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
 
     private func hire() {
         let t = Thread { [self] in while work() {} }
-        t.qualityOfService = .userInitiated
+        t.qualityOfService = dates.isEmpty ? .userInitiated : .utility   // looking for changes is in nobody's way
         t.start()
     }
 
@@ -84,10 +95,13 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
         running[id] = (job, Date())
         lock.unlock()
 
-        var listed: (folders: [String], files: [File])?, item: Item?
+        var listed: (folders: [String], files: [File])?, item: Item?, date: Double?, same = false
         autoreleasepool {
             switch job {
-            case .folder(let f): listed = list(f)
+            case .folder(let f):
+                date = Self.date(f)   // before listing it: what comes in meanwhile is seen next time
+                same = date != nil && date == dates[f]
+                if !same { listed = list(f) }
             case .file(let f): item = read(URL(fileURLWithPath: f.path, isDirectory: false), f.changed)   // told, or it asks the NAS
             }
         }
@@ -95,7 +109,14 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
         lock.lock()
         defer { lock.unlock() }
         guard running.removeValue(forKey: id) != nil else { return false }   // left behind meanwhile, and replaced
-        if case .folder = job, let l = listed {
+        if case .folder(let f) = job, same {
+            let i = inside[f] ?? ([], [])
+            folders += i.folders
+            found.files.formUnion(i.files)
+            found.dates[f] = date
+        } else if case .folder(let f) = job, let l = listed {
+            found.listed.insert(f)
+            if let date, abs(date - Date().timeIntervalSince1970) > 3 { found.dates[f] = date }   // some disks count in whole seconds: a second change could hide
             folders += l.folders
             files += l.files.filter { known[$0.path] != $0.changed }
             found.files.formUnion(l.files.map(\.path))
@@ -108,8 +129,15 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
         failed = true
         switch job {
         case .folder(let f): found.unlisted.append(f)
-        case .file: done += 1
+        case .file(let f): done += 1; found.dates[Self.parent(f.path)] = nil   // so that it is tried again next time
         }
+    }
+
+    private static func parent(_ path: String) -> String { (path as NSString).deletingLastPathComponent }
+
+    private static func date(_ folder: String) -> Double? {
+        var s = stat()
+        return stat(folder, &s) == 0 ? Double(s.st_mtimespec.tv_sec) + Double(s.st_mtimespec.tv_nsec) / 1e9 : nil
     }
 
     private func list(_ folder: String) -> ([String], [File])? {

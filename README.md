@@ -35,6 +35,11 @@ Albums show with their covers while the folder is still being read. Many files a
 30 seconds is left for the next time. When the NAS is off or stops answering, everything found before stays. The thumbnails, recycle
 bins and snapshots that Synology and QNAP keep in a share are left out.
 
+## Opening it again
+
+What was found before shows at once, and is taken to be there. 15 seconds later it looks quietly for differences: only folders where
+something was added, deleted or renamed since are read. Some tag editors write into a file without its folder changing: *Look for Changed Files* in the folder menu finds those.
+
 ## Not yet
 
 DSD files have no tempo or length here: macOS can't decode them, and their BPM tags aren't read.

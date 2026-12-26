@@ -51,7 +51,7 @@ extension LibrarySong {
     /// Songs with the same album name in the same folder; "CD 1" and "Disc 2" folders count as the one they are in.
     var albumID: String {
         let last = (folder as NSString).lastPathComponent
-        let disc = last.range(of: #"^(cd|dis[ck])[ _-]*\d+\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        let disc = "cCdD".contains(last.first ?? " ") && last.range(of: #"^(cd|dis[ck])[ _-]*\d+\b"#, options: [.regularExpression, .caseInsensitive]) != nil
         return (disc ? (folder as NSString).deletingLastPathComponent : folder) + "\n" + album.lowercased()
     }
 
@@ -225,18 +225,22 @@ enum Order: String, CaseIterable, Identifiable {
     @Published var query = ""
     var picked: Album.ID?   // the album you went to: stays in the middle when the order changes
 
-    private struct Kept: Codable { var folders: [String] = [], songs: [String: LibrarySong] = [:], looks: [String: Look] = [:] }
-    private var kept = Kept()
+    private struct Kept: Codable, Equatable {
+        var folders: [String] = [], songs: [String: LibrarySong] = [:], looks: [String: Look] = [:]
+        var dates: [String: Double]?   // of every folder with all its songs known: only those with another date are read
+    }
+    private var kept = Kept(), saved = Kept()
     private let file: URL
     private var work: Task<Void, Never>?, shown = Date.distantPast
 
-    /// What was found before shows at once; then the folders are looked through for changes.
-    init(file: URL = .applicationSupportDirectory.appending(path: "ETA Library/index.json")) {
+    /// What was found before shows at once and is taken to be right. Only after `wait`, with the player long open, are the
+    /// folders that changed since read, quietly.
+    init(file: URL = .applicationSupportDirectory.appending(path: "ETA Library/index.json"), wait: Duration = .seconds(15)) {
         self.file = file
-        if let d = try? Data(contentsOf: file), let k = try? JSONDecoder().decode(Kept.self, from: d) { kept = k }
+        if let d = try? Data(contentsOf: file), let k = try? JSONDecoder().decode(Kept.self, from: d) { kept = k; saved = k }
         folders = kept.folders
         show()
-        scan()
+        if !folders.isEmpty { work = Task { try? await Task.sleep(for: wait); if !Task.isCancelled { await look() } } }
     }
 
     func add(_ urls: [URL]) {
@@ -247,8 +251,10 @@ enum Order: String, CaseIterable, Identifiable {
 
     func remove(_ folder: String) { kept.folders.removeAll { $0 == folder }; scan() }
 
-    /// Look for new, changed and deleted files; `again` reads every tag, cover and tempo anew.
-    func scan(again: Bool = false) {
+    /// Reads the folders where something was added, deleted or renamed. `everyFile` also finds files that were only written
+    /// to, such as by some tag editors; `again` reads every tag, cover and tempo anew.
+    func scan(everyFile: Bool = false, again: Bool = false) {
+        if everyFile || again { kept.dates = nil }
         folders = kept.folders
         if again { for k in kept.songs.keys { kept.songs[k]?.changed = -1 }; kept.looks = [:] }   // songs that can't be reached now stay as they are
         let before = work
@@ -261,26 +267,31 @@ enum Order: String, CaseIterable, Identifiable {
     nonisolated static func inside(_ path: String, _ folder: String) -> Bool { path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/") }
 
     private func look() async {
-        doing = "Looking for music…"
-        defer { show(); save(); doing = nil }
+        if kept.dates == nil { doing = "Looking for music…" }   // else it is a moment's work, and mostly for nothing
+        defer { if kept != saved { show(); save() }; doing = nil }
+        let old = kept.dates ?? [:]
+        var dates: [String: Double] = [:], listed: Set<String> = []
         var gone: [String] = [], unlisted: [String] = [], found: Set<String> = []
         for d in kept.folders {
             do {
                 let f = try await read(d)
-                found.formUnion(f.files)
+                found.formUnion(f.files); listed.formUnion(f.listed); dates.merge(f.dates) { $1 }
                 if !f.unlisted.isEmpty { gone.append(d); unlisted += f.unlisted }
             } catch {
                 if Task.isCancelled { return }
                 gone.append(d); unlisted.append(d)
+                dates.merge(old.filter { $0.key == d || Self.inside($0.key, d) }) { $1 }
             }
         }
         missing = gone
+        if listed.isEmpty, dates == old { return }   // as it was: nothing to gather or save
         kept.songs = kept.songs.filter { s in found.contains(s.key) || unlisted.contains { Self.inside(s.key, $0) } }   // a NAS that is off keeps its songs
 
         let ids = Set(kept.songs.values.map(\.albumID))
         kept.looks = kept.looks.filter { ids.contains($0.key) }
         let here = { (a: Album) in !gone.contains { Self.inside(a.songs[0].path, $0) } }
-        await each(gather().filter { $0.look == nil && here($0) }, "Looking at covers", { a -> (String, Look)? in
+        // An album without a cover gets another look when its folder changed
+        await each(gather().filter { $0.look == nil && here($0) && $0.songs.contains { listed.contains($0.folder) } }, "Looking at covers", { a -> (String, Look)? in
             await Cover.of(a.songs[0].url)?.cgImage(forProposedRect: nil, context: nil, hints: nil).map { (a.id, Look.of($0)) }
         }) { if let l = $0 { self.kept.looks[l.0] = l.1 } }
 
@@ -289,12 +300,13 @@ enum Order: String, CaseIterable, Identifiable {
         await each(quiet, "Listening for tempo", { ($0.path, await Tempo.of($0.url, seconds: $0.seconds)) }) {
             self.kept.songs[$0.0]?.heard = true; self.kept.songs[$0.0]?.bpm = $0.1
         }
+        if !Task.isCancelled { kept.dates = dates }   // only now is everything in them known
     }
 
     /// Reads what is new or changed in a folder. An album's cover comes with its first song, so that both show at once.
     private func read(_ dir: String) async throws -> FolderScan<Read>.Found {
         let covers = Claims(kept.looks.keys)
-        let scan = FolderScan(dir, kinds: LibrarySong.kinds, known: kept.songs.filter { Self.inside($0.key, dir) }.mapValues(\.changed)) { Read($0, $1, covers) }
+        let scan = FolderScan(dir, kinds: LibrarySong.kinds, known: kept.songs.filter { Self.inside($0.key, dir) }.mapValues(\.changed), dates: kept.dates ?? [:]) { Read($0, $1, covers) }
         let (news, send) = AsyncStream.makeStream(of: ([Read], Int, Int).self)
         let job = Task.detached { defer { send.finish() }; return try scan.run { send.yield(($0, $1, $2)) } }
         return try await withTaskCancellationHandler {
@@ -335,6 +347,7 @@ enum Order: String, CaseIterable, Identifiable {
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(kept).write(to: file, options: .atomic)
+            saved = kept
         } catch { NSLog("ETA Library: can't save the index: \(error.localizedDescription)") }
     }
 }

@@ -49,10 +49,41 @@ import Foundation
         check(Look.of(c2.makeImage()!).name == "White", "a white cover with a little gold is white")
         check(Look(hue: 0.99, light: 0).name == "Red", "red goes round the wheel")
 
+        // Opened again: only folders that changed are read, and nothing is written when none did.
+        func written() -> Date { try! FileManager.default.attributesOfItem(atPath: index.path)[.modificationDate] as! Date }
+        func age(_ f: String) throws { try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -60)], ofItemAtPath: music.appending(path: f).path) }
+        for f in ["", "Red", "Blue", "Box", "Box/CD 1", "Box/CD 2", "Tagged", "Aiff", "Drone"] where FileManager.default.fileExists(atPath: music.appending(path: f).path) { try age(f) }
+        l.scan(everyFile: true); await l.done()
+        func opened() async -> [Album] { let m = MusicLibrary(file: index, wait: .zero); await m.done(); return m.albums }
+        let first = written()
+        var n = await opened()
+        check(n.count == 6 && written() == first, "nothing changed: nothing written")
+        let tagged = music.appending(path: "Tagged/01.flac"), blue = music.appending(path: "Blue/01.flac"), kept = try Data(contentsOf: tagged)
+        let h = try FileHandle(forWritingTo: tagged); try h.truncate(atOffset: 0); try h.write(contentsOf: Data(contentsOf: blue)); try h.close()   // the folder keeps its date
+        n = await opened()
+        check(n.contains { $0.title == "Tagged" }, "takes a file to be as it was")
+        l.scan(everyFile: true); await l.done()
+        check(!l.albums.contains { $0.title == "Tagged" }, "every file: finds one that was only written to")
+        let new = music.appending(path: "New/Deep"); try FileManager.default.createDirectory(at: new, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: music.appending(path: "Aiff/01.aiff"), to: new.appending(path: "01.aiff"))
+        n = await opened()
+        check(n.contains { $0.id.contains("/New/Deep\n") }, "finds a new folder in a new folder")
+        try FileManager.default.removeItem(at: new.appending(path: "01.aiff"))
+        n = await opened()
+        check(!n.contains { $0.id.contains("/New/Deep\n") }, "forgets a song deleted deep inside")
+        try FileManager.default.removeItem(at: music.appending(path: "New"))
+        try kept.write(to: tagged); l.scan(everyFile: true); await l.done()
+        check(l.albums.count == 6, "all as before")
+
+        let calm = MusicLibrary(file: index, wait: .seconds(1)); try await Task.sleep(for: .seconds(0.5))
+        check(calm.albums.count == 6 && calm.doing == nil && calm.missing.isEmpty, "opens without looking at the folders")
+        calm.scan(); let asked = Date(); await calm.done()
+        check(-asked.timeIntervalSinceNow < 0.5, "looks at once when asked to")
+
         // What was found stays while a NAS is off, and goes when a file is deleted.
         let away = music.appendingPathExtension("off")
         try FileManager.default.moveItem(at: music, to: away)
-        let again = MusicLibrary(file: index); await again.done()
+        let again = MusicLibrary(file: index, wait: .zero); await again.done()
         check(again.albums.count == 6 && again.missing == l.folders, "keeps the albums of a folder that is away")
         again.scan(again: true); await again.done()
         check(again.albums.count == 6, "also when everything is read again")
