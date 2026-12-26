@@ -19,6 +19,7 @@ struct Look: Codable, Hashable {
     var hue: Double?
     var light: Double
     var things: [String]? = []   // what is on it, such as "hat"; nil: not looked for yet, see Things
+    var small: Data?   // the cover as 12 x 12 spots of red, green and blue, to know it again (SameCover.swift); nil: read before ETA Player had it
 }
 
 struct Album: Identifiable, Hashable {
@@ -30,9 +31,11 @@ struct Album: Identifiable, Hashable {
     var format = "", kind = "", section = "", worth = -1.0   // "96 kHz / 24-bit", "FLAC", "96 kHz"; see SoundFormat
     var text: [String] = []   // for each song, what a search looks through
 
-    init(id: String, songs: [LibrarySong], look: Look?) {
+    var versions = [0]   // where each begins in `songs`; more than one: the same songs in several formats, see SameCover.swift
+
+    init(id: String, songs: [LibrarySong], look: Look?, sorted: Bool = false) {
         self.id = id; self.look = look
-        self.songs = songs.map { (key: ($0.folder, $0.track ?? 0, $0.path), song: $0) }.sorted { $0.key < $1.key }.map(\.song)
+        self.songs = sorted ? songs : songs.map { (key: ($0.folder, $0.track ?? 0, $0.path), song: $0) }.sorted { $0.key < $1.key }.map(\.song)
         let s = self.songs[0], artists = Set(songs.map(\.artist))
         title = s.album.isEmpty ? s.url.deletingLastPathComponent().lastPathComponent : s.album
         artist = !s.albumArtist.isEmpty ? s.albumArtist : artists.count == 1 ? s.artist : "Various Artists"

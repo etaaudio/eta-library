@@ -58,7 +58,7 @@ import ImageIO
             let dir = index.appendingPathExtension("from" + old), file = dir.appending(path: "library.json"), copy = dir.appending(path: "library.before.json"); defer { try? FileManager.default.removeItem(at: dir) }
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             var had = try JSONSerialization.jsonObject(with: Data(contentsOf: index)) as! [String: Any]
-            for k in ["format", "formats", "version", "whole", "key"] + (old == "1.2.10" ? ["things"] : []) { had[k] = nil }
+            for k in ["format", "formats", "version", "whole", "key", "small"] + (old == "1.2.10" ? ["things"] : []) { had[k] = nil }
             let date = (had["dated"] as! [String]).map { var st = stat(); stat($0, &st); return Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9 }
             had["date"] = date
             var bytes = try JSONSerialization.data(withJSONObject: had)
@@ -73,8 +73,8 @@ import ImageIO
             var said: Set<String> = []; let listen = q.$doing.sink { if let d = $0 { said.insert(d) } }; defer { listen.cancel() }
             check(q.folders == l.folders && Set(q.albums.map(\.id)) == Set(l.albums.map(\.id)) && q.albums.allSatisfy { $0.format.isEmpty } && q.doing == nil && looks.isEmpty, "opens the index of \(old) with its folders and songs, reading nothing")
             let first = album("Red").id; q.near = [first]; await q.done()
-            check(Set(q.albums) == Set(l.albums) && heard == l.albums.map { min($0.songs.count, 3) }.reduce(0, +) && looks.count == (old == "1.2.11" ? 0 : l.albums.filter { $0.look != nil }.count), "fills in what it lacks, and only that: \(looks.count) covers, \(heard) keys")
-            check(old == "1.2.11" || looks.first == album("Red").songs[0].path, "what is on screen first")
+            check(Set(q.albums) == Set(l.albums) && heard == l.albums.map { min($0.songs.count, 3) }.reduce(0, +) && looks.count == l.albums.filter { $0.look != nil }.count, "fills in what it lacks, and only that: \(looks.count) covers, \(heard) keys")
+            check(looks.first == album("Red").songs[0].path, "what is on screen first")
             check(said.contains("Updating library, 1 of 6") && said.allSatisfy { $0.hasPrefix("Updating library, ") || $0.hasPrefix("Listening for keys, ") } && q.doing == nil, "and says so: \(said)")
             check(old == "1.2.6" ? (try? Data(contentsOf: copy)) == nil && (try? Data(contentsOf: dir.appending(path: "index.json"))) == bytes : (try? Data(contentsOf: copy)) == bytes, "the old file is beside it")
             let now = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any], saved = try Data(contentsOf: file)
@@ -101,6 +101,47 @@ import ImageIO
             let none = try file("wav", t("nothing")); defer { for u in [dsf, dff, none] { try? FileManager.default.removeItem(at: u) } }
             for (u, kind) in [(dsf, "DSF"), (dff, "DFF")] { let h = DSDHeader(u); check(h?.format == SoundFormat(kind: kind, rate: rate, bits: 1) && h?.format.label == "DSD256" && h?.channels == 2 && h?.seconds == 3, "\(kind): \(h?.format.label ?? "-")") }
             check(SoundFormat.read(none) == SoundFormat() && SoundFormat.read(URL(filePath: "/not/here.flac")) == nil, "no format, and no file")
+        }
+        do {   // albums with the same cover are one
+            let cd = SoundFormat(kind: "FLAC", rate: 44100, bits: 16), hires = SoundFormat(kind: "FLAC", rate: 96000, bits: 24), dsd = SoundFormat(kind: "DSF", rate: 2822400, bits: 1)
+            nonisolated func pic(_ n: Int, _ off: Int = 0) -> Data { Data((0..<432).map { UInt8(($0 * n * 37 + n * 90) % 200 + ($0 == 7 ? off : 0)) }) }
+            func on(_ dir: String, _ title: String, _ songs: [String], _ f: SoundFormat?, artist: String = "Miles", pic p: Data? = pic(1), from: Int = 1, longer: Double = 0) -> Album {
+                let s = songs.enumerated().map { i, t in LibrarySong(path: "/m/\(dir)/\(i + from)", changed: 0, title: t, artist: artist, album: title, track: i + from, seconds: Double(200 + i) + longer, format: f) }
+                return Album(id: s[0].albumID, songs: s, look: p.map { Look(hue: nil, light: 0.5, small: $0) })
+            }
+            func one(_ a: [Album], away: String = "-") -> [Album] { Album.together(a) { $0.id.hasPrefix(away) }.albums.sorted { $0.id < $1.id } }
+            func titles(_ a: Album) -> [String] { a.songs.map(\.title) }
+            let plain = on("a", "Blue", ["So What", "Freddie"], cd)
+            var g = one([plain, on("b", "Blue", ["So What", "Freddie"], cd), on("c", "Blue (Deluxe)", ["So What", "Freddie", "Take 2"], cd, pic: pic(1, 25))])
+            check(g.count == 1 && titles(g[0]) == ["So What", "Freddie", "Take 2"] && g[0].versions == [0], "three albums with one cover are one, with each song once: \(g.map(titles))")
+            g = one([plain, on("d", "Blue", ["So What", "Freddie"], dsd, longer: 1), on("h", "Blue", ["So What", "Freddie"], hires)])
+            check(g.count == 1 && g[0].songs.map(\.format) == [dsd, dsd, hires, hires, cd, cd] && g[0].versions == [0, 2, 4] && g[0].version(of: 3) == 2..<4 && g[0].version(of: 5) == 4..<6, "other formats stay, the best first, and each plays by itself")
+            check(titles(one([plain, on("b", "Blue", ["So What", "Freddie"], cd, longer: 60)])[0]).count == 4, "another recording is no duplicate")
+            check(one([on("a", "Blue", ["So What"], nil), on("b", "Blue", ["So What"], nil)])[0].songs.count == 2, "nor is one whose format isn't known yet")
+            check(one([on("a", "Live in Paris", ["A"], cd), on("b", "Live in Tokyo", ["B"], cd, pic: pic(1, 9))]).count == 2 && one([on("a", "Live in Paris", ["A"], cd), on("b", "Live in Tokyo", ["B"], cd)]).count == 1, "covers that differ in a word or two are two, unless the titles say the same")
+            check(one([on("a", "Volume 1", ["A"], cd), on("b", "Volume 10", ["B"], cd, pic: pic(1, 9))]).count == 2, "Volume 10 isn't Volume 1")
+            check(one([plain, on("b", "Other", ["X"], cd, artist: "Shop"), on("c", "Third", ["Y"], cd, artist: "Else")]).count == 3, "the same picture on everything makes no one album")
+            check(one([plain, on("b", "Blue", ["B"], cd, pic: pic(2)), on("c", "Blue", ["C"], cd, pic: nil), on("e", "Blue", ["E"], cd, pic: Data())]).count == 4, "another cover, or none, is another album")
+            g = one([on("x", "Hits", ["C"], cd, artist: "Z", from: 3), on("y", "Hits", ["A"], cd, artist: "Y"), on("z", "Hits", ["B"], cd, artist: "X", from: 2)])
+            check(g.count == 1 && titles(g[0]) == ["A", "B", "C"] && g[0].artist == "Various Artists" && g[0].versions == [0], "a compilation in a folder for each artist is one, in its order")
+            g = one([on("cd2", "Box", ["C", "D"], cd), on("cd1", "Box", ["A", "B"], cd)]); check(titles(g[0]) == ["A", "B", "C", "D"], "discs stay one after the other")
+            g = one([plain, on("b", "Blue", ["So What", "Freddie"], cd)], away: "/m/a"); check(g[0].songs.allSatisfy { $0.path.hasPrefix("/m/b") }, "of two the one that can be read now")
+            let back = Album.together([plain, on("b", "Blue", ["X"], cd)]); check(Set(back.home.values) == [back.albums[0].id] && back.home.count == 2, "each is found in the one it is in")
+            var many = (0..<10_000).map { on("\($0)", "T\($0)", ["A"], cd, artist: "Same", pic: pic($0 + 3)) }; many.append(plain)
+            let t = Date(); _ = Album.together(many); check(-t.timeIntervalSinceNow < 3, "10,000 albums of one artist in \(Int(-t.timeIntervalSinceNow * 1000)) ms")
+        }
+        do {   // the same with files: a copy of Blue in another folder, its cover smaller, and once more in 24 bits
+            let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: "library-same-\(getpid())"), file = index.appendingPathExtension("same"); defer { try? fm.removeItem(at: dir); try? fm.removeItem(at: file) }
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            for d in ["A", "B"] { try fm.createDirectory(at: dir.appending(path: d), withIntermediateDirectories: true); for f in ["01.flac", "02.flac", "cover.jpg"] { try fm.copyItem(at: music.appending(path: "Blue/" + f), to: dir.appending(path: d + "/" + f)) } }
+            let q = MusicLibrary(file: file, wait: .zero); q.add([dir]); await q.done()
+            check(q.albums.count == 1 && q.parts.count == 2 && q.albums[0].songs.count == 2, "two folders with the same album show as one")
+            let hidden = q.parts.first { p in p.songs[0].path != q.albums[0].songs[0].path }!
+            check(q.album(of: [hidden.songs[0].url.deletingLastPathComponent()]) == q.albums[0].id, "a drop of the copy's folder opens it")
+            q.show(hidden.id); check(q.opened == q.albums[0].id, "and so does its ID")
+            check(MusicLibrary(file: file).albums == q.albums && fm.fileExists(atPath: hidden.songs[0].path), "also at the next start, and no file is touched")
+            try fm.removeItem(at: q.albums[0].songs[0].url.deletingLastPathComponent()); q.scan(everyFile: true); await q.done()
+            check(q.albums.count == 1 && q.albums[0].songs.map(\.path) == hidden.songs.map(\.path), "with the first one deleted, the copy shows")
         }
         do {   // by format
             func on(_ id: String, _ all: [SoundFormat?], artist: String = "X", year: Int? = nil) -> Album { Album(id: id, songs: all.enumerated().map { var s = LibrarySong(path: "/\(id)/\($0)", changed: 0); s.format = $1; s.artist = artist; s.year = year; return s }, look: nil) }
