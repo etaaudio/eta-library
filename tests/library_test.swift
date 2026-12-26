@@ -68,8 +68,8 @@ import Foundation
 
         // Opened again: only folders that changed are read, and nothing is written when none did.
         func written() -> Date { try! FileManager.default.attributesOfItem(atPath: index.path)[.modificationDate] as! Date }
-        func age(_ f: String) throws { try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -60)], ofItemAtPath: music.appending(path: f).path) }
-        for f in ["", "Red", "Blue", "Box", "Box/CD 1", "Box/CD 2", "Tagged", "Aiff", "Drone"] where FileManager.default.fileExists(atPath: music.appending(path: f).path) { try age(f) }
+        func age(_ f: String) throws { try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: music.appending(path: f).path) }
+        for f in [""] + (FileManager.default.subpaths(atPath: music.path) ?? []).reversed() { try age(f) }   // files made just now count as still being copied
         l.scan(everyFile: true); await l.done()
         func opened() async -> [Album] { let m = MusicLibrary(file: index, wait: .zero); await m.done(); return m.albums }
         let first = written()
@@ -89,6 +89,8 @@ import Foundation
         n = await opened()
         check(!n.contains { $0.id.contains("/New/Deep\n") }, "forgets a song deleted deep inside")
         try FileManager.default.removeItem(at: music.appending(path: "New"))
+        let q = MusicLibrary(file: FileManager.default.temporaryDirectory.appending(path: "quick.json")); q.add([music]); q.remove(q.folders[0]); await q.done()
+        check(q.albums.isEmpty && q.folders.isEmpty, "a folder removed before it was read leaves nothing")
         let extra = music.appending(path: "Blue/03.flac"); try FileManager.default.copyItem(at: blue, to: extra)
         n = await opened(); check(n.first { $0.title == "Blue One" && $0.id.contains("/Blue\n") }?.songs.count == 3, "finds a new song")
         try FileManager.default.removeItem(at: extra)

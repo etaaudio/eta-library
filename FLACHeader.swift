@@ -24,7 +24,8 @@ struct FLACHeader {
             return Data(d)
         }
         var at = 4, last = false
-        while !last, let h = part(at, 4) {
+        while !last {
+            guard let h = part(at, 4) else { return nil }   // cut short, or the NAS went off: not a song without tags
             let kind = h[0] & 127, size = Int(h[1]) << 16 | Int(h[2]) << 8 | Int(h[3])
             last = h[0] >= 128
             switch kind {
@@ -33,7 +34,9 @@ struct FLACHeader {
                 let rate = Int(b[10]) << 12 | Int(b[11]) << 4 | Int(b[12]) >> 4
                 let samples = (14...17).reduce(Int(b[13] & 15)) { $0 << 8 | Int(b[$1]) }
                 if rate > 0 { seconds = Double(samples) / Double(rate) }
-            case 4: if let b = part(at + 4, size) { read(tags: b) }
+            case 4:
+                guard let b = part(at + 4, size) else { return nil }
+                read(tags: b)
             case 6 where wanted:
                 if let b = part(at + 4, size), let p = Self.picture(b), picture == nil || p.front { picture = p.data }
             default: break
