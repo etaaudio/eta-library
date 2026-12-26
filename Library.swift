@@ -395,11 +395,6 @@ private final class First<T>: @unchecked Sendable {
             if let dated, let date { k.dates = Dictionary(zip(dated, date)) { $1 } }
             return k
         }
-
-        static func open(_ d: Data) -> Kept? {
-            if let c = try? JSONDecoder().decode(Columns.self, from: d) { return c.kept }
-            return try? JSONDecoder().decode(Kept.self, from: d)   // as it was saved before
-        }
     }
     private var kept = Kept(), saved = Kept()
     private let file: URL
@@ -407,9 +402,11 @@ private final class First<T>: @unchecked Sendable {
 
     /// What was found before shows at once and is taken to be right. Only after `wait`, with the player long open, are the
     /// folders that changed since read, quietly.
-    init(file: URL = .applicationSupportDirectory.appending(path: "ETA Library/index.json"), wait: Duration = .seconds(15)) {
+    init(file: URL = .applicationSupportDirectory.appending(path: "ETA Library/library.json"), wait: Duration = .seconds(15)) {
         self.file = file
-        if let d = try? Data(contentsOf: file), let k = Columns.open(d) { kept = k; saved = k }
+        if let d = try? Data(contentsOf: file), let k = (try? JSONDecoder().decode(Columns.self, from: d))?.kept { kept = k; saved = k }
+        // In ETA Player 1.2.6 it was index.json, with an object for each song. Left as it is: that version can't read the new one, and would start anew over it.
+        else if let d = try? Data(contentsOf: file.deletingLastPathComponent().appending(path: "index.json")), let k = try? JSONDecoder().decode(Kept.self, from: d) { kept = k }   // not `saved`: the first look saves it
         folders = kept.folders
         albums = Album.gather(kept.songs.values, looks: kept.looks)
         if !folders.isEmpty { work = Task { try? await Task.sleep(for: wait); if !Task.isCancelled { await look() } } }
