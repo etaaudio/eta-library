@@ -283,6 +283,7 @@ struct Search {
             case .thing(let v): a.look?.things?.contains { (" " + $0).contains(" " + v) } ?? false
             case .format(let v): s.format?.fits(v) ?? false
             case .field(let k, let v): hasPlain(s[keyPath: k], v)
+            case .artist(let v) where v.hasPrefix("="): [s.artist, s.albumArtist, a.artist].contains { let n = Self.plain($0); return n == v.dropFirst() || n.split(separator: ";").contains { $0.trimmingCharacters(in: .whitespaces) == v.dropFirst() } }   // the whole name: "Air" isn't Fairport Convention
             case .artist(let v): hasPlain(s.artist, v) || hasPlain(s.albumArtist, v)
             case .bpm(let r): (s.bpm ?? a.bpm).map(r.contains) ?? false
             case .year(let r): s.year.map { r.contains(Double($0)) } ?? false
@@ -351,6 +352,9 @@ extension Search {
         for i in q.indices { if "\"“”".contains(q[i]) { quoted.toggle() } else if q[i].isWhitespace, !quoted { out.append(q[start...i]); start = q.index(after: i) } }
         return start < q.endIndex ? out + [q[start...]] : out
     }
+
+    /// For people: without the sign for a whole name.
+    static func shown(_ q: String) -> String { q.replacingOccurrences(of: ":\"=", with: ":\"").trimmingCharacters(in: .whitespaces) }
 
     /// The search as its field shows it: everything up to the last filter in boxes, and the rest to type in. Together they are the search again.
     static func boxes(_ q: String) -> (boxes: [String], text: String) {
@@ -616,6 +620,14 @@ private final class First<T>: @unchecked Sendable {
 
     /// Opens this album; a new one goes to the middle of the covers, as soon as it is read.
     func show(_ id: Album.ID) { query = ""; chosen = []; picked = id; opened = albums.contains { $0.id == id } ? id : nil; asked += 1 }
+
+    /// Shows only this artist's albums, as a search that can be cleared. False, and nothing happens, if there are none.
+    func show(artist: String) -> Bool {
+        let q = "artist:\"=\(artist.filter { !"\"“”".contains($0) })\" ", s = Search(q)
+        guard !artist.isEmpty, albums.contains(where: { !s.songs(in: $0).isEmpty }) else { return false }
+        opened = nil; chosen = []; query = q
+        return true
+    }
 
     /// The one album here that all of these are: its folder, or songs of it. Nil for anything new, and for several albums.
     func album(of urls: [URL]) -> Album.ID? {

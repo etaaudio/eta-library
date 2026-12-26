@@ -62,6 +62,8 @@ The word list (`WordList.swift`) is made again after each change, in about half 
 can't, C does the search. With fewer than 20,000 different words C is faster, and does it always. The list knows single words: with a typo, a match no longer runs
 from the end of one word into the next.
 
+A click on an artist's name shows only their albums: `artist:"=air"`, with the `=` for the whole name. Without it, `artist:air` finds Fairport Convention too.
+
 `cover:hat` finds albums with a hat on the cover; `cover:` alone lists what is on yours. macOS's own picture recognition names it, on the Mac itself. Only what it is
 at least half sure of counts: with 50 jazz covers it then named nothing that wasn't there, but it missed most trumpets.
 The covers are looked at while the songs are read. While music plays, only those of albums in the queue are; the others get their turn when it stops.

@@ -28,7 +28,7 @@ struct LibraryView: View {
     private var query: String { library.query }
     private var middle: Int { min(max(Int(at.rounded()), 0), max(shown.count - 1, 0)) }
     private var album: Album? { shown.indices.contains(middle) ? shown[middle] : nil }
-    private var opened: Album? { album?.id == library.opened ? album : nil }   // shown by itself, with its songs
+    private var opened: Album? { library.opened.flatMap { id in album?.id == id ? album : library.albums.first { $0.id == id } } }   // shown by itself, with its songs; it stays while you search for others
     private var place: Int { found.firstIndex { $0.id == album?.id } ?? 0 }   // the middle one's in the whole row
 
     var body: some View {
@@ -80,7 +80,7 @@ struct LibraryView: View {
         HStack(spacing: 12) {
             if field || !query.isEmpty { HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").fontWeight(.semibold)
-                if !field { Text(query).lineLimit(1) } else { TextField("Search", text: $library.query, prompt: Text("Search, or bpm:118-126  color:blue  year:1970-1979")).textFieldStyle(.plain).onExitCommand { library.query = "" } }
+                if !field { Text(Search.shown(query)).lineLimit(1) } else { TextField("Search", text: $library.query, prompt: Text("Search, or bpm:118-126  color:blue  year:1970-1979")).textFieldStyle(.plain).onExitCommand { library.query = "" } }
                 if !query.isEmpty {
                     Button { library.query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear Search")
                 }
@@ -116,10 +116,15 @@ struct LibraryView: View {
             .accessibilityAction { open() }
     }
 
+    /// The name leads to all of the artist's albums.
+    private func artist(_ a: Album) -> some View {
+        Button(a.artist) { withAnimation(still ? nil : .easeOut(duration: 0.2)) { _ = library.show(artist: a.artist) } }.buttonStyle(.plain).help("Show only this artist")
+    }
+
     private func about(_ a: Album) -> some View {
         VStack(spacing: 2) {
             Text(a.title).font(.title2.bold())
-            Text(a.artist).font(.title3)
+            artist(a).font(.title3)
             facts(a).font(.callout)
         }.lineLimit(1).padding(.horizontal, 28)
     }
@@ -151,10 +156,10 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Group {
                     Text(a.title).font(.system(size: 28, weight: .bold)).lineLimit(3)
-                    Text(a.artist).font(.system(size: 24)).lineLimit(1)
+                    artist(a).font(.system(size: 24)).lineLimit(1)
                     facts(a).font(.callout.weight(.semibold)).lineLimit(1)
                 }.onTapGesture {}
-                Button { playAlbum() } label: {
+                Button { play(a.songs.map(\.url), 0) } label: {
                     Label("Play", systemImage: "play.fill").font(.title3.weight(.semibold))
                         .foregroundStyle(scheme == .dark ? .black : .white).frame(width: 130, height: 36).background(.primary, in: Capsule())
                 }.buttonStyle(.plain).padding(.top, 24)
@@ -183,7 +188,7 @@ struct LibraryView: View {
                     if s.artist != a.artist { Text(s.artist).foregroundStyle(.secondary).frame(maxWidth: 220, alignment: .leading) }
                     Text(s.bpm.map { bpm($0, s.heard) } ?? "").foregroundStyle(.secondary).frame(width: 80, alignment: .trailing)
                     Text(s.seconds > 0 ? Duration.seconds(s.seconds).formatted(.time(pattern: .minuteSecond)) : "").foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
-                }.lineLimit(1).monospacedDigit().opacity(fit.contains(s.id) ? 1 : 0.4).frame(minHeight: large ? 42 : nil).listRowInsets(large ? EdgeInsets(top: 0, leading: 28, bottom: 0, trailing: 28) : nil)
+                }.lineLimit(1).monospacedDigit().opacity(fit.isEmpty || fit.contains(s.id) ? 1 : 0.4).frame(minHeight: large ? 42 : nil).listRowInsets(large ? EdgeInsets(top: 0, leading: 28, bottom: 0, trailing: 28) : nil)
             }
             if large {
                 Text("\(a.songs.count) song\(a.songs.count == 1 ? "" : "s"), \(Int(a.songs.map(\.seconds).reduce(0, +) / 60)) minutes").onTapGesture {}

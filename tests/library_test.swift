@@ -235,6 +235,11 @@ import ImageIO
         func dropped(_ p: String...) -> String? { l.album(of: p.map { link.appending(path: $0) }).flatMap { id in l.albums.first { $0.id == id }?.title } }
         check(dropped("Box") == "Box" && dropped("Blue/01.flac") == "Blue One" && dropped("Box", "Blue") == nil && dropped("") == nil && dropped("Blue", "New") == nil
               && l.album(of: [music.deletingLastPathComponent()]) == nil && l.opened == ids[5], "one album that is here already opens when dropped; several or new ones don't")
+        l.query = "blue"; check(l.opened == ids[5], "an open album stays while you search")
+        l.query = ""; l.drag(0...1, of: row, middle: 0)
+        check(!l.show(artist: "Box") && !l.show(artist: "") && l.opened == ids[5] && l.query.isEmpty, "part of an artist's name, or nobody, leads nowhere")
+        check(l.show(artist: "the box") && l.opened == nil && l.chosen.isEmpty && Search(l.query).matches(in: l.albums).map(\.album.title) == ["Box"] && Search.shown(l.query) == "artist:\"the box\"", "an artist's name shows only their albums: \(l.query)")
+        l.query = ""
 
         // Opened again: only folders that changed are read, and nothing is written when none did.
         func written() -> Date { try! FileManager.default.attributesOfItem(atPath: index.path)[.modificationDate] as! Date }
