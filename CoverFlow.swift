@@ -19,6 +19,7 @@ struct LibraryView: View {
     @State private var from: Double?       // where a drag began
     @State private var picks = Set<LibrarySong.ID>()
     @State private var settle: Task<Void, Never>?
+    @State private var momentum = Momentum()
     @State private var wheel: Any?
     @State private var over = false
     @State private var bar = false         // the pointer is over the bar
@@ -132,10 +133,10 @@ struct LibraryView: View {
         }.lineLimit(1).padding(.horizontal, 28)
     }
 
-    /// By tempo its key, then its sample rate and its cover, each with its colour; then genre, tempo and year.
+    /// By tempo or key its key, then its sample rate and its cover, each with its colour; then genre, tempo and year.
     private func facts(_ a: Album) -> some View {
         HStack(spacing: 6) {
-            if order == .tempo, let k = a.key { CoverGlass.drop(nil, 11, own: CoverGlass.key(a)); Text("≈ " + Camelot.name(k)); Text("·") }
+            if order.keyed, let k = a.key { CoverGlass.drop(nil, 11, own: CoverGlass.key(a)); Text("≈ " + Camelot.name(k)); Text("·") }
             if let ink = CoverGlass.rate(a) { CoverGlass.drop(nil, 11, own: ink) }
             if let f = rate(a) { Text(f); Text("·") }
             if a.look?.hue != nil { CoverGlass.drop(a.look, 11) }
@@ -145,12 +146,12 @@ struct LibraryView: View {
 
     /// By format all of it, else only the rate, where that has a colour.
     private func rate(_ a: Album) -> String? {
-        if order != .format { return SoundFormat.tint(a.section) == nil ? nil : a.section }
+        if !order.rated { return SoundFormat.tint(a.section) == nil ? nil : a.section }
         return (a.format.isEmpty ? "No format" : a.format) + (a.section == "Other" || a.kind.isEmpty ? "" : " · " + a.kind)
     }
 
     private func line(_ a: Album) -> String {
-        let all = [a.genre.isEmpty ? order == .genre ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)]
+        let all = [a.genre.isEmpty ? order == .genre || order == .both ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)]
         return all.compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -264,7 +265,7 @@ struct LibraryView: View {
     /// Tells the library what is on screen, from the middle out.
     private func near() { library.near = (max(middle - 9, 0)..<max(min(middle + 10, shown.count), max(middle - 9, 0))).sorted { abs($0 - middle) < abs($1 - middle) }.map { shown[$0].id } }
 
-    /// Over the covers, two fingers or a wheel move the row, over the bar the bubble; it comes to rest on a cover.
+    /// Over the covers, two fingers or a wheel move the row, faster after 20 albums, over the bar the bubble; it comes to rest on a cover.
     private func scrolled(_ e: NSEvent) -> Bool {
         guard over || bar, opened == nil, let first = shown.first, let last = shown.last else { return false }
         let across = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY), d = across ? e.scrollingDeltaX : e.scrollingDeltaY
@@ -273,7 +274,10 @@ struct LibraryView: View {
             let step = (across && e.isDirectionInvertedFromDevice ? d : -d) * (e.hasPreciseScrollingDeltas ? 1 : 8)   // sideways it goes with the fingers, down is on
             let x = min(max((roll ?? strip.at[place]) + step / max((e.window?.frame.width ?? 900) - 80, 1), ends[0]), ends[1])   // ponytail: as if the bar were as wide as the window, which it is in ETA Player
             roll = x; follow(strip.place(x))
-        } else { go(e.hasPreciseScrollingDeltas ? at - d / 70 : (at - (d == 0 ? 0 : d > 0 ? 1 : -1)).rounded(), animated: !e.hasPreciseScrollingDeltas) }
+        } else {
+            let fine = e.hasPreciseScrollingDeltas, to = at - momentum.step(fine ? d / 70 : d == 0 ? 0 : d > 0 ? 1 : -1, now: e.timestamp)
+            go(fine ? to : to.rounded(), animated: !fine)
+        }
         settle?.cancel()
         settle = Task { try? await Task.sleep(for: .seconds(0.12)); if !Task.isCancelled { roll = nil; go(at.rounded()) } }
         return true

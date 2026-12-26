@@ -377,32 +377,50 @@ extension Look {
 }
 
 enum Order: String, CaseIterable, Identifiable {
-    case tempo = "Tempo", colour = "Color", both = "Tempo + Color", genre = "Genre", format = "Format"
+    case tempo = "Tempo", colour = "Color", key = "Key", genre = "Genre", format = "Format", both = "Genre + Format"
     var id: Self { self }
 
     /// What stands together, for the orders that have as much room for each shelf as for the next.
-    func shelfID(_ a: Album) -> String? { self == .genre ? a.genreID : self == .format ? a.section : self == .tempo ? a.bpm.map { String(Int($0 / 10)) } ?? "" : nil }
+    func shelfID(_ a: Album) -> String? { self == .genre || self == .both ? a.genreID : self == .format ? a.section : self == .tempo ? a.bpm.map { String(Int($0 / 10)) } ?? "" : self == .key ? a.key.map(Camelot.name) ?? "" : nil }
 
-    var shelved: Bool { self == .genre || self == .format || self == .tempo }
+    var shelved: Bool { self != .colour }
+    var rated: Bool { self == .format || self == .both }   // in the colours of the sample rates
+    var keyed: Bool { self == .tempo || self == .key }   // the two halves of Tempo, both in the colours of the keys
 
     /// The shelf an album stands on.
     func shelf(_ a: Album) -> String {
         if self == .genre { return a.genre.isEmpty ? "No genre" : a.genre }
         if self == .format { return a.section.isEmpty ? "No format" : a.section }
-        let t = a.bpm.map { "\(Int($0 / 10) * 10)–\(Int($0 / 10) * 10 + 9) BPM" } ?? "No tempo", c = a.look?.name ?? "No cover"
-        return self == .tempo ? t : self == .colour ? c : "\(t) · \(c)"
+        if self == .both { return Order.genre.shelf(a) + " · " + Order.format.shelf(a) }
+        if self == .key { return a.key.map(Camelot.name) ?? "No key" }
+        if self == .colour { return a.look?.name ?? "No cover" }
+        return a.bpm.map { "\(Int($0 / 10) * 10)–\(Int($0 / 10) * 10 + 9) BPM" } ?? "No tempo"
     }
 
-    /// Tempo: shelves of 10 BPM, each round the Camelot wheel, then by colour where no key is known. Both: the same shelves, each by colour. Genre: A to Z, each by colour. Format: DSD, then lossless, the highest sample rate first, then by type, then by bits, each by artist, then year. What isn't known comes last.
+    /// Tempo: shelves of 10 BPM, each round the Camelot wheel, then by colour where no key is known. Key: round the wheel, each slow to fast. Genre: A to Z, each by colour. Format: DSD, then lossless, the highest sample rate first, then by type, then by bits, each by artist, then year. Both: by genre, each by format. What isn't known comes last.
     func sort(_ albums: [Album]) -> [Album] {
+        if self == .both { return Order.format.sort(albums).enumerated().sorted { ($0.element.genreID.isEmpty ? 1 : 0, $0.element.genreID, $0.offset) < ($1.element.genreID.isEmpty ? 1 : 0, $1.element.genreID, $1.offset) }.map(\.element) }
         func key(_ a: Album) -> (Double, Double, String, String, String, String) {
             if self == .genre { return (a.genreID.isEmpty ? 1 : 0, 0, a.genreID, String(format: "%.4f", a.look?.place ?? 9) + a.artist, a.title, a.id) }   // each by colour
             if self == .format { return (-a.worth, 0, a.format, a.artist, String(format: "%05d", a.songs.compactMap(\.year).min() ?? 99999) + a.title, a.id) }
             let t = a.bpm ?? .infinity, c = a.look?.place ?? .infinity
-            let k = self == .tempo ? ((t / 10).rounded(.down), a.key.map { Double(Camelot.place($0)) + min(t, 999) / 1000 } ?? 100 + c) : self == .colour ? (c, t) : ((t / 10).rounded(.down), c)
+            if self == .key { return (a.key.map { Double(Camelot.place($0)) } ?? .infinity, t, "", a.artist, a.title, a.id) }
+            let k = self == .tempo ? ((t / 10).rounded(.down), a.key.map { Double(Camelot.place($0)) + min(t, 999) / 1000 } ?? 100 + c) : (c, t)
             return (k.0, k.1, "", a.artist, a.title, a.id)
         }
         return albums.map { (key($0), $0) }.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+}
+
+/// Scrolling far goes faster: the first 20 albums as the fingers go, then more and more, up to ten times as fast. A rest of half a second or turning back starts anew.
+struct Momentum {
+    private var gone = 0.0, last = -Double.infinity   // albums at the fingers' own pace; when
+
+    /// How far to go for a scroll of `d` albums, `now` in seconds.
+    mutating func step(_ d: Double, now: Double) -> Double {
+        if now - last > 0.5 || d * gone < 0 { gone = 0 }
+        gone += d; last = now
+        return d * min(max(1 + (abs(gone) - 20) / 10, 1), 10)
     }
 }
 
@@ -423,17 +441,4 @@ struct Strip {
     func place(_ x: Double) -> Double { min(max(x * Double(at.count) - 0.5, 0), Double(max(at.count - 1, 0))) }
     func album(_ x: Double) -> Int { Int(place(x).rounded()) }
     func stretch(_ a: Double, _ b: Double) -> ClosedRange<Int> { album(min(a, b))...album(max(a, b)) }
-
-    /// The main colour of the albums around each of `n` places, and how clearly it is that one, 0 to 1. Those with none, black or white, don't count. A place without any takes the nearest ones'; clear 0 is none at all.
-    func hues(_ row: [Album], _ n: Int) -> [(hue: Double, clear: Double)] {
-        var sum = [SIMD3<Double>](repeating: .zero, count: n)   // on the wheel, where red is next to pink; and how many
-        for (x, a) in zip(at, row) { if let h = a.look?.hue { sum[min(Int(x * Double(n)), n - 1)] += [cos(2 * .pi * h), sin(2 * .pi * h), 1] } }
-        let wide = n / 24, weight = (-n...n).map { exp(-Double($0 * $0) / Double(2 * wide * wide)) }
-        return (0..<n).map { i in
-            var v = SIMD3<Double>.zero
-            for d in -i...(n - 1 - i) { v += sum[i + d] * weight[d + n] }
-            let turn = atan2(v.y, v.x) / (2 * .pi)
-            return v.z < .leastNormalMagnitude ? (0, 0) : (turn < 0 ? turn + 1 : turn, 0.5 + 0.5 * min((v.x * v.x + v.y * v.y).squareRoot() / v.z, 1))
-        }
-    }
 }
