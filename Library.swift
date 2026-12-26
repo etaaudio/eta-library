@@ -1,6 +1,6 @@
 // The music library: finds the albums in folders, and searches and sorts them. SPDX-License-Identifier: MIT
 //
-// Needs Cover, CoverHue and DSDTags from ETA Player (from-eta/ has copies for this repo's own app and tests).
+// Its innermost loops are in LibraryCore.c. Needs Cover, CoverHue and DSDTags from ETA Player (from-eta/ has copies for this repo's own app and tests).
 import AppKit
 import AudioToolbox
 import AVFoundation
@@ -11,7 +11,7 @@ struct LibrarySong: Codable, Hashable, Identifiable {
     var year: Int?, track: Int?, seconds = 0.0
     var bpm: Double?, heard = false   // heard: the tempo comes from listening (Tempo.swift), not from a tag
     var id: String { path }
-    var url: URL { URL(fileURLWithPath: path) }
+    var url: URL { URL(fileURLWithPath: path, isDirectory: false) }   // told, or it asks the NAS
 }
 
 /// What a cover looks like. No hue: black, white or grey.
@@ -28,7 +28,7 @@ struct Album: Identifiable, Hashable {
 
     init(id: String, songs: [LibrarySong], look: Look?) {
         self.id = id; self.look = look
-        self.songs = songs.sorted { ($0.folder, $0.track ?? 0, $0.path) < ($1.folder, $1.track ?? 0, $1.path) }
+        self.songs = songs.map { (key: ($0.folder, $0.track ?? 0, $0.path), song: $0) }.sorted { $0.key < $1.key }.map(\.song)
         let s = self.songs[0], artists = Set(songs.map(\.artist))
         title = s.album.isEmpty ? s.url.deletingLastPathComponent().lastPathComponent : s.album
         artist = !s.albumArtist.isEmpty ? s.albumArtist : artists.count == 1 ? s.artist : "Various Artists"
@@ -36,7 +36,9 @@ struct Album: Identifiable, Hashable {
         let tagged = songs.filter { !$0.heard }.compactMap(\.bpm).sorted(), all = songs.compactMap(\.bpm).sorted()
         heard = tagged.isEmpty && !all.isEmpty
         bpm = (tagged.isEmpty ? all : tagged).middle
-        text = self.songs.map { Search.plain([$0.title, $0.artist, $0.album, $0.albumArtist, $0.genre, $0.composer, $0.year.map(String.init) ?? "", $0.url.lastPathComponent].joined(separator: "\n")) }
+        var known: [String: String] = [:]   // most songs of an album share these
+        func plain(_ s: String) -> String { if let p = known[s] { return p }; let p = Search.plain(s); known[s] = p; return p }
+        text = self.songs.map { [Search.plain($0.title), plain($0.artist), plain($0.album), plain($0.albumArtist), plain($0.genre), plain($0.composer), $0.year.map(String.init) ?? "", Search.plain($0.name)].joined(separator: "\n") }
     }
 
     static func gather(_ songs: some Sequence<LibrarySong>, looks: [String: Look]) -> [Album] {
@@ -47,12 +49,26 @@ struct Album: Identifiable, Hashable {
 extension Array { var middle: Element? { isEmpty ? nil : self[count / 2] } }
 
 extension LibrarySong {
-    var folder: String { (path as NSString).deletingLastPathComponent }
+    var folder: String { Self.split(path).folder }
+    var name: String { Self.split(path).name }   // the file's
+
+    private static func split(_ path: String) -> (folder: String, name: String) {
+        var p = path
+        return p.withUTF8 { b in
+            let i = eta_slash(b.baseAddress, b.count)
+            return i < 0 ? nil : (String(decoding: b[..<max(i, 1)], as: UTF8.self), String(decoding: b[(i + 1)...], as: UTF8.self))
+        } ?? ((path as NSString).deletingLastPathComponent, (path as NSString).lastPathComponent)
+    }
+
     /// Songs with the same album name in the same folder; "CD 1" and "Disc 2" folders count as the one they are in.
     var albumID: String {
-        let last = (folder as NSString).lastPathComponent
-        let disc = "cCdD".contains(last.first ?? " ") && last.range(of: #"^(cd|dis[ck])[ _-]*\d+\b"#, options: [.regularExpression, .caseInsensitive]) != nil
-        return (disc ? (folder as NSString).deletingLastPathComponent : folder) + "\n" + album.lowercased()
+        let folder = folder
+        var (above, last) = Self.split(folder)
+        let disc = switch last.withUTF8({ eta_disc($0.baseAddress, $0.count) }) {
+        case -1: last.range(of: #"^(cd|dis[ck])[ _-]*\d+\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        case let yes: yes == 1
+        }
+        return (disc ? above : folder) + "\n" + album.lowercased()
     }
 
     static let kinds: Set<String> = ["flac", "m4a", "alac", "wav", "wave", "aif", "aiff", "aifc", "caf", "dsf", "dff"]   // what ETA Player plays
@@ -127,7 +143,29 @@ struct Search {
     enum Term { case word(String), field(KeyPath<LibrarySong, String>, String), artist(String), bpm(ClosedRange<Double>), year(ClosedRange<Double>), colour(String) }
     var terms: [Term] = []
 
-    static func plain(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil) }
+    /// Without capitals and accents, and each letter written in one way only: file names from a Mac's disk have others than tags.
+    static func plain(_ s: String) -> String {
+        if s.isEmpty { return s }
+        var s = s
+        let ascii = s.withUTF8 { b in String(unsafeUninitializedCapacity: b.count) { eta_fold(b.baseAddress, b.count, $0.baseAddress) ? b.count : 0 } }
+        if !ascii.isEmpty { return ascii }
+        var p = s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil).precomposedStringWithCanonicalMapping
+        p.makeContiguousUTF8()
+        return p
+    }
+
+    /// Is this word, already plain, in this plain text?
+    private static func has(_ text: String, _ word: String) -> Bool {
+        var t = text, w = word
+        return t.withUTF8 { t in w.withUTF8 { eta_find(t.baseAddress, t.count, $0.baseAddress, $0.count) } }
+    }
+
+    /// The same for a text as it is in the tag.
+    private static func hasPlain(_ text: String, _ word: String) -> Bool {
+        var t = text, w = word
+        let r = t.withUTF8 { t in w.withUTF8 { eta_find_folded(t.baseAddress, t.count, $0.baseAddress, $0.count) } }
+        return r < 0 ? has(plain(text), word) : r == 1
+    }
 
     init(_ s: String) {
         var words = [""], quoted = false
@@ -167,9 +205,9 @@ struct Search {
         let s = a.songs[i]
         return terms.allSatisfy {
             switch $0 {
-            case .word(let w): a.text[i].contains(w)
-            case .field(let k, let v): Self.plain(s[keyPath: k]).contains(v)
-            case .artist(let v): Self.plain(s.artist).contains(v) || Self.plain(s.albumArtist).contains(v)
+            case .word(let w): Self.has(a.text[i], w)
+            case .field(let k, let v): Self.hasPlain(s[keyPath: k], v)
+            case .artist(let v): Self.hasPlain(s.artist, v) || Self.hasPlain(s.albumArtist, v)
             case .bpm(let r): (s.bpm ?? a.bpm).map(r.contains) ?? false
             case .year(let r): s.year.map { r.contains(Double($0)) } ?? false
             case .colour(let c): a.look.map { $0.name.lowercased().hasPrefix(c) } ?? false

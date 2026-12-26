@@ -1,7 +1,9 @@
 # make: the library as a small app of its own. make test: search, order, tempo and scanning (needs ffmpeg for the tagged files).
 ARCH  ?= $(shell uname -m)
-SWIFT := swiftc -swift-version 5 -parse-as-library -target $(ARCH)-apple-macos14.0
+SWIFT := swiftc -swift-version 5 -parse-as-library -target $(ARCH)-apple-macos14.0 -import-objc-header LibraryCore.h
 PARTS := Library.swift FolderScan.swift FLACHeader.swift Tempo.swift from-eta/Cover.swift from-eta/CoverHue.swift from-eta/DSDTags.swift
+
+CORE  := build/LibraryCore.o
 
 APP   := build/ETA Library.app
 
@@ -11,17 +13,27 @@ app: build/eta-library
 	cp build/eta-library "$(APP)/Contents/MacOS/ETA Library"
 	codesign -s - -f "$(APP)"
 
-build/eta-library: $(PARTS) CoverFlow.swift demo/Demo.swift
+$(CORE): LibraryCore.c LibraryCore.h
+	@mkdir -p build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -target $(ARCH)-apple-macos14.0 -c LibraryCore.c -o $@
+
+build/eta-library: $(PARTS) CoverFlow.swift demo/Demo.swift $(CORE)
 	@mkdir -p build
 	$(SWIFT) -O $^ -o $@
 
-test: $(PARTS) tests/library_test.swift
+test: core-test $(PARTS) tests/library_test.swift $(CORE)
 	@mkdir -p build
-	$(SWIFT) -O $^ -o build/library_test
+	$(SWIFT) -O $(filter-out core-test,$^) -o build/library_test
 	sh tests/make_music.sh build/music
 	build/library_test build/music
+
+# The C alone, on Linux too.
+core-test:
+	@mkdir -p build
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/core_test.c -o build/core_test
+	build/core_test
 
 clean:
 	rm -rf build
 
-.PHONY: app test clean
+.PHONY: app test core-test clean
