@@ -1,0 +1,246 @@
+// The library as a row of covers to flick through, by tempo, by colour or by both. SPDX-License-Identifier: MIT
+import SwiftUI
+
+struct LibraryView: View {
+    @ObservedObject var library: MusicLibrary
+    /// Play these songs, starting with this one.
+    let play: ([URL], Int) -> Void
+
+    @AppStorage("libraryOrder") private var order = Order.tempo
+    @State private var query = ""
+    @State private var shown: [Album] = []
+    @State private var at = 0.0            // where the row is: 2.5 is between the third and the fourth cover
+    @State private var picked: Album.ID?   // where you went: stays in the middle when the order changes
+    @State private var from: Double?       // where a drag began
+    @State private var picks = Set<Song.ID>()
+    @State private var settle: Task<Void, Never>?
+    @State private var wheel: Any?
+    @State private var over = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    private var middle: Int { min(max(Int(at.rounded()), 0), max(shown.count - 1, 0)) }
+    private var album: Album? { shown.indices.contains(middle) ? shown[middle] : nil }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            top
+            if let album {
+                GeometryReader { g in row(side: min(g.size.height / 1.3, g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
+                    .frame(minHeight: 200)
+                about(album)
+                Shelves(albums: shown, middle: middle) { go(Double($0), animated: false) }.frame(height: 34).padding(.horizontal, 28).padding(.top, 14)
+                songs(album).frame(minHeight: 130, idealHeight: 200, maxHeight: 240)
+            } else { empty.frame(maxWidth: .infinity, maxHeight: .infinity) }
+        }
+        .background { floor.ignoresSafeArea().animation(still ? nil : .easeInOut(duration: 0.6), value: album?.id) }
+        .onAppear { sort(); wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { scrolled($0) ? nil : $0 } }
+        .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil }
+        .onChange(of: library.albums) { sort() }
+        .onChange(of: order) { sort() }
+        .onChange(of: query) { sort() }
+        .onChange(of: album?.id) { picks = [] }
+        .dropDestination(for: URL.self) { urls, _ in
+            let dirs = urls.filter(\.hasDirectoryPath); library.add(dirs); return !dirs.isEmpty
+        }
+    }
+
+    /// The middle cover's colour, deep in dark mode and pale in light mode, as in ETA Player.
+    private var floor: Color {
+        let hue = album?.look?.hue, dark = scheme == .dark
+        return Color(hue: hue ?? 0, saturation: hue == nil ? 0 : dark ? 0.75 : 0.34, brightness: dark ? (hue == nil ? 0.16 : 0.26) : 0.92)
+    }
+
+    // MARK: Parts
+
+    private var top: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search", text: $query, prompt: Text("Search, or bpm:118-126  color:blue  year:1970-1979")).textFieldStyle(.plain).onExitCommand { query = "" }
+                if !query.isEmpty {
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear Search")
+                }
+            }
+            .padding(.horizontal, 10).frame(maxWidth: 420, minHeight: 30).background(.primary.opacity(0.08), in: Capsule())
+            .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959")
+            Spacer(minLength: 0)
+            if let d = library.doing { ProgressView().controlSize(.small); Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+            Picker("Sort by", selection: $order) { ForEach(Order.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().fixedSize()
+            Menu {
+                Button("Add Folder…") { choose() }
+                Button("Read Everything Again") { library.scan(again: true) }.disabled(library.folders.isEmpty)
+                if !library.folders.isEmpty { Section("Remove from Library") { ForEach(library.folders, id: \.self) { f in Button(f) { library.remove(f) } } } }
+            } label: { Label("Folders", systemImage: library.missing.isEmpty ? "folder" : "exclamationmark.triangle") }
+                .labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
+                .help(library.missing.isEmpty ? "Music folders" : "Can't be read completely now: \(library.missing.joined(separator: ", ")). What was found there before still shows.")
+        }.padding(.horizontal, 28).padding(.vertical, 12)
+    }
+
+    private func row(side: CGFloat) -> some View {
+        Covers(at: at, albums: shown, side: side, floor: floor, flat: still) { i in if i == middle { playAlbum() } else { go(Double(i)) } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).clipped()
+            .onHover { over = $0 }
+            .gesture(DragGesture(minimumDistance: 4).onChanged {
+                let start = from ?? at
+                from = start
+                go(start - $0.translation.width / (side * 0.3), animated: false)
+            }.onEnded {
+                go(((from ?? at) - $0.predictedEndTranslation.width / (side * 0.3)).rounded()); from = nil
+            })
+            .focusable().focusEffectDisabled()
+            .onKeyPress(.leftArrow) { go((at - 1).rounded()); return .handled }
+            .onKeyPress(.rightArrow) { go((at + 1).rounded()); return .handled }
+            .onKeyPress(.home) { go(0); return .handled }
+            .onKeyPress(.end) { go(Double(shown.count - 1)); return .handled }
+            .onKeyPress(.return) { playAlbum(); return .handled }
+            .accessibilityElement().accessibilityLabel("Albums").accessibilityValue(album.map { "\($0.title), \($0.artist), \(order.shelf($0)), \(middle + 1) of \(shown.count)" } ?? "")
+            .accessibilityAdjustableAction { go((at + ($0 == .increment ? 1 : -1)).rounded()) }
+            .accessibilityAction { playAlbum() }
+    }
+
+    private func about(_ a: Album) -> some View {
+        VStack(spacing: 2) {
+            Text(a.title).font(.title2.bold())
+            Text(a.artist).font(.title3)
+            HStack(spacing: 6) {
+                if let hue = a.look?.hue { Circle().fill(Color(hue: hue, saturation: 0.75, brightness: 0.85)).frame(width: 9, height: 9) }
+                Text([a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)].compactMap { $0 }.joined(separator: " · "))
+            }.font(.callout).foregroundStyle(.secondary).monospacedDigit()
+        }.lineLimit(1).padding(.horizontal, 28)
+    }
+
+    private func bpm(_ b: Double, _ heard: Bool) -> String { "\(heard ? "≈ " : "")\(Int(b.rounded())) BPM" }
+
+    private func songs(_ a: Album) -> some View {
+        let fit = Set(Search(query).songs(in: a).map(\.id))
+        return List(Array(a.songs.enumerated()), id: \.element.id, selection: $picks) { i, s in
+            HStack(spacing: 14) {
+                Text("\(s.track ?? i + 1)").foregroundStyle(.secondary).frame(width: 26, alignment: .trailing)
+                Text(s.title).frame(maxWidth: .infinity, alignment: .leading)
+                if s.artist != a.artist { Text(s.artist).foregroundStyle(.secondary).frame(maxWidth: 220, alignment: .leading) }
+                Text(s.bpm.map { bpm($0, s.heard) } ?? "").foregroundStyle(.secondary).frame(width: 80, alignment: .trailing)
+                Text(s.seconds > 0 ? Duration.seconds(s.seconds).formatted(.time(pattern: .minuteSecond)) : "").foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
+            }.lineLimit(1).monospacedDigit().opacity(fit.contains(s.id) ? 1 : 0.4)
+        }
+        .listStyle(.inset).scrollContentBackground(.hidden).padding(.horizontal, 14).padding(.top, 8)
+        .contextMenu(forSelectionType: Song.ID.self) { ids in Button("Play") { playSong(a, ids) } } primaryAction: { playSong(a, $0) }
+    }
+
+    @ViewBuilder private var empty: some View {
+        if library.folders.isEmpty {
+            ContentUnavailableView { Label("No music yet", systemImage: "square.stack") } description: { Text("Add the folder your music is in, on this Mac or on a NAS.") } actions: { Button("Add Folder…") { choose() } }
+        } else if !query.isEmpty { ContentUnavailableView.search(text: query) } else if library.doing == nil {
+            ContentUnavailableView("No music found", systemImage: "square.stack", description: Text("The library reads FLAC, ALAC, WAV, AIFF, CAF, DSF and DFF files."))
+        }
+    }
+
+    // MARK: Moves
+
+    private func go(_ to: Double, animated: Bool = true) {
+        let to = min(max(to, 0), Double(max(shown.count - 1, 0)))
+        withAnimation(animated && !still ? .spring(duration: 0.45, bounce: 0.1) : nil) { at = to }
+        picked = album?.id
+    }
+
+    private func sort() {
+        let s = Search(query)
+        shown = order.sort(s.terms.isEmpty ? library.albums : library.albums.filter { !s.songs(in: $0).isEmpty })
+        at = Double(shown.firstIndex { $0.id == picked } ?? 0)   // not found in this search: the first, and back to it afterwards
+    }
+
+    /// Over the covers, two fingers or a wheel move the row; it comes to rest on a cover.
+    private func scrolled(_ e: NSEvent) -> Bool {
+        guard over, !shown.isEmpty else { return false }
+        let d = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) ? e.scrollingDeltaX : e.scrollingDeltaY
+        go(e.hasPreciseScrollingDeltas ? at - d / 70 : (at - (d == 0 ? 0 : d > 0 ? 1 : -1)).rounded(), animated: !e.hasPreciseScrollingDeltas)
+        settle?.cancel()
+        settle = Task { try? await Task.sleep(for: .seconds(0.12)); if !Task.isCancelled { go(at.rounded()) } }
+        return true
+    }
+
+    private func playAlbum() { if let a = album { play(a.songs.map(\.url), 0) } }
+    private func playSong(_ a: Album, _ ids: Set<Song.ID>) { if let i = a.songs.firstIndex(where: { ids.contains($0.id) }) { play(a.songs.map(\.url), i) } }
+
+    private func choose() {
+        let o = NSOpenPanel()
+        o.canChooseFiles = false; o.canChooseDirectories = true; o.allowsMultipleSelection = true; o.prompt = "Add"
+        if o.runModal() == .OK { library.add(o.urls) }
+    }
+}
+
+/// The covers: the middle one faces you, the others lean against each other at its sides. Only those in view exist.
+struct Covers: View, Animatable {
+    var at: Double
+    let albums: [Album], side: CGFloat, floor: Color, flat: Bool, tap: (Int) -> Void
+    var animatableData: Double { get { at } set { at = newValue } }
+
+    var body: some View {
+        let near = max(0, Int(at) - 9)..<max(0, min(albums.count, Int(at) + 11))
+        ZStack {
+            ForEach(near.map { (i: $0, a: albums[$0]) }, id: \.a.id) { i, a in
+                let d = Double(i) - at, c = min(max(d, -1), 1)
+                VStack(spacing: 2) {
+                    CoverArt(album: a, side: side, sharp: abs(d) < 2.5)
+                    CoverArt(album: a, side: side, sharp: false).scaleEffect(y: -1).opacity(0.28)   // the shiny floor
+                        .frame(height: side * 0.22, alignment: .top).clipped()
+                        .overlay { LinearGradient(colors: [floor.opacity(0.2), floor], startPoint: .top, endPoint: .bottom) }.background(floor)
+                }
+                .overlay { Color.black.opacity(0.35 * abs(c)).padding(.bottom, side * 0.22 + 2) }   // the light is on the middle one
+                .contentShape(Rectangle()).onTapGesture { tap(i) }
+                .rotation3DEffect(.degrees(flat ? 0 : -c * 62), axis: (0, 1, 0), perspective: 0.45)
+                .scaleEffect(1 - 0.16 * abs(c))
+                .offset(x: side * (c * 0.68 + (d - c) * 0.24))
+                .zIndex(-abs(d))
+            }
+        }
+    }
+}
+
+struct CoverArt: View {
+    let album: Album, side: CGFloat, sharp: Bool
+    @State private var image: NSImage?
+    @State private var large: NSImage?
+    private static let kept: NSCache<NSString, NSImage> = { let c = NSCache<NSString, NSImage>(); c.countLimit = 60; return c }()
+
+    var body: some View {
+        ZStack {
+            if let i = large ?? image { Image(nsImage: i).resizable().scaledToFill() } else {
+                Rectangle().fill(Color(white: 0.24))
+                VStack(spacing: 6) { Text(album.title).font(.system(size: side * 0.08, weight: .semibold)); Text(album.artist).font(.system(size: side * 0.055)).opacity(0.7) }
+                    .multilineTextAlignment(.center).foregroundStyle(.white).padding(side * 0.08)
+            }
+        }
+        .frame(width: side, height: side).clipped()
+        .task(id: album.songs[0].path) { image = await Cover.of(album.songs[0].url) }
+        .task(id: sharp) {
+            guard sharp, large == nil else { return }
+            let k = album.songs[0].path as NSString
+            if let i = Self.kept.object(forKey: k) { large = i; return }
+            guard (try? await Task.sleep(for: .seconds(0.1))) != nil, let i = await Cover.large(album.songs[0].url) else { return }   // not for covers that rush by
+            Self.kept.setObject(i, forKey: k); large = i
+        }
+    }
+}
+
+/// Every album as a line: its cover's colour, higher the faster it is. Click or drag to go there.
+struct Shelves: View {
+    let albums: [Album], middle: Int, go: (Int) -> Void
+
+    var body: some View {
+        GeometryReader { g in
+            let w = min(g.size.width / CGFloat(max(albums.count, 1)), 26), left = (g.size.width - w * CGFloat(albums.count)) / 2
+            Canvas { c, size in
+                for (i, a) in albums.enumerated() {
+                    let h = size.height * (a.bpm.map { min(max(($0 - 50) / 130, 0.15), 1) * 0.8 } ?? 0.08)
+                    let x = left + w * CGFloat(i), line = CGRect(x: x, y: size.height - h - 5, width: max(w - (w > 3 ? 1.5 : 0), 0.5), height: h)
+                    let ink = a.look.map { l in l.hue.map { Color(hue: $0, saturation: 0.7, brightness: 0.85) } ?? Color(white: 0.25 + 0.65 * l.light) } ?? Color.gray
+                    c.fill(Path(line), with: .color(ink.opacity(i == middle ? 1 : 0.7)))
+                    if i == middle { c.fill(Path(ellipseIn: CGRect(x: line.midX - 2, y: size.height - 4, width: 4, height: 4)), with: .color(.primary)) }
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { if w > 0 { go(min(max(Int(($0.location.x - left) / w), 0), albums.count - 1)) } })
+        }.accessibilityHidden(true)   // the covers do the same
+    }
+}

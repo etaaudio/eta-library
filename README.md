@@ -1,0 +1,48 @@
+# eta-library
+
+The music library for ETA's players: your albums as a row of covers to flick through, sorted by tempo, by color or by both, with a
+search that looks through every tag.
+
+**Status (2026-12-25):** new. Runs as a small Mac app of its own; [ETA Player](https://github.com/etaaudio/ETA) doesn't use it yet.
+
+```
+eta-library ─▶ ETA Player (planned)
+```
+
+## Try it
+
+`make && open "build/ETA Library.app"` on macOS 14 or later, with Xcode or its Command Line Tools. Add a folder, on the Mac or a NAS.
+This app plays through macOS, so not bit-perfect.
+
+## Order
+
+*   **Tempo**: slow to fast. From the BPM tags; an album without any is listened to, three songs of it, and shows "≈". Such a guess
+    can be half or double the tempo you would tap.
+*   **Color**: round the color wheel by the cover's strongest color, then white, grey and black covers.
+*   **Tempo + Color**: shelves of 10 BPM, each by color.
+
+The strip below the covers is the whole library: each line has its cover's color, and is higher the faster the album is.
+
+## Search
+
+Every word must be in the song's title, artist, album, genre, composer, year or file name; capitals and accents don't matter.
+Fields narrow it down: `artist:"miles davis"` `title:` `album:` `genre:` `composer:` `year:1959` `year:1970-1979` `bpm:118-126` `bpm:>140`
+`color:blue` (red, orange, yellow, green, cyan, blue, purple, pink, white, grey, black).
+
+## Not yet
+
+DSD files have no tempo or length here: macOS can't decode them, and their BPM tags aren't read.
+
+## For programmers
+
+`Library.swift` (reading, search, order), `Tempo.swift` (listening) and `CoverFlow.swift` (the view), to compile into the player:
+
+```swift
+@StateObject var library = MusicLibrary()
+LibraryView(library: library) { urls, first in /* play urls, starting with number first */ }
+```
+
+They need ETA Player's `Cover.swift`, `CoverHue.swift` and `DSDTags.swift`. `from-eta/` has unchanged copies from ETA `fae0043` for this
+repo's own app and tests; a player that has them leaves these out. `make test` needs ffmpeg.
+
+MIT, see `LICENSE`.

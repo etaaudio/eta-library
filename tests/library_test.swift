@@ -1,0 +1,62 @@
+// Scans the albums of make_music.sh, then searches and sorts them. SPDX-License-Identifier: MIT
+import CoreGraphics
+import Foundation
+
+@MainActor func check(_ ok: Bool, _ what: String) { print(ok ? "ok   " : "FAIL ", what); if !ok { failed = true } }
+@MainActor var failed = false
+
+@main struct Test {
+    @MainActor static func main() async throws {
+        let music = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL, index = FileManager.default.temporaryDirectory.appending(path: "library-test-\(getpid()).json")
+        defer { try? FileManager.default.removeItem(at: index) }
+        let l = MusicLibrary(file: index)
+        l.add([music]); await l.done()
+        func album(_ t: String) -> Album { l.albums.first { $0.title == t }! }
+        for a in Order.tempo.sort(l.albums) { print("     ", a.title, "|", a.artist, "|", a.bpm ?? 0, a.heard ? "heard" : "tag", "|", a.look?.name ?? "-", "|", a.songs.count) }
+
+        check(l.albums.count == 6, "six albums: two CDs of a box are one")
+        check(album("Box").songs.count == 2 && album("Box").artist == "The Box", "the box has both songs and its album artist")
+        check(abs((album("Blue One").bpm ?? 0) - 124) < 2 && album("Blue One").heard, "hears 124 BPM")
+        check(abs((album("Red").bpm ?? 0) - 90) < 2, "hears 90 BPM, next to a file that isn't music")
+        check(album("Tagged").bpm == 172 && !album("Tagged").heard, "a FLAC's BPM tag counts before what it hears")
+        check(album("Aiff").bpm == 133, "an AIFF's BPM tag")
+        check(album("Drone").bpm == nil, "no tempo without a beat")
+        check(album("Blue One").look?.name == "Blue" && album("Red").look?.name == "Red" && album("Tagged").look?.name == "Green", "the covers' colours")
+
+        func find(_ q: String) -> Set<String> { let s = Search(q); return Set(l.albums.filter { !s.songs(in: $0).isEmpty }.map(\.title)) }
+        check(find("bjork first") == ["Blue One"], "every word, in any field, without accents")
+        check(Search("second").songs(in: album("Blue One")).map(\.title) == ["Second"], "only the songs that fit")
+        check(find("bjork nothing").isEmpty, "no album when a word is missing")
+        check(find("color:blue") == ["Blue One"] && find("colour:RED") == ["Red"], "by colour")
+        check(find("bpm:120-130") == ["Blue One"] && find("bpm:>150") == ["Tagged"] && find("bpm:<95") == ["Red"], "by tempo")
+        check(find("year:1990-1999") == ["Blue One"] && find("year:1997 genre:electro") == ["Blue One"], "by year and genre")
+        check(find("artist:\"the box\"") == ["Box"], "quotes keep words together")
+        check(find("bpm:").count == 6 && find("bpm:x").count == 6 && find("").count == 6, "an unfinished field hides nothing")
+
+        let t = Order.tempo.sort(l.albums).map(\.title), c = Order.colour.sort(l.albums).map(\.title)
+        check(t.first == "Red" && t.suffix(2) == ["Tagged", "Drone"], "by tempo, unknown last")
+        check(Array(c.prefix(3)) == ["Red", "Tagged", "Blue One"], "by colour: red, green, blue, then none")
+        func made(_ id: String, _ bpm: Double, _ hue: Double?) -> Album { var s = Song(path: "/\(id)/1", changed: 0); s.bpm = bpm; return Album(id: id, songs: [s], look: Look(hue: hue, light: 0.5)) }
+        check(Order.both.sort([made("a", 121, 0.6), made("b", 128, 0.0), made("c", 131, 0.0), made("d", 125, nil)]).map(\.id) == ["b", "a", "d", "c"], "by both: colour within ten BPM")
+        let c2 = CGContext(data: nil, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 400, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c2.setFillColor(.white); c2.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+        c2.setFillColor(CGColor(red: 0.8, green: 0.6, blue: 0.1, alpha: 1)); c2.fill(CGRect(x: 20, y: 20, width: 40, height: 15))
+        check(Look.of(c2.makeImage()!).name == "White", "a white cover with a little gold is white")
+        check(Look(hue: 0.99, light: 0).name == "Red", "red goes round the wheel")
+
+        // What was found stays while a NAS is off, and goes when a file is deleted.
+        let away = music.appendingPathExtension("off")
+        try FileManager.default.moveItem(at: music, to: away)
+        let again = MusicLibrary(file: index); await again.done()
+        check(again.albums.count == 6 && again.missing == [music.path], "keeps the albums of a folder that is away")
+        again.scan(again: true); await again.done()
+        check(again.albums.count == 6, "also when everything is read again")
+        try FileManager.default.moveItem(at: away, to: music)
+        try FileManager.default.removeItem(at: music.appending(path: "Drone"))
+        again.scan(); await again.done()
+        check(again.albums.count == 5 && again.missing.isEmpty, "forgets a deleted album")
+        again.remove(music.path); await again.done()
+        check(again.albums.isEmpty, "forgets a removed folder")
+        if failed { exit(1) }
+    }
+}
