@@ -11,6 +11,7 @@ struct LibrarySong: Codable, Hashable, Identifiable {
     var title = "", artist = "", album = "", albumArtist = "", genre = "", composer = ""
     var year: Int?, track: Int?, seconds = 0.0
     var bpm: Double?, heard = false   // heard: the tempo comes from listening (Tempo.swift), not from a tag
+    var format: SoundFormat?   // nil: read before ETA Player had it
     var id: String { path }
     var url: URL { URL(fileURLWithPath: path, isDirectory: false) }   // told, or it asks the NAS
 }
@@ -27,6 +28,7 @@ struct Album: Identifiable, Hashable {
     var title: String, artist: String, songs: [LibrarySong], look: Look?
     var bpm: Double?, heard = false
     var genre = "", genreID = ""   // the ID is for shelves: "Hip-Hop", "hip hop" and "HipHop" stand together
+    var format = "", section = "", worth = -1.0   // "96 kHz / 24-bit", "Hi-Res"; see SoundFormat
     var text: [String] = []   // for each song, what a search looks through
 
     init(id: String, songs: [LibrarySong], look: Look?) {
@@ -43,6 +45,9 @@ struct Album: Identifiable, Hashable {
         let genres = self.songs.compactMap { $0.genre.split(separator: ";").lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } }.map { ($0, Self.genreID($0)) }
         let count = Dictionary(genres.map { ($0.1, 1) }, uniquingKeysWith: +)
         if let most = count.values.max(), let g = genres.first(where: { count[$0.1] == most }) { (genre, genreID) = g }
+        // The format most of its songs have; of two as frequent, the better one.
+        func most(_ f: [SoundFormat], _ k: (SoundFormat) -> String) -> [SoundFormat] { Dictionary(grouping: f, by: k).values.max { ($0.count, $0[0].worth) < ($1.count, $1[0].worth) } ?? [] }
+        if let f = most(most(self.songs.compactMap(\.format).filter { !$0.label.isEmpty }, \.section), \.label).first { (format, section, worth) = (f.label, f.section, f.worth) }
         var known: [String: String] = [:]   // most songs of an album share these
         func plain(_ s: String) -> String { if let p = known[s] { return p }; let p = Search.plain(s); known[s] = p; return p }
         text = self.songs.map { [Search.plain($0.title), plain($0.artist), plain($0.album), plain($0.albumArtist), plain($0.genre), plain($0.composer), $0.year.map(String.init) ?? "", Search.plain($0.name)].joined(separator: "\n") }
@@ -100,17 +105,20 @@ extension LibrarySong {
         let named = DSDTags.fromName(url)
         if url.pathExtension.lowercased() == "flac", let h = FLACHeader(url) {
             let t = { (k: String) in h.tags[k] ?? "" }
-            s.seconds = h.seconds; s.title = t("TITLE"); s.artist = t("ARTIST"); s.album = t("ALBUM"); s.genre = t("GENRE"); s.composer = t("COMPOSER")
+            s.format = h.format; s.seconds = h.seconds; s.title = t("TITLE"); s.artist = t("ARTIST"); s.album = t("ALBUM"); s.genre = t("GENRE"); s.composer = t("COMPOSER")
             s.albumArtist = h.tags["ALBUMARTIST"] ?? t("ALBUM ARTIST"); s.year = Int((h.tags["DATE"] ?? t("YEAR")).prefix(4))
             s.track = Int(t("TRACKNUMBER").prefix { $0.isNumber }); s.bpm = tempo(h.tags["BPM"] ?? t("TEMPO"))
         } else if ["dsf", "dff"].contains(url.pathExtension.lowercased()) {   // ponytail: no tempo, year or length for DSD, DSDTags doesn't read them
             let t = DSDTags.read(url)
+            s.format = DSDHeader(url)?.format ?? SoundFormat()
             s.title = t.title ?? ""; s.artist = t.artist ?? named.artist ?? ""; s.album = t.album ?? named.album ?? ""
         } else {
             more = true
+            s.format = SoundFormat()
             var f: AudioFileID?
             if AudioFileOpenURL(url as CFURL, .readPermission, 0, &f) == noErr, let f {
                 defer { AudioFileClose(f) }
+                s.format = .of(f, url)
                 var n = UInt32(MemoryLayout<Double>.size), info: Unmanaged<CFDictionary>?
                 AudioFileGetProperty(f, kAudioFilePropertyEstimatedDuration, &n, &s.seconds)
                 n = UInt32(MemoryLayout<Unmanaged<CFDictionary>?>.size)
@@ -150,10 +158,10 @@ extension LibrarySong {
 // MARK: - Search
 
 /// "miles blue": albums with a song that has every word somewhere in its tags or file name.
-/// Also `artist:"miles davis"`, `title:`, `album:`, `genre:`, `composer:`, `year:1959` or `1950-1960`, `bpm:120`, `118-126`, `>140`, `color:blue`, and `cover:hat` for what is on the cover.
+/// Also `artist:"miles davis"`, `title:`, `album:`, `genre:`, `composer:`, `year:1959` or `1950-1960`, `bpm:120`, `118-126`, `>140`, `color:blue`, `format:dsd`, and `cover:hat` for what is on the cover.
 /// A colour, with `color:` or without, is that of the cover or a word like any other: "blue" finds blue covers first, then "Kind of Blue".
 struct Search {
-    enum Term { case word(String), thing(String), field(KeyPath<LibrarySong, String>, String), artist(String), bpm(ClosedRange<Double>), year(ClosedRange<Double>), colour(String, word: String?) }
+    enum Term { case word(String), thing(String), format(String), field(KeyPath<LibrarySong, String>, String), artist(String), bpm(ClosedRange<Double>), year(ClosedRange<Double>), colour(String, word: String?) }
     var terms: [Term] = []
     /// How many letters of a long word may be wrong; see `matches`.
     private var typos = 0
@@ -204,6 +212,7 @@ struct Search {
             case "genre": if !v.isEmpty { terms.append(.field(\.genre, v)) }
             case "composer": if !v.isEmpty { terms.append(.field(\.composer, v)) }
             case "cover": if !v.isEmpty { terms.append(.thing(v)) }
+            case "format": if !v.isEmpty { terms.append(.format(v)) }
             case "bpm", "tempo": if let r = Self.range(v, near: 2) { terms.append(.bpm(r)) }   // heard tempos are a little off
             case "year": if let r = Self.range(v, near: 0) { terms.append(.year(r)) }
             case "color", "colour":   // half typed, only covers: "bl" is in too many words
@@ -265,6 +274,7 @@ struct Search {
             switch terms[n] {
             case .word(let w): has(n, w, a, i, song)
             case .thing(let v): a.look?.things?.contains { (" " + $0).contains(" " + v) } ?? false
+            case .format(let v): s.format?.fits(v) ?? false
             case .field(let k, let v): hasPlain(s[keyPath: k], v)
             case .artist(let v): hasPlain(s.artist, v) || hasPlain(s.albumArtist, v)
             case .bpm(let r): (s.bpm ?? a.bpm).map(r.contains) ?? false
@@ -324,7 +334,7 @@ extension Search {
         ("Color", "color:", "paintpalette", "Blue covers first, then blue in names"), ("Cover", "cover:", "photo", "Things on it, such as a hat"),
         ("Genre", "genre:", "guitars", "Jazz, electronic and others you have"),
         ("Year", "year:", "calendar", "A decade, or a year such as 1959"), ("Tempo", "bpm:", "metronome", "Slow to fast, or beats a minute"),
-        ("Artist", "artist:", "music.mic", "Albums by an artist"), ("Composer", "composer:", "pianokeys", "Albums with a composer's music"),
+        ("Artist", "artist:", "music.mic", "Albums by an artist"), ("Format", "format:", "waveform", "DSD256, hi-res, CD or a type such as FLAC"), ("Composer", "composer:", "pianokeys", "Albums with a composer's music"),
         ("Album", "album:", "square.stack", "Only in album names"), ("Title", "title:", "music.note", "Only in song titles"),
     ]
 
@@ -357,7 +367,8 @@ extension Search {
             let some = t.isEmpty ? head.isEmpty ? Array(fields.prefix(6)) : [] : t.count < 2 ? [] : fields.filter { $0.0.lowercased().hasPrefix(t) || $0.1.hasPrefix(t) }
             // "hat" finds names; the covers with a hat are a click away.
             let seen: [Hint] = t.count < 3 ? [] : hints(head + "cover:" + t, all, words: list).prefix(2).map { h in var h = h; h.label += " on the cover"; return h }
-            return some.map { Hint(label: $0.0, query: head + $0.1, icon: $0.2, note: $0.3, look: nil) } + seen
+            let formats: [Hint] = t.count < 3 && t != "cd" ? [] : hints(head + "format:" + t, all, words: list).prefix(5).map { h in var h = h; h.note = "Format"; return h }
+            return some.map { Hint(label: $0.0, query: head + $0.1, icon: $0.2, note: $0.3, look: nil) } + formats + seen
         }
         let albums = Search(head).matches(in: all, words: list).map(\.album), v = p[1]
         guard let icon = fields.first(where: { $0.1 == (["colour": "color", "tempo": "bpm"][p[0]] ?? p[0]) + ":" })?.2 else { return [] }
@@ -380,6 +391,8 @@ extension Search {
             return count { a in a.look.map { [($0.name.lowercased(), $0.name, $0.name.lowercased())] }?.filter { $0.0.hasPrefix(v == "gray" ? "grey" : v) } ?? [] }
                 .map { h in var h = h; h.look = Look.names.firstIndex(of: h.label.lowercased()).map { Look.samples[$0] }; return h }
         case "cover": return count { a in (a.look?.things ?? []).filter { (" " + $0).contains(" " + v) }.map { ($0, $0.prefix(1).uppercased() + $0.dropFirst(), $0) } }
+        case "format":
+            return count { a in Set(a.songs.compactMap(\.format).flatMap { [$0.section, $0.kind] }).filter { SoundFormat.rank($0) < .infinity && (v.isEmpty || SoundFormat(kind: $0).fits(v)) }.map { ($0, $0, $0.lowercased()) } }.sorted { SoundFormat.rank($0.label) < SoundFormat.rank($1.label) }
         case "genre": return count { a in v.isEmpty || plain(a.genre).contains(v) ? [(a.genreID, a.genre, a.genre)] : [] }
         case "artist": return names { [$0.artist] + $0.songs.map(\.artist) }
         case "composer": return names { $0.songs.map(\.composer) }
@@ -440,20 +453,25 @@ enum Things {
 }
 
 enum Order: String, CaseIterable, Identifiable {
-    case tempo = "Tempo", colour = "Color", both = "Tempo + Color", genre = "Genre"
+    case tempo = "Tempo", colour = "Color", both = "Tempo + Color", genre = "Genre", format = "Format"
     var id: Self { self }
+
+    /// What stands together, for the orders that have as much room for each shelf as for the next.
+    func shelfID(_ a: Album) -> String? { self == .genre ? a.genreID : self == .format ? a.section : nil }
 
     /// The shelf an album stands on.
     func shelf(_ a: Album) -> String {
         if self == .genre { return a.genre.isEmpty ? "No genre" : a.genre }
+        if self == .format { return a.section.isEmpty ? "No format" : a.section }
         let t = a.bpm.map { "\(Int($0 / 10) * 10)–\(Int($0 / 10) * 10 + 9) BPM" } ?? "No tempo", c = a.look?.name ?? "No cover"
         return self == .tempo ? t : self == .colour ? c : "\(t) · \(c)"
     }
 
-    /// Both: shelves of 10 BPM, each by colour. Genre: A to Z, each by artist. What isn't known comes last.
+    /// Both: shelves of 10 BPM, each by colour. Genre: A to Z, each by artist. Format: DSD, Hi-Res, CD, the best first, each by artist, then year. What isn't known comes last.
     func sort(_ albums: [Album]) -> [Album] {
         func key(_ a: Album) -> (Double, Double, String, String, String, String) {
             if self == .genre { return (a.genreID.isEmpty ? 1 : 0, 0, a.genreID, a.artist, a.title, a.id) }
+            if self == .format { return (-a.worth, 0, a.format, a.artist, String(format: "%05d", a.songs.compactMap(\.year).min() ?? 99999) + a.title, a.id) }
             let t = a.bpm ?? .infinity, c = a.look?.place ?? .infinity
             let k = self == .tempo ? (t, c) : self == .colour ? (c, t) : ((t / 10).rounded(.down), c)
             return (k.0, k.1, "", a.artist, a.title, a.id)
@@ -462,16 +480,68 @@ enum Order: String, CaseIterable, Identifiable {
     }
 }
 
-/// Where the albums are on the strip below the covers: lines side by side, in the middle when they don't fill it.
+/// Where the albums are on the slab below the covers, from 0 to 1: by colour round the wheel, then white to black; by tempo; or each genre or format with as much room as the next.
+/// So it is crowded in some places and empty in others.
 struct Strip {
-    let width: CGFloat, count: Int
-    var line: CGFloat { min(width / CGFloat(max(count, 1)), 26) }
-    var left: CGFloat { (width - line * CGFloat(count)) / 2 }
+    let at: [Double]   // for each album, in order
+    private(set) var shelves: [Range<Int>] = []   // the albums of each genre or format
 
-    func album(_ x: CGFloat) -> Int { line > 0 ? min(max(Int((x - left) / line), 0), count - 1) : 0 }
-    /// Where the row is with this point in the middle: 2.5 is between the third and the fourth album.
-    func place(_ x: CGFloat) -> Double { line > 0 ? min(max(Double((x - left) / line) - 0.5, 0), Double(max(count - 1, 0))) : 0 }
-    func stretch(_ a: CGFloat, _ b: CGFloat) -> ClosedRange<Int> { album(min(a, b))...album(max(a, b)) }
+    init(_ row: [Album], _ order: Order) {
+        func colour(_ a: Album) -> Double { a.look.map { l in l.hue == nil ? 0.9 + 0.09 * (1 - min(max(l.light, 0), 1)) : 0.86 * min(max(l.place, 0), 1) } ?? 1 }
+        let known = row.compactMap(\.bpm), low = known.min() ?? 0, span = max((known.max() ?? 0) - low, 1)
+        switch order {
+        case .colour: at = row.map(colour)
+        case .tempo: at = row.map { a in a.bpm.map { 0.01 + 0.93 * ($0 - low) / span } ?? 0.99 }
+        case .both:
+            let first = (low / 10).rounded(.down), n = ((low + span) / 10).rounded(.down) - first + 2
+            at = row.map { a in ((a.bpm.map { ($0 / 10).rounded(.down) - first } ?? n - 1) + colour(a)) / n }
+        case .genre, .format:
+            let id = row.map { order.shelfID($0) }
+            var parts: [Range<Int>] = [], from = 0
+            for i in row.indices where i + 1 == row.count || id[i + 1] != id[i] { parts.append(from..<i + 1); from = i + 1 }
+            at = parts.enumerated().flatMap { n, s in s.map { (Double(n) + (Double($0 - s.lowerBound) + 0.5) / Double(s.count)) / Double(parts.count) } }
+            shelves = parts
+        }
+    }
+
+    /// Where the row is with this place in the middle: 2.5 is between the third and the fourth album.
+    func place(_ x: Double) -> Double {
+        guard let last = at.indices.last else { return 0 }
+        if !shelves.isEmpty {   // not on the next shelf before x is there
+            let s = shelves[min(max(Int(x * Double(shelves.count)), 0), shelves.count - 1)]
+            return min(max(between(x), Double(s.lowerBound) - 0.49, 0), Double(s.upperBound) - 0.51, Double(last))
+        }
+        return between(x)
+    }
+    private func between(_ x: Double) -> Double {
+        guard let last = at.indices.last, x > at[0] else { return 0 }
+        var a = 0, b = last + 1   // the first one after x
+        while a < b { let m = (a + b) / 2; if at[m] > x { b = m } else { a = m + 1 } }
+        return a > last ? Double(last) : Double(a - 1) + (x - at[a - 1]) / (at[a] - at[a - 1])
+    }
+    func album(_ x: Double) -> Int { Int(place(x).rounded()) }
+    func stretch(_ a: Double, _ b: Double) -> ClosedRange<Int> { album(min(a, b))...album(max(a, b)) }
+
+    /// How many albums are around each of `n` places, 1 where it is crowded: in the fullest tenth, so that one very full place doesn't pale the others.
+    func crowd(_ n: Int) -> [Double] {
+        var count = [Double](repeating: 0, count: n)
+        for x in at { count[min(Int(x * Double(n)), n - 1)] += 1 }
+        let soft = (0..<n).map { i in (-9...9).reduce(0) { $0 + (count.indices.contains(i + $1) ? count[i + $1] * exp(-Double($1 * $1) / 8) : 0) } }, full = max(soft.sorted()[n * 9 / 10], (soft.max() ?? 0) * 0.35, 1e-9)
+        return soft.map { min($0 / full, 1) }
+    }
+
+    /// The main colour of the albums around each of `n` places, and how clearly it is that one, 0 to 1. Those with none, black or white, don't count.
+    func hues(_ row: [Album], _ n: Int) -> [(hue: Double, clear: Double)] {
+        var sum = [SIMD3<Double>](repeating: .zero, count: n)   // on the wheel, where red is next to pink; and how many
+        for (x, a) in zip(at, row) { if let h = a.look?.hue { sum[min(Int(x * Double(n)), n - 1)] += [cos(2 * .pi * h), sin(2 * .pi * h), 1] } }
+        let wide = n / 24, far = 3 * wide, weight = (-far...far).map { exp(-Double($0 * $0) / Double(2 * wide * wide)) }
+        return (0..<n).map { i in
+            var v = SIMD3<Double>.zero
+            for d in max(-far, -i)...min(far, n - 1 - i) { v += sum[i + d] * weight[d + far] }
+            let turn = atan2(v.y, v.x) / (2 * .pi)
+            return v.z < 1e-6 ? (0, 0) : (turn < 0 ? turn + 1 : turn, 0.5 + 0.5 * min((v.x * v.x + v.y * v.y).squareRoot() / v.z, 1))
+        }
+    }
 }
 
 // MARK: - Files that hang
@@ -584,6 +654,7 @@ private final class First<T>: @unchecked Sendable {
         var folders: [String]
         var path, title, artist, album, albumArtist, genre, composer: [String]
         var changed, seconds: [Double], year, track: [Int?], bpm: [Double?], heard: [Bool]
+        var kind: [String?]?, rate: [Int?]?, bits: [Int?]?   // since the order by format
         var lookID: [String], hue: [Double?], light: [Double], things: [[String]?]?
         var dated: [String]?, date: [Double]?
 
@@ -593,6 +664,7 @@ private final class First<T>: @unchecked Sendable {
             path = s.map(\.path); title = s.map(\.title); artist = s.map(\.artist); album = s.map(\.album); albumArtist = s.map(\.albumArtist)
             genre = s.map(\.genre); composer = s.map(\.composer); changed = s.map(\.changed); seconds = s.map(\.seconds)
             year = s.map(\.year); track = s.map(\.track); bpm = s.map(\.bpm); heard = s.map(\.heard)
+            kind = s.map(\.format?.kind); rate = s.map(\.format?.rate); bits = s.map(\.format?.bits)
             lookID = l.map(\.key); hue = l.map(\.value.hue); light = l.map(\.value.light); things = l.map(\.value.things)
             dated = d?.map(\.key); date = d?.map(\.value)
         }
@@ -601,11 +673,12 @@ private final class First<T>: @unchecked Sendable {
         var kept: Kept? {
             let n = path.count
             guard [title, artist, album, albumArtist, genre, composer].allSatisfy({ $0.count == n }), [changed.count, seconds.count, year.count, track.count, bpm.count, heard.count].allSatisfy({ $0 == n }),
-                  hue.count == lookID.count, light.count == lookID.count, things.map({ $0.count == lookID.count }) ?? true, dated?.count == date?.count else { return nil }
+                  [kind?.count, rate?.count, bits?.count].allSatisfy({ $0 == nil || $0 == n }), hue.count == lookID.count, light.count == lookID.count, things.map({ $0.count == lookID.count }) ?? true, dated?.count == date?.count else { return nil }
             var k = Kept(); k.folders = folders
             k.songs = Dictionary(path.indices.map { i in
                 (path[i], LibrarySong(path: path[i], changed: changed[i], title: title[i], artist: artist[i], album: album[i], albumArtist: albumArtist[i], genre: genre[i], composer: composer[i],
-                                      year: year[i], track: track[i], seconds: seconds[i], bpm: bpm[i], heard: heard[i]))
+                                      year: year[i], track: track[i], seconds: seconds[i], bpm: bpm[i], heard: heard[i],
+                                      format: kind?[i].map { SoundFormat(kind: $0, rate: rate?[i] ?? 0, bits: bits?[i] ?? 0) }))
             }) { $1 }
             k.looks = Dictionary(lookID.indices.map { (lookID[$0], Look(hue: hue[$0], light: light[$0], things: things?[$0])) }) { $1 }
             if let dated, let date { k.dates = Dictionary(zip(dated, date)) { $1 } }
@@ -653,16 +726,25 @@ private final class First<T>: @unchecked Sendable {
     func done() async { while let w = work { await w.value; if w == work { break } }; while let n = naming { await n.value; if n == naming { return } } }
 
     /// The songs in the player's queue while it plays, else nil. The neural engine leaves the covers of other albums for later then.
-    var playing: Set<String>? { didSet { if playing != oldValue { Things.only(playing); if looked { nameCovers() } } } }
+    var playing: Set<String>? { didSet { if playing != oldValue { Things.only(playing); if looked { catchUp() } } } }
     private var naming: Task<Void, Never>?, looked = false, tried: Set<Album.ID> = []
 
-    /// Covers read while music played, or before ETA Player 1.2.11, one after the other.
-    private func nameCovers() {
+    /// What songs and covers lack that were read while music played, or by an older ETA Player. One album after the other, and while music plays only those in the queue.
+    private func catchUp() {
         let before = naming
         before?.cancel()
         naming = Task { [look] in
             await before?.value
             var saved = Date(), some = false
+            for a in albums where a.songs.contains(where: { $0.format == nil }) && !missing.contains(where: { Self.inside(a.songs[0].path, $0) }) {
+                if Task.isCancelled { break }
+                if let playing, !a.songs.contains(where: { playing.contains($0.path) }) { continue }
+                let new = a.songs.filter { $0.format == nil }.map(\.url)
+                guard let got = await within(patience, { await onThread { new.map { ($0.path, SoundFormat.read($0)) } } }) else { break }   // it hung: at the next start
+                for case let (p, f?) in got where kept.songs[p]?.format == nil { kept.songs[p]?.format = f; some = true }
+                if some, saved.timeIntervalSinceNow < -10 { await show(); await save(); saved = Date(); some = false }
+            }
+            if some { await show(); await save(); some = false }
             for a in albums where a.look != nil && kept.looks[a.id]?.things == nil && !tried.contains(a.id) {
                 if Task.isCancelled { break }
                 if let playing, !a.songs.contains(where: { playing.contains($0.path) }) { continue }
@@ -687,7 +769,7 @@ private final class First<T>: @unchecked Sendable {
         if kept.folders != saved.folders { await show(); await save() }   // the player may be closed before anything is read
         await lookThrough()
         if kept != saved { await show(); await save() }
-        if !Task.isCancelled { doing = nil; looked = true; nameCovers() }
+        if !Task.isCancelled { doing = nil; looked = true; catchUp() }
     }
 
     private func lookThrough() async {

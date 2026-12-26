@@ -6,6 +6,7 @@ struct FLACHeader {
     private(set) var tags: [String: String] = [:]   // keys in capitals; of several values the first
     private(set) var seconds = 0.0
     private(set) var picture: Data?
+    private(set) var format = SoundFormat()
 
     /// Nil if it isn't a FLAC file or can't be read. The picture only when asked for, as it is the largest part.
     init?(_ url: URL, picture wanted: Bool = false) {
@@ -31,9 +32,9 @@ struct FLACHeader {
             switch kind {
             case 0:
                 guard size >= 34, let b = part(at + 4, 34) else { return nil }
-                let rate = Int(b[10]) << 12 | Int(b[11]) << 4 | Int(b[12]) >> 4
+                format = .flac(b)
                 let samples = (14...17).reduce(Int(b[13] & 15)) { $0 << 8 | Int(b[$1]) }
-                if rate > 0 { seconds = Double(samples) / Double(rate) }
+                if format.rate > 0 { seconds = Double(samples) / Double(format.rate) }
             case 4:
                 guard let b = part(at + 4, size) else { return nil }
                 read(tags: b)
