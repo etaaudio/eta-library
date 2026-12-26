@@ -49,15 +49,18 @@ DSD files have no tempo or length here: macOS can't decode them, and their BPM t
 
 ## For programmers
 
-`Library.swift` (reading, search, order), `FolderScan.swift` (many files at once), `FLACHeader.swift` (tags and cover), `Tempo.swift` (listening) and `CoverFlow.swift` (the view), to compile into the player:
+`Library.swift` (reading, search, order), `LibraryCore.c` (its innermost loops, in C), `FolderScan.swift` (many files at once), `FLACHeader.swift` (tags and cover), `Tempo.swift` (listening) and `CoverFlow.swift` (the view), to compile into the player:
 
 ```swift
 @StateObject var library = MusicLibrary()
 LibraryView(library: library) { urls, first in /* play urls, starting with number first */ }
 ```
 
+Compile `LibraryCore.c` with any C compiler and link it, and give Swift its header: `swiftc -import-objc-header LibraryCore.h` (in Xcode,
+include it in the bridging header). The `Makefile` here does both.
+
 They need ETA Player's `Cover.swift`, `CoverHue.swift` and `DSDTags.swift`. `from-eta/` has unchanged copies from ETA `fae0043` for this
-repo's own app and tests; a player that has them leaves these out. `make test` needs ffmpeg.
+repo's own app and tests; a player that has them leaves these out. `make test` needs ffmpeg; `make core-test` tests the C alone, on Linux too.
 `python3 tests/many_albums.py <new folder>` makes 1,000 albums to flick through.
 
 MIT, see `LICENSE`.

@@ -30,6 +30,11 @@ import Foundation
 
         func find(_ q: String) -> Set<String> { let s = Search(q); return Set(l.albums.filter { !s.songs(in: $0).isEmpty }.map(\.title)) }
         check(find("bjork first") == ["Blue One"], "every word, in any field, without accents")
+        check(find("BJO\u{308}RK") == ["Blue One"] && Search.plain("각") == Search.plain("\u{1100}\u{1161}\u{11a8}"), "however its accents are written")
+        check(find("artist:bjork") == ["Blue One"] && find("title:tag") == ["Tagged"], "a field, with accents and without")
+        func id(_ path: String) -> String { LibrarySong(path: path, changed: 0, album: "A").albumID }
+        check(id("/m/Box/CD 1/a.flac") == "/m/Box\na" && id("/m/Box/Disc_02 é/a.flac") == "/m/Box\na" && id("/m/CD 1a/a.flac") == "/m/CD 1a\na", "which folders are discs of a box")
+        check(LibrarySong(path: "/a.flac", changed: 0).folder == "/" && LibrarySong(path: "/m/é/ü.flac", changed: 0).name == "ü.flac", "a song's folder and file name")
         check(Search("second").songs(in: album("Blue One")).map(\.title) == ["Second"], "only the songs that fit")
         check(find("bjork nothing").isEmpty, "no album when a word is missing")
         check(find("color:blue") == ["Blue One"] && find("colour:RED") == ["Red"], "by colour")
