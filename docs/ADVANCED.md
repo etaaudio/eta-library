@@ -64,6 +64,7 @@ include it in the bridging header). The `Makefile` here does both.
 
 They need ETA Player's `Cover.swift`, `CoverHue.swift` and `DSDTags.swift`. `from-eta/` has unchanged copies from ETA `fae0043` for this
 repo's own app and tests; a player that has them leaves these out. `make test` needs ffmpeg; `make core-test` tests the C alone, on Linux too.
+`make index-bench` times opening and saving the index, only reading yours.
 `python3 tests/many_albums.py <new folder>` makes 1,000 albums to flick through.
 
 MIT, see `LICENSE`.
