@@ -111,6 +111,8 @@ import ImageIO
             check(hints("miles col") == ["miles color:"] && hints("co") == ["color:", "cover:", "composer:"], "a filter suggests itself")
             check(hints("jazz color:") == ["jazz color:red ", "jazz color:blue "] && hints("color:b") == ["color:blue "] && hints("color:blue ") == [], "the colours of the library, most albums first")
             check(Search.hints("color:", all).map(\.count) == [3, 1] && Search.hints("hop color:", all).map(\.count) == [1] && Search.hints("artist:", all).map(\.count) == [4], "albums are counted, not songs, and only those that fit the rest")
+            func tint(_ q: String) -> String? { Search.tint(q, Search.hints(q, all))?.name }
+            check(tint("color:") == "Red" && tint("color:b") == "Blue" && tint("color:blue ") == "Blue" && tint("blue") == "Blue" && tint("color:red color:blue ") == "Blue" && tint("") == nil && tint("genre:") == nil, "the bubble's colour: the leading one")
             for q in ["", "miles", "miles color:", "color:bl", "miles color:blue ", "color:blue genre:\"Hip Hop\" fl", "miles color:blue  x y"] { let b = Search.boxes(q); check(b.boxes.joined() + b.text == q, "\(q): boxes and text are the search again") }
             check(Search.boxes("color:bl") == (["color:"], "bl") && Search.boxes("color:blue ") == (["color:blue "], "") && Search.boxes("miles color:blue x") == (["miles ", "color:blue "], "x"), "filters go into boxes")
             do {

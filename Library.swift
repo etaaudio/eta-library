@@ -323,6 +323,11 @@ extension Search {
     /// Something to click instead of typing it. `query` is the whole search with it. A filter has a note, a value the number of its albums.
     struct Hint: Equatable { var label: String, query: String, icon: String, note = "", look: Look?, count = 0 }
 
+    /// The colour that leads: of those suggested the one with the most albums, else the last one asked for.
+    static func tint(_ q: String, _ hints: [Hint]) -> Look? {
+        hints.first?.look ?? Search(q).colours?.last.flatMap { c in Look.names.firstIndex { $0.hasPrefix(c) }.map { Look.samples[$0] } }
+    }
+
     private static let fields = [
         ("Color", "color:", "paintpalette", "Blue covers first, then blue in names"), ("Cover", "cover:", "photo", "Things on it, such as a hat"),
         ("Genre", "genre:", "guitars", "Jazz, electronic and others you have"),

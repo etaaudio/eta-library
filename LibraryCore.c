@@ -1,6 +1,7 @@
 /* See LibraryCore.h. SPDX-License-Identifier: MIT */
 #ifndef __clang__
 #define _Nullable
+#define _Nonnull
 #endif
 #include "LibraryCore.h"
 #include <string.h>
