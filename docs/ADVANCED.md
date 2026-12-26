@@ -25,7 +25,7 @@ This app plays through macOS, so not bit-perfect.
 *   **Genre**: A to Z, each by artist. From the genre tags: the one most of the album's songs have, and the first of "Jazz; Fusion".
     "Hip-Hop" and "hip hop" are one genre. Albums without the tag come last.
 *   **Format**: high resolution first, each by artist, then year. DSD1024 to DSD64, then Hi-Res (lossless above 48 kHz or 16 bits, the highest sample rate first),
-    CD (44.1 or 48 kHz, 16 bits), others and unknown. An album counts as the format most of its songs have. Songs from an older index get theirs in the background, not while music plays.
+    CD (44.1 or 48 kHz, 16 bits), others and unknown. An album counts as the format most of its songs have.
 
 The glass bar below the covers is the whole library: dense where there are many albums, clear where there are few. By color it runs round the color wheel, then from white to black; by tempo from slow to fast; by genre and by format each has the same room. The bubble is where you are: drag it, and the covers follow.
 Click the bar to go there. Drag beside the bubble to show only those albums: it stretches over them. Drag beside it again, or click ✕, to show all of them.
@@ -96,6 +96,9 @@ bins and snapshots that Synology and QNAP keep in a share are left out.
 What was found before shows at once, and is taken to be there. 15 seconds later it looks quietly for differences: only folders where
 something was added, deleted or renamed since are read. Some tag editors write into a file without its folder changing: *Look for Changed Files* in the folder menu finds those,
 and looks at every album's cover again.
+
+An index from an older version opens as fast as any other. What it lacks (formats, things on covers) is filled in quietly 15 seconds later, the albums on screen first, and while music plays only those in the queue. Tags and
+tempo aren't read again. `library.before.json` is the index as the last version left it: it opens if `library.json` can't be read, which is then kept as `library.damaged ….json`.
 
 A folder removed from the library keeps what was read from its songs in the index: added again, they show at once, and only changed files are read.
 The player hears of it with `LibraryView(library:play:removed:)`, and can take the songs off its playlist. The music itself is never copied or deleted.

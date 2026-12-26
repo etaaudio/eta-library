@@ -1,4 +1,5 @@
 // Scans the albums of make_music.sh, then searches and sorts them. SPDX-License-Identifier: MIT
+import Combine
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -36,13 +37,15 @@ import ImageIO
             check(Set(MusicLibrary(file: file).albums.filter { $0.look?.things != nil }.map(\.title)) == all, "and that is saved")
         }
         do {   // an index from before songs had a format: opens as it is, and gets only that
-            let file = index.appendingPathExtension("formats"); defer { try? FileManager.default.removeItem(at: file) }
+            let dir = index.appendingPathExtension("formats"), file = dir.appending(path: "library.json"); defer { try? FileManager.default.removeItem(at: dir) }
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             var old = try JSONSerialization.jsonObject(with: Data(contentsOf: index)) as! [String: Any]
-            check(["kind", "rate", "bits"].allSatisfy { (old.removeValue(forKey: $0) as? [Any])?.count == 9 }, "every song's format is saved")
+            check((old.removeValue(forKey: "format") as? [Int])?.filter { $0 >= 0 }.count == 9 && old.removeValue(forKey: "formats") != nil, "every song's format is saved")
+            old["whole"] = nil
             old["date"] = (old["dated"] as! [String]).map { var st = stat(); stat($0, &st); return Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9 }   // folders this new are looked through again
             try JSONSerialization.data(withJSONObject: old).write(to: file)
             let q = MusicLibrary(file: file, wait: .zero); q.playing = ["/other/song.flac"]
-            nonisolated(unsafe) var read = 0; q.look = { _ in read += 1; return nil }; q.hear = { _, _ in read += 1; return nil }
+            nonisolated(unsafe) var read = 0; q.look = { _, _ in read += 1; return nil }; q.hear = { _, _ in read += 1; return nil }
             func with() -> Set<String> { Set(q.albums.filter { !$0.format.isEmpty }.map(\.title)) }
             check(q.albums.count == 6 && with().isEmpty, "opens an index without formats")
             await q.done(); check(with().isEmpty, "whose songs wait while other music plays")
@@ -50,6 +53,42 @@ import ImageIO
             q.playing = nil; await q.done()
             check(Set(q.albums) == Set(l.albums) && read == 0, "and has all of them after the music, without another look at covers or listen for tempo")
             check(Set(MusicLibrary(file: file).albums) == Set(l.albums), "and that is saved")
+        }
+        for old in ["1.2.6", "1.2.10", "1.2.11"] {   // indexes as they wrote them: open at once, are filled in quietly, and are this version's afterwards
+            let dir = index.appendingPathExtension("from" + old), file = dir.appending(path: "library.json"), copy = dir.appending(path: "library.before.json"); defer { try? FileManager.default.removeItem(at: dir) }
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            var had = try JSONSerialization.jsonObject(with: Data(contentsOf: index)) as! [String: Any]
+            for k in ["format", "formats", "version", "whole"] + (old == "1.2.10" ? ["things"] : []) { had[k] = nil }
+            let date = (had["dated"] as! [String]).map { var st = stat(); stat($0, &st); return Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9 }
+            had["date"] = date
+            var bytes = try JSONSerialization.data(withJSONObject: had)
+            if old == "1.2.6" {
+                struct Old: Codable { var folders: [String], songs: [String: LibrarySong], looks: [String: Look], dates: [String: Double]? }
+                let songs = l.albums.flatMap(\.songs).map { s in var s = s; s.format = nil; return s }
+                bytes = try JSONEncoder().encode(Old(folders: l.folders, songs: Dictionary(uniqueKeysWithValues: songs.map { ($0.path, $0) }), looks: Dictionary(uniqueKeysWithValues: l.albums.compactMap { a in a.look.map { (a.id, Look(hue: $0.hue, light: $0.light, things: nil)) } }), dates: Dictionary(uniqueKeysWithValues: zip(had["dated"] as! [String], date))))
+            }
+            try bytes.write(to: old == "1.2.6" ? dir.appending(path: "index.json") : file)
+            let q = MusicLibrary(file: file, wait: .zero), look = q.look
+            nonisolated(unsafe) var looks: [String] = [], heard = 0; q.look = { looks.append($0.path); return look($0, $1) }; q.hear = { _, _ in heard += 1; return nil }
+            var said: Set<String> = []; let listen = q.$doing.sink { if let d = $0 { said.insert(d) } }; defer { listen.cancel() }
+            check(q.folders == l.folders && Set(q.albums.map(\.id)) == Set(l.albums.map(\.id)) && q.albums.allSatisfy { $0.format.isEmpty } && q.doing == nil && looks.isEmpty, "opens the index of \(old) with its folders and songs, reading nothing")
+            let first = album("Red").id; q.near = [first]; await q.done()
+            check(Set(q.albums) == Set(l.albums) && heard == 0 && looks.count == (old == "1.2.11" ? 0 : l.albums.filter { $0.look != nil }.count), "fills in what it lacks, and only that: \(looks.count) covers, \(heard) tempos")
+            check(old == "1.2.11" || looks.first == album("Red").songs[0].path, "what is on screen first")
+            check(said == ["Updating library, 1 of 6"] && q.doing == nil, "and says so: \(said)")
+            check(old == "1.2.6" ? (try? Data(contentsOf: copy)) == nil && (try? Data(contentsOf: dir.appending(path: "index.json"))) == bytes : (try? Data(contentsOf: copy)) == bytes, "the old file is beside it")
+            let now = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any], saved = try Data(contentsOf: file)
+            check(now["whole"] as? Bool == true && now["version"] as? Int == 1, "and it is marked as whole")
+            let again = MusicLibrary(file: file, wait: .zero); again.look = { _, _ in looks.append("again"); return nil }; await again.done()
+            check(Set(again.albums) == Set(l.albums) && looks.last != "again" && (try? Data(contentsOf: file)) == saved, "so that the next start has nothing to do")
+
+            if old == "1.2.6" { continue }
+            try Data("{\"folders\":[".utf8).write(to: file)   // cut short
+            let d = MusicLibrary(file: file, wait: .zero)
+            check(d.folders == l.folders && Set(d.albums.map(\.id)) == Set(l.albums.map(\.id)), "a damaged index: opens the copy")
+            await d.done()
+            let aside = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).filter { $0.lastPathComponent.hasPrefix("library.damaged") }
+            check(aside.count == 1 && (try? String(contentsOf: aside[0], encoding: .utf8)) == "{\"folders\":[" && (try? Data(contentsOf: copy)) == bytes && Set(MusicLibrary(file: file).albums) == Set(l.albums), "keeps the damaged one and the copy, and is whole again")
         }
         do {   // what is in the files, against what ffmpeg was told to write
             for (t, want) in [("Blue One", "FLAC"), ("Red", "WAV"), ("Box", "ALAC"), ("Aiff", "AIFF")] { let f = album(t).songs[0].format!; check(f.kind == want && f.rate == 44100 && f.bits >= 16 && SoundFormat.read(album(t).songs[0].url) == f, "\(t): \(f.kind) \(f.label)") }
@@ -300,7 +339,7 @@ import ImageIO
         try FileManager.default.removeItem(at: music.appending(path: "Tagged")); try FileManager.default.moveItem(at: music, to: away)
         back.add([away]); await back.done(); back.remove(back.folders[0]); await back.done()   // another folder comes and goes meanwhile
         try FileManager.default.moveItem(at: away, to: music)
-        back.look = { _ in Look(hue: 0.123, light: 0.5) }; back.hear = { _, _ in 199 }   // what is read anew would show
+        back.look = { _, _ in Look(hue: 0.123, light: 0.5) }; back.hear = { _, _ in 199 }   // what is read anew would show
         back.add([music]); await back.done()
         check(back.albums.count == 4 && back.albums.allSatisfy { a in l.albums.contains { $0.id == a.id && $0.bpm == a.bpm && ($0.look == nil || $0.look == a.look) } }, "added again: only what had no cover is read again, and what was deleted meanwhile is gone")
 
@@ -311,18 +350,18 @@ import ImageIO
         let s = MusicLibrary(file: index.appendingPathExtension("stuck")); defer { try? FileManager.default.removeItem(at: index.appendingPathExtension("stuck")) }
         let look = s.look, hear = s.hear
         s.patience = 1
-        s.look = { if $0.path.contains(".stuck/") { Thread.sleep(forTimeInterval: 60) }; return look($0) }
+        s.look = { if $0.path.contains(".stuck/") { Thread.sleep(forTimeInterval: 60) }; return look($0, $1) }
         s.hear = { u, n in if u.path.contains(".stuck/") { await onThread { Thread.sleep(forTimeInterval: 60) } }; return await hear(u, n) }
         var began = Date(); s.add([stuck]); await s.done()
         check(s.albums.count == 20 && s.doing == nil && -began.timeIntervalSinceNow < 15, "covers and sounds that hang cost no song, and it ends: \(-began.timeIntervalSinceNow) s")
         s.scan(); try await Task.sleep(for: .seconds(0.7)); began = Date(); s.add([music.appending(path: "Red"), music.appending(path: "Blue")])
         while !s.albums.contains(where: { $0.look?.name == "Blue" }), -began.timeIntervalSinceNow < 10 { try await Task.sleep(for: .seconds(0.1)) }
         check(-began.timeIntervalSinceNow < 5, "music added meanwhile shows after \(-began.timeIntervalSinceNow) s"); await s.done()
-        s.look = { _ in Look(hue: 0, light: 0.5) }; s.hear = { _, _ in 99 }; s.scan(); await s.done()
+        s.look = { _, _ in Look(hue: 0, light: 0.5) }; s.hear = { _, _ in 99 }; s.scan(); await s.done()
         check(s.albums.filter { $0.look?.name == "Red" && $0.bpm == 99 }.count >= 20, "what hung is looked at and heard next time")
         let huge = CGContext(data: nil, width: 8000, height: 8000, bitsPerComponent: 8, bytesPerRow: 8000, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!.makeImage()!
         let at = stuck.appending(path: "0/cover.png"), png = CGImageDestinationCreateWithURL(at as CFURL, "public.png" as CFString, 1, nil)!
-        CGImageDestinationAddImage(png, huge, nil); check(CGImageDestinationFinalize(png) && look(at.deletingLastPathComponent().appending(path: "01.flac")) == nil, "a cover of 64 million pixels isn't opened")
+        CGImageDestinationAddImage(png, huge, nil); check(CGImageDestinationFinalize(png) && look(at.deletingLastPathComponent().appending(path: "01.flac"), nil) == nil, "a cover of 64 million pixels isn't opened")
         let shown = await Cover.of(at.deletingLastPathComponent().appending(path: "01.flac")); check(shown == nil, "nor to show it")
         began = Date(); let none: Void? = await within(0.3) { await onThread { Thread.sleep(forTimeInterval: 5) } }
         check(none == nil && -began.timeIntervalSinceNow < 2, "a job that hangs is left behind")
