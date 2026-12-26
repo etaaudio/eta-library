@@ -178,6 +178,7 @@ import ImageIO
         let huge = CGContext(data: nil, width: 8000, height: 8000, bitsPerComponent: 8, bytesPerRow: 8000, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!.makeImage()!
         let at = stuck.appending(path: "0/cover.png"), png = CGImageDestinationCreateWithURL(at as CFURL, "public.png" as CFString, 1, nil)!
         CGImageDestinationAddImage(png, huge, nil); check(CGImageDestinationFinalize(png) && look(at.deletingLastPathComponent().appending(path: "01.flac")) == nil, "a cover of 64 million pixels isn't opened")
+        let shown = await Cover.of(at.deletingLastPathComponent().appending(path: "01.flac")); check(shown == nil, "nor to show it")
         began = Date(); let none: Void? = await within(0.3) { await onThread { Thread.sleep(forTimeInterval: 5) } }
         check(none == nil && -began.timeIntervalSinceNow < 2, "a job that hangs is left behind")
 
