@@ -10,7 +10,10 @@ import Foundation
         let music = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL, index = FileManager.default.temporaryDirectory.appending(path: "library-test-\(getpid()).json")
         defer { try? FileManager.default.removeItem(at: index) }
         let l = MusicLibrary(file: index)
-        l.add([music]); await l.done()
+        let link = FileManager.default.temporaryDirectory.appending(path: "library-test-link-\(getpid())")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: music)
+        defer { try? FileManager.default.removeItem(at: link) }
+        l.add([link]); await l.done()   // through a link, as some keep their music
         func album(_ t: String) -> Album { l.albums.first { $0.title == t }! }
         for a in Order.tempo.sort(l.albums) { print("     ", a.title, "|", a.artist, "|", a.bpm ?? 0, a.heard ? "heard" : "tag", "|", a.look?.name ?? "-", "|", a.songs.count) }
 
@@ -20,7 +23,9 @@ import Foundation
         check(abs((album("Red").bpm ?? 0) - 90) < 2, "hears 90 BPM, next to a file that isn't music")
         check(album("Tagged").bpm == 172 && !album("Tagged").heard, "a FLAC's BPM tag counts before what it hears")
         check(album("Aiff").bpm == 133, "an AIFF's BPM tag")
-        check(album("Drone").bpm == nil, "no tempo without a beat")
+        var drone: [Double?] = []   // many times: macOS's reader never gives quite the same samples
+        for _ in 0..<20 { drone.append(await Tempo.of(music.appending(path: "Drone/01.wav"), seconds: 40)) }
+        check(album("Drone").bpm == nil && drone.allSatisfy { $0 == nil }, "no tempo without a beat, 20 times")
         check(album("Blue One").look?.name == "Blue" && album("Red").look?.name == "Red" && album("Tagged").look?.name == "Green", "the covers' colours")
 
         func find(_ q: String) -> Set<String> { let s = Search(q); return Set(l.albums.filter { !s.songs(in: $0).isEmpty }.map(\.title)) }
@@ -48,14 +53,14 @@ import Foundation
         let away = music.appendingPathExtension("off")
         try FileManager.default.moveItem(at: music, to: away)
         let again = MusicLibrary(file: index); await again.done()
-        check(again.albums.count == 6 && again.missing == [music.path], "keeps the albums of a folder that is away")
+        check(again.albums.count == 6 && again.missing == l.folders, "keeps the albums of a folder that is away")
         again.scan(again: true); await again.done()
         check(again.albums.count == 6, "also when everything is read again")
         try FileManager.default.moveItem(at: away, to: music)
         try FileManager.default.removeItem(at: music.appending(path: "Drone"))
         again.scan(); await again.done()
         check(again.albums.count == 5 && again.missing.isEmpty, "forgets a deleted album")
-        again.remove(music.path); await again.done()
+        again.remove(l.folders[0]); await again.done()
         check(again.albums.isEmpty, "forgets a removed folder")
         if failed { exit(1) }
     }

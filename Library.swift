@@ -231,7 +231,8 @@ enum Order: String, CaseIterable, Identifiable {
     }
 
     func add(_ urls: [URL]) {
-        for p in urls.map(\.standardizedFileURL.path) where !kept.folders.contains(p) { kept.folders.append(p) }
+        // The real path, not a link's: the songs are found under it, and are looked for there while the folder is away.
+        for p in urls.map({ u in realpath(u.path, nil).map { defer { free($0) }; return String(cString: $0) } ?? u.path }) where !kept.folders.contains(p) { kept.folders.append(p) }
         scan()
     }
 
