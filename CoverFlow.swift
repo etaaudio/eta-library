@@ -63,8 +63,6 @@ struct LibraryView: View {
             }
             .padding(.horizontal, 10).frame(maxWidth: 420, minHeight: 30).background(.primary.opacity(0.08), in: Capsule())
             .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959")
-            Spacer(minLength: 0).layoutPriority(-1)
-            if let d = library.doing { ProgressView().controlSize(.small); Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
             Picker("Sort by", selection: $order) { ForEach(Order.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().fixedSize()
             Menu {
                 Button("Add Folder…") { choose() }
@@ -73,6 +71,8 @@ struct LibraryView: View {
             } label: { Label("Folders", systemImage: library.missing.isEmpty ? "folder" : "exclamationmark.triangle") }
                 .labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
                 .help(library.missing.isEmpty ? "Music folders" : "Can't be read completely now: \(library.missing.joined(separator: ", ")). What was found there before still shows.")
+            if let d = library.doing { ProgressView().controlSize(.small); Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+            Spacer(minLength: 0).layoutPriority(-1)   // everything to the left: ETA Player's receiver floats over the right end
         }.padding(.horizontal, 28).padding(.vertical, 12)
     }
 
