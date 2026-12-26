@@ -21,6 +21,7 @@ struct LibraryView: View {
     @State private var settle: Task<Void, Never>?
     @State private var momentum = Momentum()
     @State private var wheel: Any?
+    @State private var clicked: Album?     // the cover of the last click, for a second one
     @State private var over = false
     @State private var bar = false         // the pointer is over the bar
     @State private var roll: Double?       // while scrolling on the bar: where the bubble is on it, 0 to 1
@@ -56,7 +57,7 @@ struct LibraryView: View {
             if ground != nil { try? await Task.sleep(for: .seconds(0.3)) }   // the next cover starts this anew
             if !Task.isCancelled, let look = album?.look { withAnimation(still || ground == nil ? nil : .easeInOut(duration: 0.8)) { ground = look } }
         }
-        .onAppear { sort(); wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { scrolled($0) ? nil : $0 } }
+        .onAppear { sort(); wheel = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown]) { ($0.type == .scrollWheel ? scrolled($0) : twice($0)) ? nil : $0 } }
         .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil }
         .onChange(of: library.albums) { sort() }
         .onChange(of: order) { sort() }
@@ -98,7 +99,7 @@ struct LibraryView: View {
     }
 
     private func row(side: CGFloat) -> some View {
-        Covers(at: at, floor: floor.resolve(in: EnvironmentValues()), albums: shown, side: side, flat: still) { i in if i == middle { open() } else { go(Double(i)) } }
+        Covers(at: at, floor: floor.resolve(in: EnvironmentValues()), albums: shown, side: side, flat: still) { i in clicked = shown[i]; if i == middle { open() } else { go(Double(i)) } }
             .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).clipped()
             .onHover { over = $0 }
             .gesture(DragGesture(minimumDistance: 4).onChanged {
@@ -279,6 +280,14 @@ struct LibraryView: View {
         }
         settle?.cancel()
         settle = Task { try? await Task.sleep(for: .seconds(0.12)); if !Task.isCancelled { roll = nil; go(at.rounded()) } }
+        return true
+    }
+
+    /// The second click of a double-click on a cover plays that album. By then the album is open, or its cover on the way to the middle.
+    private func twice(_ e: NSEvent) -> Bool {
+        defer { clicked = nil }
+        guard e.clickCount == 2, let a = clicked else { return false }
+        playSongs(a, 0)
         return true
     }
 
