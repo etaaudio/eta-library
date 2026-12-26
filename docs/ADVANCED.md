@@ -2,7 +2,7 @@
 
 [Back to the simple page](../README.md)
 
-The music library for ETA's players: your albums as a row of covers to flick through, sorted by tempo, by color, by both or by genre, with a
+The music library for ETA's players: your albums as a row of covers to flick through, sorted by color, by tempo, by both, by genre or by format, with a
 search that looks through every tag.
 
 **Status (2026-12-25):** new. Part of [ETA Player](https://github.com/etaaudio/ETA) on the Mac from its next version on; also runs as a small app of its own.
@@ -24,10 +24,12 @@ This app plays through macOS, so not bit-perfect.
 *   **Tempo + Color** (double-click Tempo or Color): shelves of 10 BPM, each by color.
 *   **Genre**: A to Z, each by artist. From the genre tags: the one most of the album's songs have, and the first of "Jazz; Fusion".
     "Hip-Hop" and "hip hop" are one genre. Albums without the tag come last.
+*   **Format**: high resolution first, each by artist, then year. DSD1024 to DSD64, then lossless by bit depth times sample rate, so 44.1 kHz / 24-bit
+    comes before 48 kHz / 16-bit. An album counts as the format most of its songs have. Songs from an older index get theirs in the background, not while music plays.
 
-The glass bar below the covers is the whole library: dense where there are many albums, clear where there are few. By color it runs round the color wheel, then from white to black; by tempo from slow to fast; by genre each genre has the same room. The bubble is where you are: drag it, and the covers follow.
-Click the bar to go there. Drag beside the bubble to show only those albums; drag there again, or click ✕, to show all of them.
-In the Genre order, the genre you are in is lit.
+The glass bar below the covers is the whole library: dense where there are many albums, clear where there are few. By color it runs round the color wheel, then from white to black; by tempo from slow to fast; by genre and by format each has the same room. The bubble is where you are: drag it, and the covers follow.
+Click the bar to go there. Drag beside the bubble to show only those albums: it stretches over them. Drag beside it again, or click ✕, to show all of them.
+In the Genre and Format orders, the genre or format you are in is lit. In all orders but Color, the bar has the color of the cover in the middle, and faintly the main colors of the albums around each place.
 
 Click the middle cover, or press Return, to open the album: its songs, and a button to play it. Click beside it, or press Escape, to go back to the covers.
 Dropping an album that is in the library already, its folder or its songs, opens it too.
@@ -104,7 +106,7 @@ DSD files have no tempo or length here: macOS can't decode them, and their BPM t
 
 ## For programmers
 
-`Library.swift` (reading, search, order), `LibraryCore.c` (its innermost loops, in C), `FolderScan.swift` (many files at once), `FLACHeader.swift` (tags and cover), `Tempo.swift` (listening) `CoverFlow.swift` (the view) and `SearchBubble.swift` (the search in a bar), to compile into the player:
+`Library.swift` (reading, search, order), `LibraryCore.c` (its innermost loops, in C), `FolderScan.swift` (many files at once), `FLACHeader.swift` (tags and cover), `SoundFormat.swift` (sample rate and bit depth), `Tempo.swift` (listening) `CoverFlow.swift` (the view) and `SearchBubble.swift` (the search in a bar), to compile into the player:
 
 ```swift
 @StateObject var library = MusicLibrary()

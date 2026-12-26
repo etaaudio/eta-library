@@ -1,0 +1,92 @@
+// What a music file holds, from its first bytes: its type, sample rate and bit depth. SPDX-License-Identifier: MIT
+import AudioToolbox
+import Foundation
+
+/// Nothing in it: the file can't be understood.
+struct SoundFormat: Codable, Hashable {
+    var kind = ""   // "FLAC", "ALAC", "WAV", "AIFF", "CAF", "DSF", "DFF", "AAC", "MP3"
+    var rate = 0    // samples a second: 96000, and 11289600 for DSD256
+    var bits = 0    // of a sample as it was made. 1: DSD. 0: MP3 and the like, which have none
+
+    /// "DSD256", "96 kHz / 24-bit" or "AAC 44.1 kHz".
+    var label: String {
+        if bits == 1 { return dsdName(rate) }
+        if kind.isEmpty || rate <= 0 { return "" }
+        let khz = "\((Double(rate) / 1000).formatted(.number.precision(.fractionLength(0...1)).grouping(.never).locale(Locale(identifier: "en_US")))) kHz"
+        return bits > 0 ? "\(khz) / \(bits)-bit" : "\(kind) \(khz)"
+    }
+
+    /// Higher is better: DSD, then lossless by what there is to hear in a second, so that 44.1/24 comes before 48/16, then the rest. The rate decides between equals.
+    var worth: Double { bits == 1 ? 1e12 + Double(rate) : Double(bits) * Double(rate) + Double(rate) / 1e7 }
+
+    /// As macOS sees the file.
+    init(_ d: AudioStreamBasicDescription, _ url: URL) {
+        rate = d.mSampleRate.isFinite ? Int(min(max(d.mSampleRate, 0), 1e9)) : 0
+        switch d.mFormatID {
+        case kAudioFormatLinearPCM:
+            let e = url.pathExtension.lowercased()
+            kind = e.hasPrefix("wav") ? "WAV" : e.hasPrefix("aif") ? "AIFF" : e.uppercased(); bits = Int(d.mBitsPerChannel)
+        case kAudioFormatFLAC, kAudioFormatAppleLossless:
+            kind = d.mFormatID == kAudioFormatFLAC ? "FLAC" : "ALAC"
+            bits = [kAppleLosslessFormatFlag_16BitSourceData: 16, kAppleLosslessFormatFlag_20BitSourceData: 24, kAppleLosslessFormatFlag_24BitSourceData: 24, kAppleLosslessFormatFlag_32BitSourceData: 32][d.mFormatFlags] ?? 0
+        case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2, kAudioFormatMPEG4AAC_LD: kind = "AAC"
+        case kAudioFormatMPEGLayer3: kind = "MP3"
+        default: kind = url.pathExtension.uppercased()
+        }
+    }
+    init(kind: String = "", rate: Int = 0, bits: Int = 0) { self.kind = kind; self.rate = rate; self.bits = bits }
+
+    /// Without the song's tags, cover or sound. Nil if the file can't be read now.
+    static func read(_ url: URL) -> SoundFormat? {
+        guard let h = try? FileHandle(forReadingFrom: url), let b = try? h.read(upToCount: 42) else { return nil }
+        if ["dsf", "dff"].contains(url.pathExtension.lowercased()) { return DSDHeader(url)?.format ?? SoundFormat() }
+        if b.count == 42, b.starts(with: Array("fLaC".utf8)), b[4] & 127 == 0 { return flac(Data(b[8...])) }
+        var f: AudioFileID?
+        guard AudioFileOpenURL(url as CFURL, .readPermission, 0, &f) == noErr, let f else { return SoundFormat() }
+        defer { AudioFileClose(f) }
+        return of(f, url)
+    }
+
+    static func of(_ f: AudioFileID, _ url: URL) -> SoundFormat {
+        var d = AudioStreamBasicDescription(), n = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        return AudioFileGetProperty(f, kAudioFilePropertyDataFormat, &n, &d) == noErr ? SoundFormat(d, url) : SoundFormat()
+    }
+
+    /// From a FLAC file's first block, STREAMINFO.
+    static func flac(_ b: Data) -> SoundFormat {
+        SoundFormat(kind: "FLAC", rate: Int(b[10]) << 12 | Int(b[11]) << 4 | Int(b[12]) >> 4, bits: (Int(b[12] & 1) << 4 | Int(b[13]) >> 4) + 1)
+    }
+}
+
+/// "DSD256" for multiples of 2.8224 MHz, else the rate in MHz ("DSD 3.072 MHz").
+func dsdName(_ fs: Int) -> String { fs <= 0 ? "DSD" : fs % 2822400 == 0 ? "DSD\(fs / 44100)" : "DSD \(String(format: "%.3f", Double(fs) / 1e6)) MHz" }
+
+/// The start of a DSF or DFF file, which macOS doesn't read: the fields that etad's decode.c checks. Nil if it is neither.
+struct DSDHeader {
+    let format: SoundFormat, channels: Int, seconds: Double
+
+    init?(_ url: URL) {
+        guard let h = try? FileHandle(forReadingFrom: url), let b = try? h.read(upToCount: 4096), b.count >= 92 else { return nil }
+        let u = [UInt8](b)
+        func le(_ i: Int, _ n: Int) -> UInt64 { (0..<n).reduce(0) { $0 | UInt64(u[i + $1]) << (8 * $1) } }
+        func be(_ i: Int, _ n: Int) -> UInt64 { (0..<n).reduce(0) { $0 << 8 | UInt64(u[i + $1]) } }
+        var fs: UInt64 = 0, ch: UInt64 = 0, length = 0.0
+        let dsf = u.starts(with: Array("DSD ".utf8))
+        if dsf {   // fmt chunk at 28
+            ch = le(52, 4); fs = le(56, 4)
+            if fs > 0 { length = Double(le(64, 8)) / Double(fs) }
+        } else if u.starts(with: Array("FRM8".utf8)) {   // DFF: look for FS and CHNL in the first 4 KB
+            var i = 16
+            while i + 16 <= u.count {
+                let id = String(bytes: u[i..<i + 4], encoding: .ascii) ?? ""
+                if id == "FS  " { fs = be(i + 12, 4) }
+                if id == "CHNL" { ch = be(i + 12, 2) }
+                if id == "PROP" { i += 16; continue }   // step into PROP: "SND " then its sub-chunks
+                if id == "DSD ", fs > 0 { length = Double(be(i + 4, 8)) / 2 / (Double(fs) / 8) }
+                let len = Int(min(be(i + 4, 8), UInt64(u.count)))
+                i += 12 + len + (len & 1)
+            }
+        } else { return nil }
+        format = SoundFormat(kind: dsf ? "DSF" : "DFF", rate: Int(fs), bits: 1); channels = Int(ch); seconds = length
+    }
+}

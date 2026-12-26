@@ -35,6 +35,44 @@ import ImageIO
             q.playing = nil; await q.done(); check(named() == all, "and the others after the music: \(named())")
             check(Set(MusicLibrary(file: file).albums.filter { $0.look?.things != nil }.map(\.title)) == all, "and that is saved")
         }
+        do {   // an index from before songs had a format: opens as it is, and gets only that
+            let file = index.appendingPathExtension("formats"); defer { try? FileManager.default.removeItem(at: file) }
+            var old = try JSONSerialization.jsonObject(with: Data(contentsOf: index)) as! [String: Any]
+            check(["kind", "rate", "bits"].allSatisfy { (old.removeValue(forKey: $0) as? [Any])?.count == 9 }, "every song's format is saved")
+            old["date"] = (old["dated"] as! [String]).map { var st = stat(); stat($0, &st); return Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9 }   // folders this new are looked through again
+            try JSONSerialization.data(withJSONObject: old).write(to: file)
+            let q = MusicLibrary(file: file, wait: .zero); q.playing = ["/other/song.flac"]
+            nonisolated(unsafe) var read = 0; q.look = { _ in read += 1; return nil }; q.hear = { _, _ in read += 1; return nil }
+            func with() -> Set<String> { Set(q.albums.filter { !$0.format.isEmpty }.map(\.title)) }
+            check(q.albums.count == 6 && with().isEmpty, "opens an index without formats")
+            await q.done(); check(with().isEmpty, "whose songs wait while other music plays")
+            q.playing = Set(album("Blue One").songs.map(\.path)); await q.done(); check(with() == ["Blue One"], "but not those in the queue: \(with())")
+            q.playing = nil; await q.done()
+            check(Set(q.albums) == Set(l.albums) && read == 0, "and has all of them after the music, without another look at covers or listen for tempo")
+            check(Set(MusicLibrary(file: file).albums) == Set(l.albums), "and that is saved")
+        }
+        do {   // what is in the files, against what ffmpeg was told to write
+            for (t, want) in [("Blue One", "FLAC"), ("Red", "WAV"), ("Box", "ALAC"), ("Aiff", "AIFF")] { let f = album(t).songs[0].format!; check(f.kind == want && f.rate == 44100 && f.bits >= 16 && SoundFormat.read(album(t).songs[0].url) == f, "\(t): \(f.kind) \(f.label)") }
+            func file(_ name: String, _ b: [UInt8]) throws -> URL { let u = index.appendingPathExtension(name); try Data(b + [UInt8](repeating: 0, count: 200)).write(to: u); return u }
+            func le(_ n: Int, _ size: Int) -> [UInt8] { (0..<size).map { UInt8(n >> (8 * $0) & 255) } }
+            func be(_ n: Int, _ size: Int) -> [UInt8] { le(n, size).reversed() }
+            let t = { (s: String) in Array(s.utf8) }, rate = 11_289_600
+            let dsf = try file("dsf", t("DSD ") + le(28, 8) + le(0, 8) + le(0, 8) + t("fmt ") + le(52, 8) + le(1, 4) + le(0, 4) + le(2, 4) + le(2, 4) + le(rate, 4) + le(1, 4) + le(rate * 3, 8))
+            let dff = try file("dff", t("FRM8") + be(300, 8) + t("DSD ") + t("PROP") + be(42, 8) + t("SND ") + t("FS  ") + be(4, 8) + be(rate, 4) + t("CHNL") + be(10, 8) + be(2, 2) + t("SLFTSRGT") + t("DSD ") + be(rate / 8 * 2 * 3, 8))
+            let none = try file("wav", t("nothing")); defer { for u in [dsf, dff, none] { try? FileManager.default.removeItem(at: u) } }
+            for (u, kind) in [(dsf, "DSF"), (dff, "DFF")] { let h = DSDHeader(u); check(h?.format == SoundFormat(kind: kind, rate: rate, bits: 1) && h?.format.label == "DSD256" && h?.channels == 2 && h?.seconds == 3, "\(kind): \(h?.format.label ?? "-")") }
+            check(SoundFormat.read(none) == SoundFormat() && SoundFormat.read(URL(filePath: "/not/here.flac")) == nil, "no format, and no file")
+        }
+        do {   // by format
+            func on(_ id: String, _ all: [SoundFormat?], artist: String = "X", year: Int? = nil) -> Album { Album(id: id, songs: all.enumerated().map { var s = LibrarySong(path: "/\(id)/\($0)", changed: 0); s.format = $1; s.artist = artist; s.year = year; return s }, look: nil) }
+            func pcm(_ khz: Double, _ bits: Int) -> SoundFormat { SoundFormat(kind: "FLAC", rate: Int(khz * 1000), bits: bits) }
+            let best = [1024, 512, 256, 128, 64].map { SoundFormat(kind: "DSF", rate: $0 * 44100, bits: 1) } + [pcm(384, 32), pcm(192, 24), pcm(96, 24), pcm(48, 24), pcm(44.1, 24), pcm(48, 16), pcm(44.1, 16), SoundFormat(kind: "AAC", rate: 44100), SoundFormat(), nil]
+            let row = Order.format.sort(best.enumerated().map { on("\($0)", [$1]) }.reversed())
+            check(row.map(\.format) == ["DSD1024", "DSD512", "DSD256", "DSD128", "DSD64", "384 kHz / 32-bit", "192 kHz / 24-bit", "96 kHz / 24-bit", "48 kHz / 24-bit", "44.1 kHz / 24-bit", "48 kHz / 16-bit", "44.1 kHz / 16-bit", "AAC 44.1 kHz", "", ""], "by format, high to low, unknown last: \(row.map(\.format))")
+            check(on("a", [pcm(44.1, 16), pcm(96, 24), pcm(44.1, 16)]).format == "44.1 kHz / 16-bit" && on("b", [pcm(44.1, 16), pcm(96, 24), nil]).format == "96 kHz / 24-bit", "the format of most songs, else the better one")
+            check(Order.format.sort([on("a", [pcm(96, 24)], artist: "B", year: 1960), on("b", [pcm(96, 24)], artist: "A"), on("c", [pcm(96, 24)], artist: "A", year: 1970), on("d", [pcm(96, 24)], artist: "A", year: 1959)]).map(\.id) == ["d", "c", "b", "a"], "within a format by artist, then year")
+            check(Set(Strip(row, .format).at.map { Int($0 * 14) }).count == 14, "each format has the same room on the slab")
+        }
         for n in [140_000, 700_001, 1_323_000] {   // 6 s, half a minute, a minute
             let x = (0..<n).map { Float(sin(Double($0) * 0.07) * exp(-Double($0 % 9_000) / 900)) + Float.random(in: -0.02...0.02) }, frames = (n - Tempo.size) / Tempo.hop
             guard let chip = Spectra.chip else { print("skip  no graphics chip to compare"); break }
@@ -131,6 +169,8 @@ import ImageIO
         check((0..<33).allSatisfy { abs(strip.place(strip.at[$0]) - Double($0)) < 1e-9 }, "the bubble stays with its album")
         let mixed = [made("r", 1, 0), made("g", 1, 0.33), made("b", 1, 0.6)] + [Look(hue: nil, light: 1), Look(hue: nil, light: 0), nil].map { Album(id: "n", songs: [LibrarySong(path: "/n/1", changed: 0)], look: $0) }
         for o in Order.allCases { let r = o.sort(mixed + slow + fast + g), at = Strip(r, o).at; check(at.count == r.count && at == at.sorted() && at.allSatisfy { 0...1 ~= $0 }, "the slab by \(o.rawValue)") }
+        let pair = (0..<20).map { made("p\($0)", $0 < 10 ? 100 : 200, $0 < 10 ? [0.98, 0.02][$0 % 2] : 0.6) }, hues = Strip(pair, .tempo).hues(pair, 100)
+        check(hues[1].clear > 0.95 && min(hues[1].hue, 1 - hues[1].hue) < 0.01 && abs(hues[94].hue - 0.6) < 0.01 && hues[50].clear == 0, "the main colour around each place, round the wheel")
         check(Strip([], .genre).at.isEmpty && Strip([], .colour).place(0.5) == 0, "a slab with nothing in it")
         let row = Order.tempo.sort(l.albums), ids = row.map(\.id)
         l.drag(1...3, of: row, middle: 5)

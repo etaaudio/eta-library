@@ -1,4 +1,4 @@
-// The library as a row of covers to flick through, by tempo, by colour, by both or by genre. SPDX-License-Identifier: MIT
+// The library as a row of covers to flick through, by colour, by tempo, by both, by genre or by format. SPDX-License-Identifier: MIT
 import SwiftUI
 
 struct LibraryView: View {
@@ -38,7 +38,7 @@ struct LibraryView: View {
                 GeometryReader { g in row(side: min(g.size.height / 1.3, g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
                     .frame(minHeight: 150)
                 about(album).frame(maxWidth: .infinity).overlay(alignment: .bottomLeading) { if !library.chosen.isEmpty { selection } }
-                Shelves(albums: found, order: order, chosen: library.chosen, genre: order == .genre ? album.genreID : nil, middle: place) { i in
+                Shelves(albums: found, order: order, chosen: library.chosen, shelf: order.shelfID(album), middle: place) { i in
                     let id = library.nearest(i, in: found)
                     if let i = shown.firstIndex(where: { $0.id == id }) { go(Double(i), animated: false) }
                 } follow: { x in
@@ -124,11 +124,11 @@ struct LibraryView: View {
         }.lineLimit(1).padding(.horizontal, 28)
     }
 
-    /// Its colour, genre, tempo and year.
+    /// Its colour, genre, tempo and year, and by format that too.
     private func facts(_ a: Album) -> some View {
         HStack(spacing: 6) {
             if a.look?.hue != nil { CoverGlass.drop(a.look, 11) }
-            Text([a.genre.isEmpty ? order == .genre ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)].compactMap { $0 }.joined(separator: " · "))
+            Text([order == .format ? order.shelf(a) : nil, a.genre.isEmpty ? order == .genre ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)].compactMap { $0 }.joined(separator: " · "))
         }.foregroundStyle(.secondary).monospacedDigit()
     }
 
@@ -264,6 +264,8 @@ struct LibraryFolders: View {
     }
 }
 
+private extension Order { var half: Bool { self == .colour || self == .tempo } }   // of the order by both
+
 /// The library's orders on a glass slider, for the bar of a player, too: click one, or drag the glass. A double-click on Tempo or Color sorts by both, with the glass over the two.
 struct OrderSlider: View {
     @AppStorage("libraryOrder") private var order = Order.tempo
@@ -271,7 +273,7 @@ struct OrderSlider: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.accessibilityReduceTransparency) private var plain
-    private let all: [Order] = [.tempo, .colour, .genre], w: CGFloat = 68, h: CGFloat = 28
+    private let all: [Order] = [.colour, .tempo, .genre, .format], w: CGFloat = 68, h: CGFloat = 28
 
     var body: some View {
         let start = CGFloat(all.firstIndex(of: order) ?? 0) * w, place = { (by: CGFloat) in min(max(start + by, 0), CGFloat(all.count - 1) * w) }
@@ -279,7 +281,7 @@ struct OrderSlider: View {
             glass.frame(width: order == .both && moved == nil ? 2 * w : w, height: h).scaleEffect(moved == nil ? 1 : 1.06).offset(x: place(moved ?? 0))
             HStack(spacing: 0) {
                 ForEach(all) { o in
-                    Button { order = o != .genre && twice ? .both : o } label: { Text(o.rawValue).fontWeight(on(o) ? .semibold : .regular).frame(width: w, height: h).contentShape(Rectangle()) }
+                    Button { order = o.half && twice ? .both : o } label: { Text(o.rawValue).fontWeight(on(o) ? .semibold : .regular).frame(width: w, height: h).contentShape(Rectangle()) }
                         .buttonStyle(.plain).accessibilityAddTraits(on(o) ? .isSelected : [])
                 }
             }
@@ -292,7 +294,7 @@ struct OrderSlider: View {
         .accessibilityElement(children: .contain).accessibilityLabel("Sort by").accessibilityAction(named: "Tempo and Color") { order = .both }
     }
 
-    private func on(_ o: Order) -> Bool { o == order || order == .both && o != .genre }
+    private func on(_ o: Order) -> Bool { o == order || order == .both && o.half }
     private var twice: Bool { NSApp.currentEvent.map { [.leftMouseDown, .leftMouseUp].contains($0.type) && $0.clickCount == 2 } ?? false }
 
     private var glass: some View {
@@ -332,7 +334,7 @@ struct Covers: View, Animatable {
     var animatableData: Double { get { at } set { at = newValue } }
 
     var body: some View {
-        let near = max(0, Int(at) - 9)..<max(0, min(albums.count, Int(at) + 11))
+        let end = max(0, min(albums.count, Int(at) + 11)), near = min(max(0, Int(at) - 9), end)..<end   // still gliding, it can be past the end of a row that just got shorter
         ZStack {
             ForEach(near.map { (i: $0, a: albums[$0]) }, id: \.a.cover) { i, a in   // a changed cover starts anew
                 let d = Double(i) - at, c = min(max(d, -1), 1)
@@ -406,10 +408,10 @@ struct CoverGlass {
     }
 }
 
-/// The whole library as one slab of coloured glass: dense where there are many albums, clear where there are few. The bubble is where you are: drag it, and the covers follow. Click to go there; drag elsewhere to show only a stretch, and again for all.
-/// Lit: what is dragged over or chosen, else the genre you are in.
+/// The whole library as one slab of coloured glass: dense where there are many albums, clear where there are few. The bubble is where you are: drag it, and the covers follow. Click to go there; drag elsewhere to show only a stretch, and the bubble covers that; drag beside it again for all.
+/// Lit: what is dragged over or chosen, else the genre or format you are in.
 struct Shelves: View {
-    let albums: [Album], order: Order, chosen: Set<Album.ID>, genre: String?, middle: Int, go: (Int) -> Void, follow: (Double) -> Void, drag: (ClosedRange<Int>) -> Void
+    let albums: [Album], order: Order, chosen: Set<Album.ID>, shelf: String?, middle: Int, go: (Int) -> Void, follow: (Double) -> Void, drag: (ClosedRange<Int>) -> Void
     @GestureState private var marked: ClosedRange<Int>?   // while dragging beside the bubble
     @GestureState private var held: CGFloat?   // while dragging the bubble: it stays under the pointer
     @State private var grip: (from: CGPoint, bubble: Bool)?   // what this drag took hold of
@@ -420,13 +422,18 @@ struct Shelves: View {
         let strip = Strip(albums, order)
         GeometryReader { g in
             let room = max(g.size.width - 2 * end, 1), here = end + (strip.at.indices.contains(middle) ? strip.at[middle] : 0) * room
-            let at = { (x: CGFloat) in Double((x - end) / room) }
-            let bubble = { (v: DragGesture.Value) in grip.flatMap { $0.from == v.startLocation ? $0.bubble : nil } ?? (abs(v.startLocation.x - here) <= 16) }
+            let at = { (x: CGFloat) in Double((x - end) / room) }, picked = picked
+            let from = picked.map { min(end + strip.at[$0.lowerBound] * room, here) } ?? here, to = picked.map { max(end + strip.at[$0.upperBound] * room, here) } ?? here   // the bubble's middle, or its two ends
+            let bubble = { (v: DragGesture.Value) in grip.flatMap { $0.from == v.startLocation ? $0.bubble : nil } ?? (chosen.isEmpty ? abs(v.startLocation.x - here) <= 16 : from - 16...to + 16 ~= v.startLocation.x) }
             let moved = { (v: DragGesture.Value) in abs(v.translation.width) >= (bubble(v) ? 1 : 4) }
             Canvas { c, size in slab(c, CGRect(x: 0, y: 5, width: size.width, height: 22), strip) }
                 .overlay(alignment: .topLeading) {
-                    knob.scaleEffect(held == nil ? 1 : 1.12).position(x: held.map { min(max($0, end), end + room) } ?? here, y: 16)
-                        .animation(still || held != nil ? nil : .spring(duration: 0.3, bounce: 0.2), value: here).animation(still ? nil : .spring(duration: 0.2), value: held == nil)
+                    let drop = held.map { min(max($0, chosen.isEmpty ? end : from), chosen.isEmpty ? end + room : to) } ?? here, a = chosen.isEmpty && held != nil ? drop : from, b = chosen.isEmpty && held != nil ? drop : to
+                    ZStack(alignment: .topLeading) {
+                        knob(b - a + 28).scaleEffect(held != nil && a == b ? 1.12 : 1).position(x: (a + b) / 2, y: 16)
+                        CoverGlass.drop(albums.indices.contains(middle) ? albums[middle].look : nil, 14).scaleEffect(held == nil ? 1 : 1.12).position(x: drop, y: 16)
+                    }
+                    .animation(still || held != nil || marked != nil ? nil : .spring(duration: 0.3, bounce: 0.2), value: [here, from, to]).animation(still ? nil : .spring(duration: 0.2), value: held == nil)
                 }
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).updating($marked) { v, m, _ in
@@ -436,39 +443,49 @@ struct Shelves: View {
                     if moved(v) { follow(strip.place(at(v.location.x))) }
                 }.onEnded { v in
                     let x = at(v.location.x), on = bubble(v); grip = nil
-                    if !moved(v) { if !on { go(strip.album(x)) } } else if on { go(strip.album(x)) } else { follow(strip.place(x)); drag(strip.stretch(at(v.startLocation.x), x)) }
+                    if !moved(v) { if abs(v.location.x - here) > 16 { go(strip.album(x)) } } else if on { go(strip.album(x)) } else { follow(strip.place(x)); drag(strip.stretch(at(v.startLocation.x), x)) }
                 })
         }.accessibilityHidden(true)   // the covers go to every album too
     }
 
-    /// Clear glass with a drop of the middle cover's colour.
-    private var knob: some View {
-        CoverGlass.drop(albums.indices.contains(middle) ? albums[middle].look : nil, 14).frame(width: 28, height: 28)
+    /// What is dragged over or chosen, from the first to the last.
+    private var picked: ClosedRange<Int>? {
+        if let marked { return marked }
+        guard !chosen.isEmpty, let a = albums.firstIndex(where: { chosen.contains($0.id) }), let b = albums.lastIndex(where: { chosen.contains($0.id) }) else { return nil }
+        return a...b
+    }
+
+    /// Clear glass, the clearer the wider: the colours under it are what is chosen.
+    private func knob(_ width: CGFloat) -> some View {
+        let tint = width > 40 ? 0.04 : 0.18
+        return Color.clear.frame(width: width, height: 28)
             .background {
-                if #available(macOS 26, *) { Color.white.opacity(0.18).clipShape(Circle()).glassEffect(.clear, in: Circle()) } else { Circle().fill(.regularMaterial) }
+                if #available(macOS 26, *) { Color.white.opacity(tint).clipShape(Capsule()).glassEffect(.clear, in: Capsule()) } else if width > 40 { Capsule().fill(.white.opacity(0.12)) } else { Capsule().fill(.regularMaterial) }
             }
-            .overlay { Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.95), .white.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5) }
+            .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.95), .white.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5) }
             .shadow(color: .black.opacity(0.3), radius: 3, y: 1.5)
     }
 
     private func slab(_ c: GraphicsContext, _ r: CGRect, _ strip: Strip) {
         let n = 160, crowd = strip.crowd(n), glass = CoverGlass(c.environment), shape = Path(roundedRect: r, cornerRadius: 8, style: .continuous)
-        var some = marked
-        if some == nil { let lit = albums.indices.filter { chosen.isEmpty ? albums[$0].genreID == genre : chosen.contains(albums[$0].id) }; if (genre != nil || !chosen.isEmpty), let a = lit.first, let b = lit.last { some = a...b } }
+        var some = picked
+        if some == nil, let shelf, let a = albums.firstIndex(where: { order.shelfID($0) == shelf }), let b = albums.lastIndex(where: { order.shelfID($0) == shelf }) { some = a...b }
         let lit = some.map { strip.at[$0.lowerBound] - 0.5 / Double(n)...strip.at[$0.upperBound] + 0.5 / Double(n) }
-        let one = albums.indices.contains(middle) ? albums[middle].look : nil   // by tempo or genre all of it has the middle cover's colour: a mix of all would be mud
-        func colours(_ most: Double) -> GraphicsContext.Shading {
+        var one = albums.indices.contains(middle) ? albums[middle].look : nil   // by tempo, genre or format all of it has the middle cover's colour, and faintly over it the main colour of the albums around each place: a plain mix would be mud
+        if let l = one, l.hue == nil { one?.light = c.environment.colorScheme == .dark ? max(l.light, 0.7) : min(l.light, 0.3) }   // a black cover would hide on a dark window
+        func colours(_ most: Double, _ own: [(hue: Double, clear: Double)]? = nil) -> GraphicsContext.Shading {
             .linearGradient(Gradient(stops: (0..<n).map { i in
                 let x = (Double(i) + 0.5) / Double(n)
-                let look = order != .colour ? one : x < 0.88 ? Look(hue: (x / 0.86 + 23.0 / 24).truncatingRemainder(dividingBy: 1), light: 0) : Look(hue: nil, light: min(max(1 - (x - 0.9) / 0.09, 0), 1))
-                let dim = lit.map { $0.contains(x) ? 1 : 0.3 } ?? 1
-                return .init(color: glass.ink(look).opacity(most * pow(crowd[i], 0.5) * dim), location: x)
+                let look = own.map { Look(hue: $0[i].hue, light: 0) } ?? (order != .colour ? one : x < 0.88 ? Look(hue: (x / 0.86 + 23.0 / 24).truncatingRemainder(dividingBy: 1), light: 0) : Look(hue: nil, light: min(max(1 - (x - 0.9) / 0.09, 0), 1)))
+                let dim = lit.map { $0.contains(x) ? 1 : own == nil ? 0.3 : 0.6 } ?? 1
+                return .init(color: glass.ink(look).opacity(most * (own?[i].clear ?? 1) * pow(crowd[i], 0.5) * dim), location: x)
             }), startPoint: CGPoint(x: r.minX + end, y: 0), endPoint: CGPoint(x: r.maxX - end, y: 0))
         }
         func down(_ stops: [Gradient.Stop]) -> GraphicsContext.Shading { .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: 0, y: r.minY), endPoint: CGPoint(x: 0, y: r.maxY)) }
         c.drawLayer { l in l.addFilter(.blur(radius: 3)); l.fill(Path(roundedRect: r.insetBy(dx: 3, dy: 2).offsetBy(dx: 0, dy: 4), cornerRadius: 8), with: colours(0.6)) }   // its light on the ground
         c.fill(shape, with: .color(.white.opacity(0.08)))   // clear glass
         c.fill(shape, with: colours(0.96))
+        if order != .colour, !albums.isEmpty { c.drawLayer { l in l.clip(to: shape); l.addFilter(.blur(radius: 12)); l.fill(Path(r.insetBy(dx: -24, dy: -24)), with: colours(0.6, strip.hues(albums, n))) } }
         c.fill(shape, with: down([.init(color: .white.opacity(0.3), location: 0), .init(color: .white.opacity(0.07), location: 0.45), .init(color: .clear, location: 0.6), .init(color: .white.opacity(0.2), location: 1)]))
         c.stroke(Path(roundedRect: r.insetBy(dx: 0.4, dy: 0.4), cornerRadius: 8, style: .continuous), with: down([.init(color: .white.opacity(0.8), location: 0), .init(color: .white.opacity(0.15), location: 0.6), .init(color: .white.opacity(0.35), location: 1)]), lineWidth: 0.8)
     }
