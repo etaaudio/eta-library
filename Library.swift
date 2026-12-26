@@ -7,7 +7,7 @@ import AVFoundation
 import Vision
 
 extension LibrarySong {
-    static let kinds: Set<String> = ["flac", "m4a", "alac", "wav", "wave", "aif", "aiff", "aifc", "caf", "dsf", "dff"]   // what ETA Player plays
+    static let kinds: Set<String> = ["flac", "m4a", "alac", "wav", "wave", "aif", "aiff", "aifc", "caf", "dsf", "dff", "mp3", "aac"]   // what ETA Player plays
 
     /// The song's tags and length.
     static func read(_ url: URL, changed: Double) async -> LibrarySong {
