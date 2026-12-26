@@ -27,6 +27,12 @@ test: core-test $(PARTS) tests/library_test.swift $(CORE)
 	sh tests/make_music.sh build/music
 	build/library_test build/music
 
+# How long loading and saving the index takes. INDEX=<file> for another than this Mac's own.
+index-bench: $(PARTS) tests/index_bench.swift $(CORE)
+	@mkdir -p build
+	$(SWIFT) -O $^ -o build/index_bench
+	build/index_bench $(if $(INDEX),"$(INDEX)")
+
 # The C alone, on Linux too.
 core-test:
 	@mkdir -p build
@@ -36,4 +42,4 @@ core-test:
 clean:
 	rm -rf build
 
-.PHONY: app test core-test clean
+.PHONY: app test index-bench core-test clean
