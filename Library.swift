@@ -528,11 +528,20 @@ private final class First<T>: @unchecked Sendable {
     // Where the view is, so that it is there again after another one took its place.
     @Published var query = ""
     var picked: Album.ID?   // the album you went to: stays in the middle when the order changes
+    @Published var opened: Album.ID?   // the album shown by itself; none: the covers
     @Published private(set) var asked = 0
     @Published var chosen: Set<Album.ID> = []   // the albums selected on the strip; none: all of them show
 
-    /// Goes to this album, as soon as it is read.
-    func show(_ id: Album.ID) { query = ""; chosen = []; picked = id; asked += 1 }
+    /// Opens this album; a new one goes to the middle of the covers, as soon as it is read.
+    func show(_ id: Album.ID) { query = ""; chosen = []; picked = id; opened = albums.contains { $0.id == id } ? id : nil; asked += 1 }
+
+    /// The one album here that all of these are: its folder, or songs of it. Nil for anything new, and for several albums.
+    func album(of urls: [URL]) -> Album.ID? {
+        let paths = urls.map(Self.real), here = { (s: String, p: String) in s == p || Self.inside(s, p) }
+        guard paths.allSatisfy({ p in kept.folders.contains { here(p, $0) } }) else { return nil }
+        let hit = albums.filter { $0.songs.contains { s in paths.contains { here(s.path, $0) } } }
+        return hit.count == 1 && paths.allSatisfy { p in hit[0].songs.contains { here($0.path, p) } } ? hit[0].id : nil
+    }
 
     /// A drag along the strip selects this stretch of the row; with a selection, it undoes that instead. Stays as near as it can to number `middle`.
     func drag(_ stretch: ClosedRange<Int>, of row: [Album], middle: Int) {
@@ -615,8 +624,7 @@ private final class First<T>: @unchecked Sendable {
     }
 
     func add(_ urls: [URL]) {
-        // The real path, not a link's: the songs are found under it, and are looked for there while the folder is away.
-        for p in urls.map({ u in realpath(u.path, nil).map { defer { free($0) }; return String(cString: $0) } ?? u.path }) where !kept.folders.contains(where: { $0 == p || Self.inside(p, $0) }) {
+        for p in urls.map(Self.real) where !kept.folders.contains(where: { $0 == p || Self.inside(p, $0) }) {
             kept.folders.removeAll { Self.inside($0, p) }   // now part of the new one
             kept.folders.append(p)
         }
@@ -665,6 +673,8 @@ private final class First<T>: @unchecked Sendable {
         }
     }
 
+    /// The real path, not a link's: the songs are found under it, and are looked for there while the folder is away.
+    nonisolated static func real(_ u: URL) -> String { realpath(u.path, nil).map { defer { free($0) }; return String(cString: $0) } ?? u.path }
     nonisolated static func inside(_ path: String, _ folder: String) -> Bool { path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/") }
 
     private func look() async {
