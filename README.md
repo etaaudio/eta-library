@@ -1,6 +1,6 @@
 # eta-library
 
-The music library for ETA's players: your albums as a row of covers to flick through, sorted by tempo, by color or by both, with a
+The music library for ETA's players: your albums as a row of covers to flick through, sorted by tempo, by color, by both or by genre, with a
 search that looks through every tag.
 
 **Status (2026-12-25):** new. Part of [ETA Player](https://github.com/etaaudio/ETA) on the Mac from its next version on; also runs as a small app of its own.
@@ -20,9 +20,12 @@ This app plays through macOS, so not bit-perfect.
     can be half or double the tempo you would tap.
 *   **Color**: round the color wheel by the cover's strongest color, then white, grey and black covers.
 *   **Tempo + Color**: shelves of 10 BPM, each by color.
+*   **Genre**: A to Z, each by artist. From the genre tags: the one most of the album's songs have, and the first of "Jazz; Fusion".
+    "Hip-Hop" and "hip hop" are one genre. Albums without the tag come last.
 
 The strip below the covers is the whole library: each line has its cover's color, and is higher the faster the album is.
 Click it to go there. Drag along it to show only those albums; drag again, or click ✕, to show all of them.
+In the Genre order, the genre you are in is lit.
 
 ## Search
 

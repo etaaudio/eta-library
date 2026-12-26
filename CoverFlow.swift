@@ -1,4 +1,4 @@
-// The library as a row of covers to flick through, by tempo, by colour or by both. SPDX-License-Identifier: MIT
+// The library as a row of covers to flick through, by tempo, by colour, by both or by genre. SPDX-License-Identifier: MIT
 import SwiftUI
 
 struct LibraryView: View {
@@ -32,7 +32,7 @@ struct LibraryView: View {
                 GeometryReader { g in row(side: min(g.size.height / 1.3, g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
                     .frame(minHeight: 150)
                 about(album).frame(maxWidth: .infinity).overlay(alignment: .bottomLeading) { if !library.chosen.isEmpty { selection } }
-                Shelves(albums: found, chosen: library.chosen, middle: place) { i in
+                Shelves(albums: found, chosen: library.chosen, genre: order == .genre ? album.genreID : nil, middle: place) { i in
                     let id = library.nearest(i, in: found)
                     if let i = shown.firstIndex(where: { $0.id == id }) { go(Double(i), animated: false) }
                 } drag: { library.drag($0, of: found, middle: place) }
@@ -116,7 +116,7 @@ struct LibraryView: View {
             Text(a.artist).font(.title3)
             HStack(spacing: 6) {
                 if let hue = a.look?.hue { Circle().fill(Color(hue: hue, saturation: 0.75, brightness: 0.85)).frame(width: 9, height: 9) }
-                Text([a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)].compactMap { $0 }.joined(separator: " · "))
+                Text([a.genre.isEmpty ? order == .genre ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)].compactMap { $0 }.joined(separator: " · "))
             }.font(.callout).foregroundStyle(.secondary).monospacedDigit()
         }.lineLimit(1).padding(.horizontal, 28)
     }
@@ -243,8 +243,9 @@ struct CoverArt: View {
 }
 
 /// Every album as a line: its cover's colour, higher the faster it is. Click to go there, drag to show only a stretch, drag again for all.
+/// Lit: what is dragged over or chosen, else the genre you are in.
 struct Shelves: View {
-    let albums: [Album], chosen: Set<Album.ID>, middle: Int, go: (Int) -> Void, drag: (ClosedRange<Int>) -> Void
+    let albums: [Album], chosen: Set<Album.ID>, genre: String?, middle: Int, go: (Int) -> Void, drag: (ClosedRange<Int>) -> Void
     @GestureState private var marked: ClosedRange<Int>?   // while dragging
 
     var body: some View {
@@ -255,7 +256,7 @@ struct Shelves: View {
                     let h = size.height * (a.bpm.map { min(max(($0 - 50) / 130, 0.15), 1) * 0.8 } ?? 0.08)
                     let x = left + w * CGFloat(i), line = CGRect(x: x, y: size.height - h - 5, width: max(w - (w > 3 ? 1.5 : 0), 0.5), height: h)
                     let ink = a.look.map { l in l.hue.map { Color(hue: $0, saturation: 0.7, brightness: 0.85) } ?? Color(white: 0.25 + 0.65 * l.light) } ?? Color.gray
-                    let lit = marked?.contains(i) ?? (chosen.isEmpty ? nil : chosen.contains(a.id))
+                    let lit = marked?.contains(i) ?? (chosen.isEmpty ? genre.map { $0 == a.genreID } : chosen.contains(a.id))
                     c.fill(Path(line), with: .color(ink.opacity(lit.map { $0 ? 1 : 0.2 } ?? (i == middle ? 1 : 0.7))))
                     if i == middle { c.fill(Path(ellipseIn: CGRect(x: line.midX - 2, y: size.height - 4, width: 4, height: 4)), with: .color(.primary)) }
                 }
