@@ -50,7 +50,7 @@ struct LibraryView: View {
                 songs(album).padding(.horizontal, 14).padding(.top, 8).frame(minHeight: 70, idealHeight: 170, maxHeight: 190)
             } else { empty.frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
-        .overlay(alignment: .topLeading) { if !field, opened == nil, !query.isEmpty || library.doing != nil { top.fixedSize().background(.regularMaterial, in: Capsule()).padding(.leading, 28).padding(.top, 4) } }
+        .overlay(alignment: .topLeading) { if !field, opened == nil, !query.isEmpty { top.fixedSize().background(.regularMaterial, in: Capsule()).padding(.leading, 28).padding(.top, 4) } }
         .background { floor.ignoresSafeArea() }
         .task(id: album?.look) {
             if ground != nil { try? await Task.sleep(for: .seconds(0.3)) }   // the next cover starts this anew
@@ -93,7 +93,6 @@ struct LibraryView: View {
             .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color: format:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959") }
             if field { OrderSlider() }
             if field { LibraryFolders(library: library, removed: removed).menuStyle(.borderlessButton).fixedSize() }
-            if let d = library.doing { ProgressView().controlSize(.small); Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
             if field { Spacer(minLength: 0) }
         }.padding(.horizontal, field ? 28 : 6).padding(.vertical, field ? 12 : 3)
     }
@@ -219,7 +218,7 @@ struct LibraryView: View {
     @ViewBuilder private var empty: some View {
         if library.folders.isEmpty {
             ContentUnavailableView { Label("No music yet", systemImage: "square.stack") } description: { Text("Add the folder your music is in, on this Mac or on a NAS.") } actions: { Button("Add Folder…") { LibraryFolders(library: library).choose() } }
-        } else if !query.isEmpty { ContentUnavailableView.search(text: query) } else if library.doing == nil {
+        } else if !query.isEmpty { ContentUnavailableView.search(text: query) } else if let d = library.doing { ProgressView(d) } else {
             ContentUnavailableView("No music found", systemImage: "square.stack", description: Text("The library reads FLAC, ALAC, WAV, AIFF, CAF, DSF and DFF files."))
         }
     }
@@ -289,13 +288,21 @@ struct LibraryView: View {
 
 }
 
-/// The library's folders, to add, read again and remove: for the bar of a player with a SearchBubble, too.
+/// The library's folders, to add, read again and remove: for the bar of a player with a SearchBubble, too. A wheel beside it says that the library is busy, the menu with what.
 struct LibraryFolders: View {
     @ObservedObject var library: MusicLibrary
     var removed: ((String) -> Void)?
 
     var body: some View {
+        HStack(spacing: 6) {
+            if library.doing != nil { ProgressView().controlSize(.small).padding(.leading, 6).help(library.doing ?? "") }
+            menu
+        }
+    }
+
+    private var menu: some View {
         Menu {
+            if let d = library.doing { Section { Text(d) } }
             Button("Add Folder…") { choose() }
             Button("Look for Changed Files") { library.scan(everyFile: true) }.disabled(library.folders.isEmpty)
             Button("Read Everything Again") { library.scan(again: true) }.disabled(library.folders.isEmpty)
