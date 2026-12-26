@@ -120,6 +120,20 @@ import ImageIO
         try kept.write(to: tagged); l.scan(everyFile: true); await l.done()
         check(l.albums.count == 6, "all as before")
 
+        // The index of ETA Player 1.2.6, with an object for each song, and the new one next to it.
+        struct Old: Codable { var folders: [String], songs: [String: LibrarySong], looks: [String: Look], dates: [String: Double]? }
+        let full = LibrarySong(path: "/away/1.flac", changed: 1.5, title: "t", artist: "a", album: "b", albumArtist: "c", genre: "g", composer: "k", year: 1999, track: 3, seconds: 61.25, bpm: 120.5, heard: true), bare = LibrarySong(path: "/away/é/2.flac", changed: 2)
+        let dir = index.appendingPathExtension("old"), before = dir.appending(path: "index.json"), after = dir.appending(path: "library.json")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: dir) }
+        let was = try JSONEncoder().encode(Old(folders: ["/away"], songs: [full.path: full, bare.path: bare], looks: [full.albumID: Look(hue: 0.5, light: 0.25)], dates: ["/away": 5]))
+        try was.write(to: before)
+        let o = MusicLibrary(file: after, wait: .zero), had = Set(o.albums); await o.done()
+        check(Set(had.flatMap(\.songs)) == [full, bare] && had.contains { $0.look?.hue == 0.5 }, "opens the index of ETA Player 1.2.6")
+        check(try Data(contentsOf: before) == was, "and leaves it as it was, for that version")
+        try Data().write(to: before)   // now only the new one has them
+        let now = try JSONSerialization.jsonObject(with: Data(contentsOf: after)) as! [String: Any], reopened = MusicLibrary(file: after)
+        check(now["dated"] as? [String] == ["/away"] && Set(reopened.albums) == had && reopened.folders == ["/away"], "saves it anew at the first look, with every field")
+
         let calm = MusicLibrary(file: index, wait: .seconds(1)); try await Task.sleep(for: .seconds(0.5))
         check(calm.albums.count == 6 && calm.doing == nil && calm.missing.isEmpty, "opens without looking at the folders")
         calm.scan(); let asked = Date(); await calm.done()
