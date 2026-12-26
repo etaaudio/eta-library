@@ -29,6 +29,9 @@ The strip below the covers is the whole library: each line has its cover's color
 Click it to go there. Drag along it to show only those albums, with the covers following the cursor; drag again, or click ✕, to show all of them.
 In the Genre order, the genre you are in is lit.
 
+Click the middle cover, or press Return, to open the album: its songs, and a button to play it. Click beside it, or press Escape, to go back to the covers.
+Dropping an album that is in the library already, its folder or its songs, opens it too.
+
 ## Search
 
 Every word must be in the song's title, artist, album, genre, composer, year or file name; capitals and accents don't matter.
