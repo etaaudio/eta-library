@@ -59,7 +59,7 @@ struct LibraryView: View {
         .onChange(of: library.query) { sort() }
         .onChange(of: library.asked) { sort() }
         .onChange(of: library.chosen) { sort() }
-        .onChange(of: album?.id) { picks = [] }
+        .onChange(of: album?.id) { picks = []; near() }
         .dropDestination(for: URL.self) { urls, _ in
             let dirs = urls.filter(\.hasDirectoryPath)
             if let id = library.album(of: urls) { if !dirs.isEmpty { library.add(dirs) }; library.show(id); return true }   // here already: opens
@@ -231,7 +231,11 @@ struct LibraryView: View {
         shown = library.narrow(found)
         at = Double(shown.firstIndex { $0.id == library.picked } ?? 0)   // not found in this search: the first, and back to it afterwards
         if library.opened != nil, opened == nil { library.opened = nil }
+        near()
     }
+
+    /// Tells the library what is on screen, from the middle out.
+    private func near() { library.near = (max(middle - 9, 0)..<max(min(middle + 10, shown.count), max(middle - 9, 0))).sorted { abs($0 - middle) < abs($1 - middle) }.map { shown[$0].id } }
 
     /// Over the covers, two fingers or a wheel move the row; it comes to rest on a cover.
     private func scrolled(_ e: NSEvent) -> Bool {
@@ -431,20 +435,20 @@ struct Shelves: View {
             let at = { (x: CGFloat) in Double((x - end) / room) }, picked = picked
             let from = picked.map { min(end + strip.at[$0.lowerBound] * room, here) } ?? here, to = picked.map { max(end + strip.at[$0.upperBound] * room, here) } ?? here   // the bubble's middle, or its two ends
             // By genre or format the bubble is as long as the one it is in. In the hand it reaches into the next one before the dot is there, whichever way it goes, and then draws its other end after it.
-            let shelf = { (x: CGFloat, loose: Bool) -> (CGFloat, CGFloat)? in
+            let ends = { (x: CGFloat, loose: Bool) -> (CGFloat, CGFloat)? in
                 let n = CGFloat(strip.shelves.count), wide = room / max(n, 1), i = min(max(((x - end) / wide).rounded(.down), 0), n - 1), part = (x - end) / wide - i, reach = 0.35
                 if n < 2 || wide < 44 { return nil }
                 let a = i > 0 && loose ? i - max(1 - part / reach, 0) : i, b = i < n - 1 && loose ? i + 1 + max(1 - (1 - part) / reach, 0) : i + 1
                 return (end + a * wide + 14 - end * max(1 - a, 0), end + b * wide - 14 + end * max(b - n + 1, 0))
             }
             let bubble = { (v: DragGesture.Value) in
-                let (a, b) = chosen.isEmpty ? shelf(here, false) ?? (here, here) : (from, to)
+                let (a, b) = chosen.isEmpty ? ends(here, false) ?? (here, here) : (from, to)
                 return grip.flatMap { $0.from == v.startLocation ? $0.bubble : nil } ?? (a - 16...b + 16 ~= v.startLocation.x)
             }
             let moved = { (v: DragGesture.Value) in abs(v.translation.width) >= (bubble(v) ? 1 : 4) }
             Canvas { c, size in slab(c, CGRect(x: 0, y: 5, width: size.width, height: 22), strip) }
                 .overlay(alignment: .topLeading) {
-                    let drop = held.map { min(max($0, chosen.isEmpty ? end : from), chosen.isEmpty ? end + room : to) } ?? here, (a, b) = picked != nil ? (from, to) : shelf(drop, held != nil) ?? (drop, drop)
+                    let drop = held.map { min(max($0, chosen.isEmpty ? end : from), chosen.isEmpty ? end + room : to) } ?? here, (a, b) = picked != nil ? (from, to) : ends(drop, held != nil) ?? (drop, drop)
                     ZStack(alignment: .topLeading) {
                         knob(b - a + 28).scaleEffect(held != nil && a == b ? 1.12 : 1).position(x: (a + b) / 2, y: 16)
                         CoverGlass.drop(albums.indices.contains(middle) ? albums[middle].look : nil, 14).scaleEffect(held == nil ? 1 : 1.12).position(x: drop, y: 16)

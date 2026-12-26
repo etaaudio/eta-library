@@ -12,13 +12,14 @@ struct SoundFormat: Codable, Hashable {
     var label: String {
         if bits == 1 { return dsdName(rate) }
         if kind.isEmpty || rate <= 0 { return "" }
-        let khz = "\((Double(rate) / 1000).formatted(.number.precision(.fractionLength(0...1)).grouping(.never).locale(Locale(identifier: "en_US")))) kHz"
+        let n = (rate + 50) / 100, khz = "\(n / 10)\(n % 10 == 0 ? "" : ".\(n % 10)") kHz"   // no number formatter: for a large library that takes as long as all the rest
         return bits > 0 ? "\(khz) / \(bits)-bit" : "\(kind) \(khz)"
     }
 
     /// Where it stands in the library: "DSD256" and the like, "Hi-Res" for lossless above 48 kHz or 16 bits, "CD", "Other"; empty: not known.
     var section: String {
-        if bits == 1 || label.isEmpty { return label }
+        if bits == 1 { return label }
+        if kind.isEmpty || rate <= 0 { return "" }
         return bits == 0 ? "Other" : rate > 48000 || bits > 16 ? "Hi-Res" : bits == 16 && rate >= 44100 ? "CD" : "Other"
     }
 
