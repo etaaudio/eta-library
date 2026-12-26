@@ -53,7 +53,7 @@ struct SearchBubble: View {
             Image(systemName: "magnifyingglass").font(.title2.weight(.semibold))
             ForEach(Array(boxes.enumerated()), id: \.offset) { i, b in
                 Button { library.query = boxes.enumerated().filter { $0.offset != i }.map(\.element).joined() + text; typing = true } label: {
-                    Text(b.trimmingCharacters(in: .whitespaces)).lineLimit(1).padding(.horizontal, 8).frame(height: 26).background(.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+                    Text(Search.shown(b)).lineLimit(1).padding(.horizontal, 8).frame(height: 26).background(.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
                 }.help("Remove").accessibilityLabel("Remove \(b)")
             }
             TextField("Search", text: Binding { text } set: { library.query = head + $0 }, prompt: Text(boxes.isEmpty ? "Songs, artists, colors…" : "")).textFieldStyle(.plain).font(.title3).focused($typing)
