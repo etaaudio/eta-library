@@ -12,22 +12,27 @@ struct SoundFormat: Codable, Hashable {
     var label: String {
         if bits == 1 { return dsdName(rate) }
         if kind.isEmpty || rate <= 0 { return "" }
-        let n = (rate + 50) / 100, khz = "\(n / 10)\(n % 10 == 0 ? "" : ".\(n % 10)") kHz"   // no number formatter: for a large library that takes as long as all the rest
         return bits > 0 ? "\(khz) / \(bits)-bit" : "\(kind) \(khz)"
     }
 
-    /// Where it stands in the library: "DSD256" and the like, "Hi-Res" for lossless above 48 kHz or 16 bits, "CD", "Other"; empty: not known.
-    var section: String {
+    private var khz: String { let n = (rate + 50) / 100; return "\(n / 10)\(n % 10 == 0 ? "" : ".\(n % 10)") kHz" }   // no number formatter: for a large library that takes as long as all the rest
+
+    /// Where it stands in the library, by its sample rate: "DSD256", "96 kHz", and "Other" for MP3 and the like; empty: not known.
+    var section: String { bits == 1 ? label : kind.isEmpty || rate <= 0 ? "" : bits == 0 ? "Other" : khz }
+
+    /// What `format:` calls it: "DSD256" and the like, "Hi-Res" for lossless above 48 kHz or 16 bits, "CD", "Other"; empty: not known.
+    var quality: String {
         if bits == 1 { return label }
         if kind.isEmpty || rate <= 0 { return "" }
         return bits == 0 ? "Other" : rate > 48000 || bits > 16 ? "Hi-Res" : bits == 16 && rate >= 44100 ? "CD" : "Other"
     }
 
-    /// Higher is better: by section, then by rate, then by bits.
-    var worth: Double { (bits == 1 ? 3e12 : ["Hi-Res": 2e12, "CD": 1e12][section] ?? (bits > 0 ? 1e11 : 0)) + Double(rate) * 100 + Double(bits) }
+    /// Higher comes first: DSD above everything, then lossless, then MP3 and the like. In each by sample rate, then by type, and by bits last.
+    var worth: Double { (bits == 1 ? 2e13 : bits > 0 ? 1e13 : 0) + Double(rate) * 1e4 + Double(Self.kinds.count - (Self.kinds.firstIndex(of: kind) ?? Self.kinds.count)) * 100 + Double(bits) }
+    private static let kinds = ["DSF", "DFF", "FLAC", "ALAC", "WAV", "AIFF", "CAF"]
 
-    /// Does `format:` with this find it? The start of its section or its type: "dsd", "hires", "flac".
-    func fits(_ v: String) -> Bool { let v = Self.bare(v); return [section, kind].contains { Self.bare($0).hasPrefix(v) } }
+    /// Does `format:` with this find it? The start of its quality or its type: "dsd", "hires", "flac".
+    func fits(_ v: String) -> Bool { let v = Self.bare(v); return [quality, kind].contains { Self.bare($0).hasPrefix(v) } }
     private static func bare(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
 
     /// What `format:` lists, high to low: DSD by its rate, then these.

@@ -25,7 +25,7 @@ struct Album: Identifiable, Hashable {
     var title: String, artist: String, songs: [LibrarySong], look: Look?
     var bpm: Double?, heard = false
     var genre = "", genreID = ""   // the ID is for shelves: "Hip-Hop", "hip hop" and "HipHop" stand together
-    var format = "", section = "", worth = -1.0   // "96 kHz / 24-bit", "Hi-Res"; see SoundFormat
+    var format = "", kind = "", section = "", worth = -1.0   // "96 kHz / 24-bit", "FLAC", "96 kHz"; see SoundFormat
     var text: [String] = []   // for each song, what a search looks through
 
     init(id: String, songs: [LibrarySong], look: Look?) {
@@ -44,8 +44,8 @@ struct Album: Identifiable, Hashable {
         if let most = count.values.max(), let g = genres.first(where: { count[$0.1] == most }) { (genre, genreID) = g }
         // The format most of its songs have; of two as frequent, the better one.
         func most(_ f: [SoundFormat], _ k: (SoundFormat) -> String) -> [SoundFormat] { Dictionary(grouping: f, by: k).values.max { ($0.count, $0[0].worth) < ($1.count, $1[0].worth) } ?? [] }
-        if let f = self.songs[0].format, self.songs.allSatisfy({ $0.format == f }) { if !f.section.isEmpty { (format, section, worth) = (f.label, f.section, f.worth) } } else   // nearly always, and quicker
-        if let f = most(most(self.songs.compactMap(\.format).filter { !$0.label.isEmpty }, \.section), \.label).first { (format, section, worth) = (f.label, f.section, f.worth) }
+        if let f = self.songs[0].format, self.songs.allSatisfy({ $0.format == f }) { if !f.section.isEmpty { (format, kind, section, worth) = (f.label, f.kind, f.section, f.worth) } } else   // nearly always, and quicker
+        if let f = most(most(most(self.songs.compactMap(\.format).filter { !$0.label.isEmpty }, \.section), \.kind), \.label).first { (format, kind, section, worth) = (f.label, f.kind, f.section, f.worth) }
         var known: [String: String] = [:]   // most songs of an album share these
         func plain(_ s: String) -> String { if let p = known[s] { return p }; let p = Search.plain(s); known[s] = p; return p }
         text = self.songs.map { [Search.plain($0.title), plain($0.artist), plain($0.album), plain($0.albumArtist), plain($0.genre), plain($0.composer), $0.year.map(String.init) ?? "", Search.plain($0.name)].joined(separator: "\n") }
@@ -334,7 +334,7 @@ extension Search {
                 .map { h in var h = h; h.look = Look.names.firstIndex(of: h.label.lowercased()).map { Look.samples[$0] }; return h }
         case "cover": return count { a in (a.look?.things ?? []).filter { (" " + $0).contains(" " + v) }.map { ($0, $0.prefix(1).uppercased() + $0.dropFirst(), $0) } }
         case "format":
-            return count { a in Set(a.songs.compactMap(\.format).flatMap { [$0.section, $0.kind] }).filter { SoundFormat.rank($0) < .infinity && (v.isEmpty || SoundFormat(kind: $0).fits(v)) }.map { ($0, $0, $0.lowercased()) } }.sorted { SoundFormat.rank($0.label) < SoundFormat.rank($1.label) }
+            return count { a in Set(a.songs.compactMap(\.format).flatMap { [$0.quality, $0.kind] }).filter { SoundFormat.rank($0) < .infinity && (v.isEmpty || SoundFormat(kind: $0).fits(v)) }.map { ($0, $0, $0.lowercased()) } }.sorted { SoundFormat.rank($0.label) < SoundFormat.rank($1.label) }
         case "genre": return count { a in v.isEmpty || plain(a.genre).contains(v) ? [(a.genreID, a.genre, a.genre)] : [] }
         case "artist": return names { [$0.artist] + $0.songs.map(\.artist) }
         case "composer": return names { $0.songs.map(\.composer) }
@@ -375,7 +375,7 @@ enum Order: String, CaseIterable, Identifiable {
         return self == .tempo ? t : self == .colour ? c : "\(t) · \(c)"
     }
 
-    /// Both: shelves of 10 BPM, each by colour. Genre: A to Z, each by artist. Format: DSD, Hi-Res, CD, the best first, each by artist, then year. What isn't known comes last.
+    /// Both: shelves of 10 BPM, each by colour. Genre: A to Z, each by artist. Format: DSD, then lossless, the highest sample rate first, then by type, then by bits, each by artist, then year. What isn't known comes last.
     func sort(_ albums: [Album]) -> [Album] {
         func key(_ a: Album) -> (Double, Double, String, String, String, String) {
             if self == .genre { return (a.genreID.isEmpty ? 1 : 0, 0, a.genreID, a.artist, a.title, a.id) }
