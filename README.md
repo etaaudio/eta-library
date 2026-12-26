@@ -29,13 +29,19 @@ Every word must be in the song's title, artist, album, genre, composer, year or 
 Fields narrow it down: `artist:"miles davis"` `title:` `album:` `genre:` `composer:` `year:1959` `year:1970-1979` `bpm:118-126` `bpm:>140`
 `color:blue` (red, orange, yellow, green, cyan, blue, purple, pink, white, grey, black).
 
+## Reading a NAS
+
+Albums show with their covers while the folder is still being read. Many files are read at once, and one that doesn't answer for
+30 seconds is left for the next time. When the NAS is off or stops answering, everything found before stays. The thumbnails, recycle
+bins and snapshots that Synology and QNAP keep in a share are left out.
+
 ## Not yet
 
 DSD files have no tempo or length here: macOS can't decode them, and their BPM tags aren't read.
 
 ## For programmers
 
-`Library.swift` (reading, search, order), `Tempo.swift` (listening) and `CoverFlow.swift` (the view), to compile into the player:
+`Library.swift` (reading, search, order), `FolderScan.swift` (many files at once), `FLACHeader.swift` (tags and cover), `Tempo.swift` (listening) and `CoverFlow.swift` (the view), to compile into the player:
 
 ```swift
 @StateObject var library = MusicLibrary()

@@ -61,7 +61,12 @@ extension LibrarySong {
     static func read(_ url: URL, changed: Double) async -> LibrarySong {
         var s = LibrarySong(path: url.path, changed: changed)
         let named = DSDTags.fromName(url)
-        if ["dsf", "dff"].contains(url.pathExtension.lowercased()) {   // ponytail: no tempo, year or length for DSD, DSDTags doesn't read them
+        if url.pathExtension.lowercased() == "flac", let h = FLACHeader(url) {
+            let t = { (k: String) in h.tags[k] ?? "" }
+            s.seconds = h.seconds; s.title = t("TITLE"); s.artist = t("ARTIST"); s.album = t("ALBUM"); s.genre = t("GENRE"); s.composer = t("COMPOSER")
+            s.albumArtist = h.tags["ALBUMARTIST"] ?? t("ALBUM ARTIST"); s.year = Int((h.tags["DATE"] ?? t("YEAR")).prefix(4))
+            s.track = Int(t("TRACKNUMBER").prefix { $0.isNumber }); s.bpm = tempo(h.tags["BPM"] ?? t("TEMPO"))
+        } else if ["dsf", "dff"].contains(url.pathExtension.lowercased()) {   // ponytail: no tempo, year or length for DSD, DSDTags doesn't read them
             let t = DSDTags.read(url)
             s.title = t.title ?? ""; s.artist = t.artist ?? named.artist ?? ""; s.album = t.album ?? named.album ?? ""
         } else {
@@ -258,13 +263,19 @@ enum Order: String, CaseIterable, Identifiable {
     private func look() async {
         doing = "Looking for music…"
         defer { show(); save(); doing = nil }
-        let dirs = kept.folders
-        let (found, gone) = await Task.detached { Self.files(dirs) }.value
-        if Task.isCancelled { return }
+        var gone: [String] = [], unlisted: [String] = [], found: Set<String> = []
+        for d in kept.folders {
+            do {
+                let f = try await read(d)
+                found.formUnion(f.files)
+                if !f.unlisted.isEmpty { gone.append(d); unlisted += f.unlisted }
+            } catch {
+                if Task.isCancelled { return }
+                gone.append(d); unlisted.append(d)
+            }
+        }
         missing = gone
-        kept.songs = kept.songs.filter { s in found[s.key] != nil || gone.contains { Self.inside(s.key, $0) } }   // a NAS that is off keeps its songs
-        let new = found.filter { kept.songs[$0.key]?.changed != $0.value }.sorted { $0.key < $1.key }
-        await each(new, "Reading tags", { await LibrarySong.read(URL(fileURLWithPath: $0.key), changed: $0.value) }) { self.kept.songs[$0.path] = $0 }
+        kept.songs = kept.songs.filter { s in found.contains(s.key) || unlisted.contains { Self.inside(s.key, $0) } }   // a NAS that is off keeps its songs
 
         let ids = Set(kept.songs.values.map(\.albumID))
         kept.looks = kept.looks.filter { ids.contains($0.key) }
@@ -278,6 +289,27 @@ enum Order: String, CaseIterable, Identifiable {
         await each(quiet, "Listening for tempo", { ($0.path, await Tempo.of($0.url, seconds: $0.seconds)) }) {
             self.kept.songs[$0.0]?.heard = true; self.kept.songs[$0.0]?.bpm = $0.1
         }
+    }
+
+    /// Reads what is new or changed in a folder. An album's cover comes with its first song, so that both show at once.
+    private func read(_ dir: String) async throws -> FolderScan<Read>.Found {
+        let covers = Claims(kept.looks.keys)
+        let scan = FolderScan(dir, kinds: LibrarySong.kinds, known: kept.songs.filter { Self.inside($0.key, dir) }.mapValues(\.changed)) { Read($0, $1, covers) }
+        let (news, send) = AsyncStream.makeStream(of: ([Read], Int, Int).self)
+        let job = Task.detached { defer { send.finish() }; return try scan.run { send.yield(($0, $1, $2)) } }
+        return try await withTaskCancellationHandler {
+            var pause = 0.0, saved = Date()
+            for await (new, n, all) in news {
+                for r in new { kept.songs[r.song.path] = r.song; if let l = r.look { kept.looks[r.song.albumID] = l } }
+                guard -shown.timeIntervalSinceNow > pause else { continue }
+                doing = "Reading songs: \(n.formatted()) of \(all.formatted())"
+                let t = Date()
+                show()
+                pause = max(0.5, -4 * t.timeIntervalSinceNow)   // a large library takes longer to show: less often then
+                if saved.timeIntervalSinceNow < -3 { save(); saved = Date() }
+            }
+            return try await job.value
+        } onCancel: { job.cancel() }
     }
 
     /// Four at a time, so that a NAS keeps up. Shows and saves what there is every few seconds.
@@ -305,20 +337,38 @@ enum Order: String, CaseIterable, Identifiable {
             try JSONEncoder().encode(kept).write(to: file, options: .atomic)
         } catch { NSLog("ETA Library: can't save the index: \(error.localizedDescription)") }
     }
+}
 
-    /// Every song in the folders with its date, and the folders that can't be read.
-    nonisolated private static func files(_ dirs: [String]) -> (found: [String: Double], gone: [String]) {
-        var found: [String: Double] = [:], gone: [String] = []
-        for d in dirs {
-            guard (try? FileManager.default.contentsOfDirectory(atPath: d)) != nil else { gone.append(d); continue }
-            var failed = false
-            let all = FileManager.default.enumerator(at: URL(fileURLWithPath: d), includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) { _, _ in failed = true; return true }
-            while let u = all?.nextObject() as? URL, !Task.isCancelled {
-                guard LibrarySong.kinds.contains(u.pathExtension.lowercased()) else { continue }
-                found[u.path] = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? 0
-            }
-            if failed { gone.append(d) }   // part of it couldn't be read: forget nothing there
+/// A song as FolderScan's threads read it, and its album's cover if no other song brought that yet.
+private struct Read: Sendable {
+    let song: LibrarySong
+    var look: Look?
+
+    /// Nil if the file can't be opened. Blocks the thread it is on.
+    init?(_ url: URL, _ changed: Double, _ covers: Claims) {
+        final class Box: @unchecked Sendable { var song: LibrarySong?, look: Look? }
+        let box = Box(), done = DispatchSemaphore(value: 0)
+        Task.detached {
+            let s = await LibrarySong.read(url, changed: changed)
+            box.song = s
+            if covers.claim(s.albumID) { box.look = await Read.cover(url).map(Look.of) }
+            done.signal()
         }
-        return (found, gone)
+        done.wait()
+        guard let s = box.song, s.seconds > 0 || FileManager.default.isReadableFile(atPath: url.path) else { return nil }
+        song = s; look = box.look
     }
+
+    private static func cover(_ url: URL) async -> CGImage? {
+        if url.pathExtension.lowercased() == "flac", let d = FLACHeader(url, picture: true)?.picture, let s = CGImageSourceCreateWithData(d as CFData, nil),
+           let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 160] as CFDictionary) { return i }
+        return await Cover.of(url)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    }
+}
+
+private final class Claims: @unchecked Sendable {
+    private let lock = NSLock()
+    private var taken: Set<String>
+    init(_ taken: some Sequence<String>) { self.taken = Set(taken) }
+    func claim(_ id: String) -> Bool { lock.withLock { taken.insert(id).inserted } }
 }

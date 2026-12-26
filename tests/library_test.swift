@@ -62,6 +62,32 @@ import Foundation
         check(again.albums.count == 5 && again.missing.isEmpty, "forgets a deleted album")
         again.remove(l.folders[0]); await again.done()
         check(again.albums.isEmpty, "forgets a removed folder")
+
+        // A file that never answers holds up nobody else; when nearly all do, the folder counts as away.
+        let many = music.appendingPathExtension("many")
+        try? FileManager.default.removeItem(at: many)
+        try FileManager.default.createDirectory(at: many, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: many) }
+        for i in 0..<200 { try Data().write(to: many.appending(path: "\(i).wav")) }
+        func timed(_ hangs: @escaping @Sendable (Int) -> Bool) async -> (read: Int, found: Int?, seconds: Double) {
+            await Task.detached {
+                let s = FolderScan(many.path, kinds: ["wav"], known: [:], patience: 0.5, workers: 8) { u, _ -> Int? in
+                    let n = Int(u.deletingPathExtension().lastPathComponent)!
+                    Thread.sleep(forTimeInterval: hangs(n) ? 20 : 0.02); return n
+                }
+                var read = 0; let t = Date(), f = try? s.run { new, _, _ in read += new.count }
+                return (read, f?.files.count, -t.timeIntervalSinceNow)
+            }.value
+        }
+        let all = await timed { _ in false }, two = await timed { $0 == 3 || $0 == 7 }, half = await timed { $0 >= 100 }
+        check(all.read == 200 && all.seconds < 2, "reads side by side: 4 s of waiting in \(all.seconds) s")
+        check(two.read == 198 && two.found == 200 && two.seconds < 4, "goes on without two files that hang")
+        check(half.found == nil && half.seconds < 8, "gives up when nearly everything hangs")
+
+        let flac = try Data(contentsOf: music.appending(path: "Blue/01.flac")), cut = many.appending(path: "cut.flac")
+        for n in Array(0..<300) + [1000, 5000] { try flac.prefix(n).write(to: cut); _ = FLACHeader(cut, picture: true) }
+        for i in 0..<400 { var d = flac.prefix(9000); d[4 + i] = 255; try d.write(to: cut); _ = FLACHeader(cut, picture: true) }
+        check(true, "damaged FLAC files do no harm")
         if failed { exit(1) }
     }
 }
