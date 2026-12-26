@@ -9,7 +9,12 @@ enum Tempo {
     /// Like all such guesses it can be half or double what a listener would tap.
     static func of(_ url: URL, seconds: Double) async -> Double? {
         let asset = AVURLAsset(url: url)
-        guard let track = try? await asset.loadTracks(withMediaType: .audio).first, let r = try? AVAssetReader(asset: asset) else { return nil }
+        guard let track = try? await asset.loadTracks(withMediaType: .audio).first else { return nil }
+        return await onThread { samples(asset, track, seconds: seconds) }.flatMap(of)
+    }
+
+    private static func samples(_ asset: AVAsset, _ track: AVAssetTrack, seconds: Double) -> [Float]? {
+        guard let r = try? AVAssetReader(asset: asset) else { return nil }
         let out = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
                                            AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
         guard r.canAdd(out) else { return nil }
@@ -17,13 +22,13 @@ enum Tempo {
         r.timeRange = CMTimeRange(start: CMTime(seconds: max(0, min(seconds * 0.25, seconds - 60)), preferredTimescale: 1000), duration: CMTime(seconds: 60, preferredTimescale: 1000))
         guard r.startReading() else { return nil }
         var x: [Float] = []
-        while !Task.isCancelled, let b = out.copyNextSampleBuffer() {
+        while let b = out.copyNextSampleBuffer() {
             guard let d = CMSampleBufferGetDataBuffer(b) else { continue }
             let n = CMBlockBufferGetDataLength(d) / 4, at = x.count
             x += [Float](repeating: 0, count: n)
             _ = x.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(d, atOffset: 0, dataLength: n * 4, destination: $0.baseAddress! + at * 4) }
         }
-        return of(x)
+        return x
     }
 
     /// The beat is the distance at which the starts of the notes repeat best.

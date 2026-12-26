@@ -1,6 +1,7 @@
 // Scans the albums of make_music.sh, then searches and sorts them. SPDX-License-Identifier: MIT
 import CoreGraphics
 import Foundation
+import ImageIO
 
 @MainActor func check(_ ok: Bool, _ what: String) { print(ok ? "ok   " : "FAIL ", what); if !ok { failed = true } }
 @MainActor var failed = false
@@ -132,6 +133,28 @@ import Foundation
         check(again.albums.count == 5 && again.missing.isEmpty, "forgets a deleted album")
         again.remove(l.folders[0]); await again.done()
         check(again.albums.isEmpty, "forgets a removed folder")
+
+        // Covers and sounds that never answer, more of them than Swift has threads.
+        let stuck = music.appendingPathExtension("stuck"); defer { try? FileManager.default.removeItem(at: stuck) }
+        try? FileManager.default.removeItem(at: stuck)
+        for i in 0..<20 { try FileManager.default.createDirectory(at: stuck.appending(path: "\(i)"), withIntermediateDirectories: true); try FileManager.default.copyItem(at: blue, to: stuck.appending(path: "\(i)/01.flac")) }
+        let s = MusicLibrary(file: index.appendingPathExtension("stuck")); defer { try? FileManager.default.removeItem(at: index.appendingPathExtension("stuck")) }
+        let look = s.look, hear = s.hear
+        s.patience = 1
+        s.look = { if $0.path.contains(".stuck/") { Thread.sleep(forTimeInterval: 60) }; return look($0) }
+        s.hear = { u, n in if u.path.contains(".stuck/") { await onThread { Thread.sleep(forTimeInterval: 60) } }; return await hear(u, n) }
+        var began = Date(); s.add([stuck]); await s.done()
+        check(s.albums.count == 20 && s.doing == nil && -began.timeIntervalSinceNow < 15, "covers and sounds that hang cost no song, and it ends: \(-began.timeIntervalSinceNow) s")
+        s.scan(); try await Task.sleep(for: .seconds(0.7)); began = Date(); s.add([music.appending(path: "Red"), music.appending(path: "Blue")])
+        while !s.albums.contains(where: { $0.look?.name == "Blue" }), -began.timeIntervalSinceNow < 10 { try await Task.sleep(for: .seconds(0.1)) }
+        check(-began.timeIntervalSinceNow < 5, "music added meanwhile shows after \(-began.timeIntervalSinceNow) s"); await s.done()
+        s.look = { _ in Look(hue: 0, light: 0.5) }; s.hear = { _, _ in 99 }; s.scan(); await s.done()
+        check(s.albums.filter { $0.look?.name == "Red" && $0.bpm == 99 }.count >= 20, "what hung is looked at and heard next time")
+        let huge = CGContext(data: nil, width: 8000, height: 8000, bitsPerComponent: 8, bytesPerRow: 8000, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!.makeImage()!
+        let at = stuck.appending(path: "0/cover.png"), png = CGImageDestinationCreateWithURL(at as CFURL, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(png, huge, nil); check(CGImageDestinationFinalize(png) && look(at.deletingLastPathComponent().appending(path: "01.flac")) == nil, "a cover of 64 million pixels isn't opened")
+        began = Date(); let none: Void? = await within(0.3) { await onThread { Thread.sleep(forTimeInterval: 5) } }
+        check(none == nil && -began.timeIntervalSinceNow < 2, "a job that hangs is left behind")
 
         // A file that never answers holds up nobody else; when nearly all do, the folder counts as away.
         let many = music.appendingPathExtension("many")
