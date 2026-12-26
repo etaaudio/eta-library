@@ -236,6 +236,40 @@ struct Strip {
     func stretch(_ a: CGFloat, _ b: CGFloat) -> ClosedRange<Int> { album(min(a, b))...album(max(a, b)) }
 }
 
+// MARK: - Files that hang
+
+/// Runs this on a thread of its own. Swift has only a few for everybody, and they must never wait for a NAS.
+func onThread<R>(_ job: @escaping @Sendable () -> R) async -> R {
+    await withCheckedContinuation { c in
+        let t = Thread { c.resume(returning: autoreleasepool { job() }) }
+        t.qualityOfService = .utility
+        t.start()
+    }
+}
+
+/// What the job returns, or nil once it takes longer than `limit` seconds or isn't wanted any more: a hung read can't be cancelled, only left behind.
+func within<R: Sendable>(_ limit: Double, _ job: @escaping @Sendable () async -> R) async -> R? {
+    let first = First<R?>()
+    let t = Task.detached(priority: .utility) { first.give(await job()) }
+    DispatchQueue.global().asyncAfter(deadline: .now() + limit) { first.give(nil) }
+    defer { t.cancel() }
+    return await withTaskCancellationHandler { await withCheckedContinuation { first.wait($0) } } onCancel: { first.give(nil) }
+}
+
+/// Passes on the first answer only.
+private final class First<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var answer: T?, waiting: CheckedContinuation<T, Never>?
+
+    func give(_ a: T) {
+        let w: CheckedContinuation<T, Never>? = lock.withLock { if answer != nil { return nil }; answer = a; defer { waiting = nil }; return waiting }
+        w?.resume(returning: a)
+    }
+    func wait(_ c: CheckedContinuation<T, Never>) {
+        if let a: T = lock.withLock({ if answer == nil { waiting = c }; return answer }) { c.resume(returning: a) }
+    }
+}
+
 // MARK: - The library
 
 @MainActor final class MusicLibrary: ObservableObject {
@@ -243,6 +277,9 @@ struct Strip {
     @Published private(set) var doing: String?   // what it is busy with
     @Published private(set) var missing: [String] = []   // folders that can't be read now: a NAS that is off
     @Published private(set) var folders: [String] = []
+
+    var patience = 30.0   // seconds until a file counts as hung; a sleeping NAS disk needs about 15
+    var look: @Sendable (URL) -> Look? = { Read.look($0) }, hear: @Sendable (URL, Double) async -> Double? = { await Tempo.of($0, seconds: $1) }   // the tests have some that hang
 
     // Where the view is, so that it is there again after another one took its place.
     @Published var query = ""
@@ -349,17 +386,18 @@ struct Strip {
         kept.looks = kept.looks.filter { ids.contains($0.key) }
         let here = { (a: Album) in !gone.contains { Self.inside(a.songs[0].path, $0) } }
         // An album without a cover gets another look when its folder changed
-        await each(all.filter { $0.look == nil && here($0) && $0.songs.contains { listed.contains($0.folder) } }, "Looking at covers", { a -> (String, Look)? in
-            await Cover.of(a.songs[0].url)?.cgImage(forProposedRect: nil, context: nil, hints: nil).map { (a.id, Look.of($0)) }
-        }) { if let l = $0 { self.kept.looks[l.0] = l.1 } }
+        await each(all.filter { $0.look == nil && here($0) && $0.songs.contains { listed.contains($0.folder) } }, "Looking at covers", limit: patience, { [look] a in await onThread { look(a.songs[0].url) } }) { a, look in
+            if let look { if let l = look { self.kept.looks[a.id] = l } } else { dates[a.songs[0].folder] = -1 }   // it hung: next time
+        }
 
         // ponytail: three songs speak for an album without tempo tags; all of them if that ever sorts badly.
         let quiet = all.filter { $0.bpm == nil && here($0) }.flatMap { $0.songs.prefix(3) }.filter { !$0.heard }
-        await each(quiet, "Listening for tempo", { s -> (LibrarySong, Double?, Bool) in
-            let t = await Tempo.of(s.url, seconds: s.seconds)
-            return (s, t, t != nil || FileManager.default.isReadableFile(atPath: s.path))
-        }) { s, t, read in
-            if read { self.kept.songs[s.path]?.heard = true; self.kept.songs[s.path]?.bpm = t } else { dates[s.folder] = -1 }   // the NAS went off: next time
+        await each(quiet, "Listening for tempo", limit: 4 * patience, { [hear] s -> (Double?, Bool) in   // a minute of a large file, over Wi-Fi
+            let t = await hear(s.url, s.seconds)
+            if t != nil { return (t, true) }
+            return (nil, await onThread { FileManager.default.isReadableFile(atPath: s.path) })
+        }) { s, heard in
+            if let (t, read) = heard, read { self.kept.songs[s.path]?.heard = true; self.kept.songs[s.path]?.bpm = t } else { dates[s.folder] = -1 }   // it hung, or the NAS went off: next time
         }
         if !Task.isCancelled { kept.dates = dates }   // only now is everything in them known
     }
@@ -367,10 +405,10 @@ struct Strip {
     /// Reads what is new or changed in a folder. An album's cover comes with its first song, so that both show at once.
     private func read(_ dir: String) async throws -> FolderScan<Read>.Found {
         enum News { case read([Read], Int, Int), end(FolderScan<Read>.Found) }
-        let covers = Claims(kept.looks.keys), songs = kept.songs, dates = kept.dates ?? [:]
+        let covers = Claims(kept.looks.keys), songs = kept.songs, dates = kept.dates ?? [:], patience = patience, look = look
         let (news, send) = AsyncThrowingStream.makeStream(of: News.self)
         Thread.detachNewThread {   // of its own: it waits all the time
-            let scan = FolderScan(dir, kinds: LibrarySong.kinds, known: songs.filter { Self.inside($0.key, dir) }.mapValues(\.changed), dates: dates) { Read($0, $1, covers) }
+            let scan = FolderScan(dir, kinds: LibrarySong.kinds, known: songs.filter { Self.inside($0.key, dir) }.mapValues(\.changed), dates: dates, patience: patience) { Read($0, $1, covers, patience / 2, look) }
             send.onTermination = { _ in scan.stop() }
             do { send.yield(.end(try scan.run { send.yield(.read($0, $1, $2)) })); send.finish() } catch { send.finish(throwing: error) }
         }
@@ -391,17 +429,20 @@ struct Strip {
         throw CancellationError()
     }
 
-    /// Four at a time, so that a NAS keeps up. Shows and saves what there is every few seconds.
-    private func each<T: Sendable, R: Sendable>(_ items: [T], _ what: String, _ job: @escaping @Sendable (T) async -> R, got: (R) -> Void) async {
+    /// Four at a time, so that a NAS keeps up. Shows and saves what there is every few seconds. `got` has nil for one that took
+    /// longer than `limit` seconds. After four of those the NAS counts as gone, and what is left gets nil untried.
+    private func each<T: Sendable, R: Sendable>(_ items: [T], _ what: String, limit: Double, _ job: @escaping @Sendable (T) async -> R, got: (T, R?) -> Void) async {
         guard !items.isEmpty, !Task.isCancelled else { return }
-        await withTaskGroup(of: R.self) { g in
-            var next = items.makeIterator(), n = 0
-            for _ in 0..<4 { if let i = next.next() { g.addTask(priority: .utility) { await job(i) } } }
-            for await r in g {
+        await withTaskGroup(of: (T, R?).self) { g in
+            var next = items.makeIterator(), n = 0, hung = 0
+            for _ in 0..<4 { if let i = next.next() { g.addTask(priority: .utility) { (i, await within(limit) { await job(i) }) } } }
+            for await (i, r) in g {
                 if Task.isCancelled { break }   // a job cut short may be wrong: not kept
-                got(r); n += 1
+                got(i, r); n += 1
+                if case .none = r { hung += 1 }
+                if hung == 4 { while let i = next.next() { got(i, nil) } }
                 if shown.timeIntervalSinceNow < -3 { doing = "\(what): \(n) of \(items.count)"; await show(); await save() }
-                if let i = next.next() { g.addTask(priority: .utility) { await job(i) } }
+                if let i = next.next() { g.addTask(priority: .utility) { (i, await within(limit) { await job(i) }) } }
             }
         }
     }
@@ -430,12 +471,17 @@ private struct Read: Sendable {
     let song: LibrarySong
     var look: Look?
 
-    /// Nil if the file can't be opened. Blocks the thread it is on.
-    init?(_ url: URL, _ changed: Double, _ covers: Claims) {
+    /// Nil if the file can't be opened. Blocks the thread it is on, but for the cover no longer than `limit` seconds: the song counts without it.
+    init?(_ url: URL, _ changed: Double, _ covers: Claims, _ limit: Double, _ cover: @escaping @Sendable (URL) -> Look?) {
         let (first, more) = LibrarySong.start(url, changed)
         guard first.seconds > 0 || FileManager.default.isReadableFile(atPath: url.path) else { return nil }
         song = more ? Self.wait { var s = first; await s.readRest(); return s } : first
-        if covers.claim(song.albumID) { look = (Self.inside(url) ?? Self.wait { await Cover.of(url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }).map(Look.of) }
+        if covers.claim(song.albumID) {
+            let box = Box<Look?>(), done = DispatchSemaphore(value: 0), t = Thread { box.it = autoreleasepool { cover(url) }; done.signal() }
+            t.qualityOfService = Thread.current.qualityOfService   // someone may be waiting for the first albums
+            t.start()
+            if done.wait(timeout: .now() + limit) == .success { look = box.it ?? nil }
+        }
     }
 
     private static func wait<T>(_ job: @escaping @Sendable () async -> T) -> T {
@@ -445,9 +491,20 @@ private struct Read: Sendable {
         return box.it!
     }
 
-    /// The cover in a FLAC.
-    private static func inside(_ url: URL) -> CGImage? {
-        guard url.pathExtension.lowercased() == "flac", let d = FLACHeader(url, picture: true)?.picture, let s = CGImageSourceCreateWithData(d as CFData, nil) else { return nil }
+    /// What the song's cover looks like: the one in the file, else the picture in its folder. Blocks the thread it is on.
+    static func look(_ url: URL) -> Look? {
+        guard url.pathExtension.lowercased() == "flac", let h = FLACHeader(url, picture: true) else {
+            return wait { await Cover.of(url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map(Look.of)
+        }
+        if let d = h.picture, let i = small(CGImageSourceCreateWithData(d as CFData, nil)) { return Look.of(i) }
+        let dir = url.deletingLastPathComponent()   // the same names as in Cover.swift
+        return ["cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg"].lazy.compactMap { small(CGImageSourceCreateWithURL(dir.appendingPathComponent($0) as CFURL, nil)) }.first.map(Look.of)
+    }
+
+    /// Nil for more than 50 million pixels: some pictures of a few MB need gigabytes to open.
+    private static func small(_ s: CGImageSource?) -> CGImage? {
+        guard let s, let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any], let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double,
+              w * h <= 50e6 else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 160] as CFDictionary)
     }
 }
