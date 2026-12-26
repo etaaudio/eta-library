@@ -13,6 +13,7 @@ click 124 Blue/02.flac -metadata title="Second" -metadata artist="Björk" -metad
 cover 0x2040d0 Blue
 click 90 Red/01.wav; cover 0xd02020 Red
 click 100 Tagged/01.flac -metadata BPM=172 -metadata title="Tag Wins" -metadata album="Tagged" -metadata artist="Someone"; cover 0x20a030 Tagged
+ffmpeg -v error -y -i Tagged/01.flac -i Red/cover.jpg -map 0 -map 1 -c copy -disposition:v attached_pic -metadata:s:v comment="Cover (front)" ../art.flac   # the same song, now with a picture in it: macOS reads only a front cover
 click 100 "Box/CD 1/01.m4a" -c:a alac -metadata title=A -metadata album=Box -metadata album_artist="The Box"
 click 100 "Box/CD 2/01.m4a" -c:a alac -metadata title=B -metadata album=Box -metadata album_artist="The Box"
 click 100 Aiff/01.aiff -write_id3v2 1 -metadata TBPM=133 -metadata title=C -metadata album=Aiff

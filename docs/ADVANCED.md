@@ -44,7 +44,8 @@ bins and snapshots that Synology and QNAP keep in a share are left out.
 ## Opening it again
 
 What was found before shows at once, and is taken to be there. 15 seconds later it looks quietly for differences: only folders where
-something was added, deleted or renamed since are read. Some tag editors write into a file without its folder changing: *Look for Changed Files* in the folder menu finds those.
+something was added, deleted or renamed since are read. Some tag editors write into a file without its folder changing: *Look for Changed Files* in the folder menu finds those,
+and looks at every album's cover again.
 
 ## Not yet
 

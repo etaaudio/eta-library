@@ -120,6 +120,30 @@ import ImageIO
         try kept.write(to: tagged); l.scan(everyFile: true); await l.done()
         check(l.albums.count == 6, "all as before")
 
+        // Covers that change while the library is open. Each was shown before, so ETA Player's Cover has the old one, or that there was none.
+        func shows(_ t: String) async -> String? { await Cover.of(album(t).cover)?.cgImage(forProposedRect: nil, context: nil, hints: nil).map { Look.of($0).name } }
+        func over(_ f: String, _ d: Data) throws { let h = try FileHandle(forWritingTo: music.appending(path: f)); try h.truncate(atOffset: 0); try h.write(contentsOf: d); try h.close() }   // the folder keeps its date
+        for t in ["Blue One", "Red", "Tagged", "Aiff"] { _ = await shows(t) }
+        let blueCover = try Data(contentsOf: music.appending(path: "Blue/cover.jpg")), redCover = try Data(contentsOf: music.appending(path: "Red/cover.jpg")), added = music.appending(path: "Aiff/cover.jpg")
+        try over("Blue/cover.jpg", redCover); try over("Red/cover.jpg", blueCover)
+        try over("Tagged/01.flac", Data(contentsOf: music.deletingLastPathComponent().appending(path: "art.flac")))
+        l.scan(everyFile: true); await l.done()
+        var seen = await [shows("Blue One"), shows("Red"), shows("Tagged")]
+        check(album("Blue One").look?.name == "Red" && seen[0] == "Red", "a new picture in the folder of a FLAC: \(album("Blue One").look?.name ?? "-"), shows \(seen[0] ?? "-")")
+        check(album("Red").look?.name == "Blue" && seen[1] == "Blue", "of a WAV: \(album("Red").look?.name ?? "-"), shows \(seen[1] ?? "-")")
+        check(album("Tagged").look?.name == "Red" && seen[2] == "Red", "a new picture in the song: \(album("Tagged").look?.name ?? "-"), shows \(seen[2] ?? "-")")
+        try redCover.write(to: added); l.scan(); await l.done()
+        seen = await [shows("Aiff")]
+        check(album("Aiff").look?.name == "Red" && seen[0] == "Red", "a first picture: \(album("Aiff").look?.name ?? "-"), shows \(seen[0] ?? "-")")
+        try blueCover.write(to: added, options: .atomic); l.scan(); await l.done()
+        check(album("Aiff").look?.name == "Blue", "another one in its place, without looking at every file: \(album("Aiff").look?.name ?? "-")")
+        try FileManager.default.removeItem(at: added); l.scan(); await l.done()
+        seen = await [shows("Aiff")]
+        check(album("Aiff").look == nil && seen[0] == nil, "and none again")
+        try over("Blue/cover.jpg", blueCover); try over("Red/cover.jpg", redCover); try over("Tagged/01.flac", kept)
+        l.scan(everyFile: true); await l.done()
+        check(album("Blue One").look?.name == "Blue" && album("Red").look?.name == "Red" && album("Tagged").look?.name == "Green", "and back")
+
         // The index of ETA Player 1.2.6, with an object for each song, and the new one next to it.
         struct Old: Codable { var folders: [String], songs: [String: LibrarySong], looks: [String: Look], dates: [String: Double]? }
         let full = LibrarySong(path: "/away/1.flac", changed: 1.5, title: "t", artist: "a", album: "b", albumArtist: "c", genre: "g", composer: "k", year: 1999, track: 3, seconds: 61.25, bpm: 120.5, heard: true), bare = LibrarySong(path: "/away/é/2.flac", changed: 2)

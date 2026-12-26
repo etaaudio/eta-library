@@ -205,7 +205,7 @@ struct Covers: View, Animatable {
     var body: some View {
         let near = max(0, Int(at) - 9)..<max(0, min(albums.count, Int(at) + 11))
         ZStack {
-            ForEach(near.map { (i: $0, a: albums[$0]) }, id: \.a.id) { i, a in
+            ForEach(near.map { (i: $0, a: albums[$0]) }, id: \.a.cover) { i, a in   // a changed cover starts anew
                 let d = Double(i) - at, c = min(max(d, -1), 1)
                 VStack(spacing: 2) {
                     CoverArt(album: a, side: side, sharp: abs(d) < 2.5)
@@ -239,10 +239,10 @@ struct CoverArt: View {
             }
         }
         .frame(width: side, height: side).clipped()
-        .task(id: album.songs[0].path) { image = await Cover.of(album.songs[0].url) }
+        .task(id: album.cover) { image = await Cover.of(album.cover) }
         .task(id: sharp) {
             guard sharp, large == nil else { return }
-            let k = album.songs[0].path as NSString
+            let k = album.cover.absoluteString as NSString
             if let i = Self.kept.object(forKey: k) { large = i; return }
             guard (try? await Task.sleep(for: .seconds(0.1))) != nil, let i = await Cover.large(album.songs[0].url) else { return }   // not for covers that rush by
             Self.kept.setObject(i, forKey: k); large = i

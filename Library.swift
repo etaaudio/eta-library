@@ -46,6 +46,9 @@ struct Album: Identifiable, Hashable {
         text = self.songs.map { [Search.plain($0.title), plain($0.artist), plain($0.album), plain($0.albumArtist), plain($0.genre), plain($0.composer), $0.year.map(String.init) ?? "", Search.plain($0.name)].joined(separator: "\n") }
     }
 
+    /// The first song, to ask Cover for its picture. That keeps what it found for each URL until the player quits: with the look in it, a changed cover is a new one.
+    var cover: URL { look.flatMap { URL(string: "#\($0.hue ?? -1),\($0.light)", relativeTo: songs[0].url)?.absoluteURL } ?? songs[0].url }
+
     private static func genreID(_ s: String) -> String { let p = Search.plain(s), l = p.filter { $0.isLetter || $0.isNumber }; return l.isEmpty ? p : l }
 
     static func gather(_ songs: some Sequence<LibrarySong>, looks: [String: Look]) -> [Album] {
@@ -447,7 +450,7 @@ private final class First<T>: @unchecked Sendable {
     }
 
     private func lookThrough() async {
-        let old = kept.dates ?? [:]
+        let old = kept.dates ?? [:], every = kept.dates == nil, had = kept.looks
         var dates: [String: Double] = [:], listed: Set<String> = []
         var gone: [String] = [], unlisted: [String] = [], found: Set<String> = []
         for d in kept.folders.filter({ old[$0] == nil }) + kept.folders.filter({ old[$0] != nil }) {   // what was just added first
@@ -470,9 +473,10 @@ private final class First<T>: @unchecked Sendable {
         let all = await gathered(), ids = Set(all.map(\.id))
         kept.looks = kept.looks.filter { ids.contains($0.key) }
         let here = { (a: Album) in !gone.contains { Self.inside(a.songs[0].path, $0) } }
-        // An album without a cover gets another look when its folder changed
-        await each(all.filter { $0.look == nil && here($0) && $0.songs.contains { listed.contains($0.folder) } }, "Looking at covers", limit: patience, { [look] a in await onThread { look(a.songs[0].url) } }) { a, look in
-            if let look { if let l = look { self.kept.looks[a.id] = l } } else { dates[a.songs[0].folder] = -1 }   // it hung: next time
+        // When its folder changed, and with `everyFile`, an album gets another look: its cover may be new, or gone. Not if it was read just now, or its folder was only added again.
+        let again = all.filter { a in here(a) && a.songs.contains { listed.contains($0.folder) && (a.look == nil || had[a.id] != nil && (every || old[$0.folder] != nil)) } }
+        await each(again, "Looking at covers", limit: patience, { [look] a in await onThread { let u = a.songs[0].url, l = look(u); return (l, l != nil || FileManager.default.isReadableFile(atPath: u.path)) } }) { a, seen in
+            if let (l, read) = seen, read { self.kept.looks[a.id] = l } else { dates[a.songs[0].folder] = -1 }   // it hung, or the NAS went off: next time
         }
 
         // ponytail: three songs speak for an album without tempo tags; all of them if that ever sorts badly.
@@ -579,7 +583,7 @@ private struct Read: Sendable {
     /// What the song's cover looks like: the one in the file, else the picture in its folder. Blocks the thread it is on.
     static func look(_ url: URL) -> Look? {
         guard url.pathExtension.lowercased() == "flac", let h = FLACHeader(url, picture: true) else {
-            return wait { await Cover.of(url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map(Look.of)
+            return wait { await Cover.large(url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map(Look.of)   // not `of`: that may have the old one
         }
         if let d = h.picture, let i = small(CGImageSourceCreateWithData(d as CFData, nil)) { return Look.of(i) }
         let dir = url.deletingLastPathComponent()   // the same names as in Cover.swift
