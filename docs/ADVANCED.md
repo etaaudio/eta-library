@@ -111,7 +111,7 @@ DSD files have no tempo or length here: macOS can't decode them, and their BPM t
 
 ## For programmers
 
-`Library.swift` (reading, search, order), `LibraryCore.c` (its innermost loops, in C), `FolderScan.swift` (many files at once), `FLACHeader.swift` (tags and cover), `SoundFormat.swift` (sample rate and bit depth), `Tempo.swift` (listening) `CoverFlow.swift` (the view) and `SearchBubble.swift` (the search in a bar), to compile into the player:
+`Library.swift` (reading and keeping the index), `Albums.swift` (songs, albums, search and order: reads no files, needs no Mac), `LibraryCore.c` (its innermost loops, in C), `FolderScan.swift` (many files at once), `FLACHeader.swift` (tags and cover), `SoundFormat.swift` (sample rate and bit depth), `Tempo.swift` (listening) `CoverFlow.swift` (the view) and `SearchBubble.swift` (the search in a bar), to compile into the player:
 
 ```swift
 @StateObject var library = MusicLibrary()

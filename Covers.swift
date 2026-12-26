@@ -1,0 +1,235 @@
+// The covers in a row, their colours as glass, and the whole library as a glass bar. SPDX-License-Identifier: MIT
+import SwiftUI
+
+#if canImport(UIKit)
+typealias Picture = UIImage
+extension Image { init(_ p: Picture) { self.init(uiImage: p) } }
+#else
+typealias Picture = NSImage
+extension Image { init(_ p: Picture) { self.init(nsImage: p) } }
+#endif
+
+/// The covers: the middle one faces you, the others lean against each other at its sides. Only those in view exist.
+struct Covers: View, Animatable {
+    var at: Double
+    let albums: [Album], side: CGFloat, floor: Color, flat: Bool, tap: (Int) -> Void
+    var animatableData: Double { get { at } set { at = newValue } }
+
+    var body: some View {
+        let end = max(0, min(albums.count, Int(at) + 11)), near = min(max(0, Int(at) - 9), end)..<end   // still gliding, it can be past the end of a row that just got shorter
+        ZStack {
+            ForEach(near.map { (i: $0, a: albums[$0]) }, id: \.a.cover) { i, a in   // a changed cover starts anew
+                let d = Double(i) - at, c = min(max(d, -1), 1)
+                VStack(spacing: 2) {
+                    CoverArt(album: a, side: side, sharp: abs(d) < 2.5)
+                    CoverArt(album: a, side: side, sharp: false).scaleEffect(y: -1).opacity(0.28)   // the shiny floor
+                        .frame(height: side * 0.22, alignment: .top).clipped()
+                        .overlay { LinearGradient(colors: [floor.opacity(0.2), floor], startPoint: .top, endPoint: .bottom) }.background(floor)
+                }
+                .overlay { Color.black.opacity(0.35 * abs(c)).padding(.bottom, side * 0.22 + 2) }   // the light is on the middle one
+                .contentShape(Rectangle()).onTapGesture { tap(i) }
+                .rotation3DEffect(.degrees(flat ? 0 : -c * 62), axis: (0, 1, 0), perspective: 0.45)
+                .scaleEffect(1 - 0.16 * abs(c))
+                .offset(x: side * (c * 0.68 + (d - c) * 0.24))
+                .zIndex(-abs(d))
+            }
+        }
+    }
+}
+
+struct CoverArt: View {
+    let album: Album, side: CGFloat, sharp: Bool
+    @State private var image: Picture?
+    @State private var large: Picture?
+    private static let kept: NSCache<NSString, Picture> = { let c = NSCache<NSString, Picture>(); c.countLimit = 60; return c }()
+
+    var body: some View {
+        ZStack {
+            if let i = large ?? image { Image(i).resizable().scaledToFill() } else {
+                Rectangle().fill(Color(white: 0.24))
+                if side < 80 { Image(systemName: "music.note").foregroundStyle(.white.opacity(0.7)) } else { VStack(spacing: 6) { Text(album.title).font(.system(size: side * 0.08, weight: .semibold)); Text(album.artist).font(.system(size: side * 0.055)).opacity(0.7) }
+                    .multilineTextAlignment(.center).foregroundStyle(.white).padding(side * 0.08) }
+            }
+        }
+        .frame(width: side, height: side).clipped()
+        .task(id: album.cover) { image = await Cover.of(album.cover) }
+        .task(id: sharp) {
+            guard sharp, large == nil else { return }
+            let k = album.cover.absoluteString as NSString
+            if let i = Self.kept.object(forKey: k) { large = i; return }
+            guard (try? await Task.sleep(for: .seconds(0.1))) != nil, let i = await Cover.large(album.songs[0].url) else { return }   // not for covers that rush by
+            Self.kept.setObject(i, forKey: k); large = i
+        }
+    }
+}
+
+/// The covers' colours as glass: Apple's system colours, as they are in dark or in light mode, blended round the wheel.
+struct CoverGlass {
+    private let wheel: [(at: Double, rgb: SIMD3<Double>)]   // where Look.name has them
+
+    init(_ e: EnvironmentValues) {
+        let all: [(Double, Color)] = [(0, .red), (30, .orange), (55, .yellow), (120, .green), (160, .mint), (180, .teal), (195, .cyan), (215, .blue), (245, .indigo), (275, .purple), (325, .pink), (360, .red)]
+        wheel = all.map { d, c in let r = c.resolve(in: e); return (d / 360, SIMD3(Double(r.red), Double(r.green), Double(r.blue))) }
+    }
+
+    func ink(_ look: Look?) -> Color {
+        guard let hue = look?.hue else { return Color(white: 0.08 + 0.92 * (look?.light ?? 0.5)) }
+        let i = max(wheel.firstIndex { $0.at >= hue } ?? wheel.count - 1, 1), a = wheel[i - 1], b = wheel[i], v = a.rgb + (b.rgb - a.rgb) * min(max((hue - a.at) / (b.at - a.at), 0), 1)
+        return Color(red: v.x, green: v.y, blue: v.z)
+    }
+
+    /// A drop of it: light from the top left, a glow inside the bottom, and its own light below.
+    static func drop(_ look: Look?, _ d: CGFloat) -> some View {
+        Canvas { c, size in
+            let r = CGRect(x: 4, y: 4, width: d, height: d), shape = Path(ellipseIn: r), ink = CoverGlass(c.environment).ink(look)
+            c.drawLayer { l in l.addFilter(.blur(radius: 1.5)); l.fill(Path(ellipseIn: r.offsetBy(dx: 0, dy: 1.5)), with: .color(ink.opacity(0.55))) }
+            c.fill(shape, with: .color(ink.opacity(0.92)))
+            c.fill(shape, with: .linearGradient(Gradient(colors: [.white.opacity(0.3), .clear, .white.opacity(0.35)]), startPoint: r.origin, endPoint: CGPoint(x: r.midX, y: r.maxY)))
+            c.stroke(Path(ellipseIn: r.insetBy(dx: 0.4, dy: 0.4)), with: .linearGradient(Gradient(colors: [.white.opacity(0.9), .white.opacity(0.1)]), startPoint: r.origin, endPoint: CGPoint(x: r.maxX, y: r.maxY)), lineWidth: 0.8)
+        }.frame(width: d + 8, height: d + 8).padding(-4)
+    }
+}
+
+/// The whole library as one slab of coloured glass: dense where there are many albums, clear where there are few. The bubble is where you are: drag it, and the covers follow. Click to go there; drag elsewhere to show only a stretch, and the bubble covers that; drag beside it again for all.
+/// Lit: what is dragged over or chosen, else the genre or format you are in.
+struct Shelves: View {
+    let albums: [Album], order: Order, chosen: Set<Album.ID>, shelf: String?, middle: Int, go: (Int) -> Void, follow: (Double) -> Void, drag: (ClosedRange<Int>) -> Void
+    @GestureState private var marked: ClosedRange<Int>?   // while dragging beside the bubble
+    @GestureState private var held: CGFloat?   // while dragging the bubble: it stays under the pointer
+    @State private var grip: (from: CGPoint, bubble: Bool)?   // what this drag took hold of
+    @Environment(\.accessibilityReduceMotion) private var still
+    private let end: CGFloat = 12   // the bubble stays inside
+
+    var body: some View {
+        let strip = Strip(albums, order)
+        GeometryReader { g in
+            let room = max(g.size.width - 2 * end, 1), here = end + (strip.at.indices.contains(middle) ? strip.at[middle] : 0) * room
+            let at = { (x: CGFloat) in Double((x - end) / room) }, picked = picked
+            let from = picked.map { min(end + strip.at[$0.lowerBound] * room, here) } ?? here, to = picked.map { max(end + strip.at[$0.upperBound] * room, here) } ?? here   // the bubble's middle, or its two ends
+            // By genre or format the bubble is as long as the one it is in. In the hand it reaches into the next one before the dot is there, whichever way it goes, and then draws its other end after it.
+            let ends = { (x: CGFloat, loose: Bool) -> (CGFloat, CGFloat)? in
+                let n = CGFloat(strip.shelves.count), wide = room / max(n, 1), i = min(max(((x - end) / wide).rounded(.down), 0), n - 1), part = (x - end) / wide - i, reach = 0.35
+                if n < 2 || wide < 44 { return nil }
+                let a = i > 0 && loose ? i - max(1 - part / reach, 0) : i, b = i < n - 1 && loose ? i + 1 + max(1 - (1 - part) / reach, 0) : i + 1
+                return (end + a * wide + 14 - end * max(1 - a, 0), end + b * wide - 14 + end * max(b - n + 1, 0))
+            }
+            let bubble = { (v: DragGesture.Value) in
+                let (a, b) = chosen.isEmpty ? ends(here, false) ?? (here, here) : (from, to)
+                return grip.flatMap { $0.from == v.startLocation ? $0.bubble : nil } ?? (a - 16...b + 16 ~= v.startLocation.x)
+            }
+            let moved = { (v: DragGesture.Value) in abs(v.translation.width) >= (bubble(v) ? 1 : 4) }
+            Canvas { c, size in slab(c, CGRect(x: 0, y: 5, width: size.width, height: 22), strip) }
+                .overlay(alignment: .topLeading) {
+                    let drop = held.map { min(max($0, chosen.isEmpty ? end : from), chosen.isEmpty ? end + room : to) } ?? here, (a, b) = picked != nil ? (from, to) : ends(drop, held != nil) ?? (drop, drop)
+                    ZStack(alignment: .topLeading) {
+                        knob(b - a + 28).scaleEffect(held != nil && a == b ? 1.12 : 1).position(x: (a + b) / 2, y: 16)
+                        CoverGlass.drop(albums.indices.contains(middle) ? albums[middle].look : nil, 14).scaleEffect(held == nil ? 1 : 1.12).position(x: drop, y: 16)
+                        if held != nil || marked != nil, shelf != nil, albums.indices.contains(middle) {   // the name of the section you are over
+                            Text(order.shelf(albums[middle])).font(.callout.weight(.semibold)).fixedSize().padding(.horizontal, 10).padding(.vertical, 3).background(.regularMaterial, in: Capsule()).position(x: min(max(drop, 50), g.size.width - 50), y: 46)
+                        }
+                    }
+                    .animation(still || held != nil || marked != nil ? nil : .spring(duration: 0.3, bounce: 0.2), value: [here, a, b]).animation(still ? nil : .spring(duration: 0.2), value: held == nil)
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).updating($marked) { v, m, _ in
+                    m = chosen.isEmpty && !bubble(v) && moved(v) ? strip.stretch(at(v.startLocation.x), at(v.location.x)) : nil
+                }.updating($held) { v, x, _ in x = bubble(v) && moved(v) ? v.location.x : nil }.onChanged { v in
+                    if grip?.from != v.startLocation { grip = (v.startLocation, bubble(v)) }
+                    if moved(v) { follow(strip.place(at(v.location.x))) }
+                }.onEnded { v in
+                    let x = at(v.location.x), on = bubble(v); grip = nil
+                    if !moved(v) { if abs(v.location.x - here) > 16 { go(strip.album(x)) } } else if on { go(strip.album(x)) } else { follow(strip.place(x)); drag(strip.stretch(at(v.startLocation.x), x)) }
+                })
+        }.accessibilityHidden(true)   // the covers go to every album too
+    }
+
+    /// What is dragged over or chosen, from the first to the last.
+    private var picked: ClosedRange<Int>? {
+        if let marked { return marked }
+        guard !chosen.isEmpty, let a = albums.firstIndex(where: { chosen.contains($0.id) }), let b = albums.lastIndex(where: { chosen.contains($0.id) }) else { return nil }
+        return a...b
+    }
+
+    /// Clear glass, the clearer the wider: the colours under it are what is chosen.
+    private func knob(_ width: CGFloat) -> some View {
+        let tint = width > 40 ? 0.04 : 0.18
+        return Color.clear.frame(width: width, height: 28)
+            .background {
+                if #available(macOS 26, iOS 26, *) { Color.white.opacity(tint).clipShape(Capsule()).glassEffect(.clear, in: Capsule()) } else if width > 40 { Capsule().fill(.white.opacity(0.12)) } else { Capsule().fill(.regularMaterial) }
+            }
+            .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.95), .white.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5) }
+            .shadow(color: .black.opacity(0.3), radius: 3, y: 1.5)
+    }
+
+    private func slab(_ c: GraphicsContext, _ r: CGRect, _ strip: Strip) {
+        let n = 160, crowd = strip.crowd(n), glass = CoverGlass(c.environment), shape = Path(roundedRect: r, cornerRadius: 8, style: .continuous)
+        var lit = picked.map { strip.at[$0.lowerBound] - 0.5 / Double(n)...strip.at[$0.upperBound] + 0.5 / Double(n) }
+        let many = Double(strip.shelves.count)
+        if lit == nil, let i = strip.shelves.firstIndex(where: { $0.contains(middle) }) { lit = Double(i) / many...Double(i + 1) / many }
+        var one = albums.indices.contains(middle) ? albums[middle].look : nil   // by tempo, genre or format all of it has the middle cover's colour, and faintly over it the main colour of the albums around each place: a plain mix would be mud
+        if let l = one, l.hue == nil { one?.light = c.environment.colorScheme == .dark ? max(l.light, 0.7) : min(l.light, 0.3) }   // a black cover would hide on a dark window
+        func colours(_ most: Double, _ own: [(hue: Double, clear: Double)]? = nil) -> GraphicsContext.Shading {
+            .linearGradient(Gradient(stops: (0..<n).map { i in
+                let x = (Double(i) + 0.5) / Double(n)
+                let look = own.map { Look(hue: $0[i].hue, light: 0) } ?? (order != .colour ? one : x < 0.88 ? Look(hue: (x / 0.86 + 23.0 / 24).truncatingRemainder(dividingBy: 1), light: 0) : Look(hue: nil, light: min(max(1 - (x - 0.9) / 0.09, 0), 1)))
+                let dim = lit.map { $0.contains(x) ? 1 : own == nil ? 0.3 : 0.6 } ?? 1
+                return .init(color: glass.ink(look).opacity(most * (own?[i].clear ?? 1) * pow(crowd[i], 0.5) * dim), location: x)
+            }), startPoint: CGPoint(x: r.minX + end, y: 0), endPoint: CGPoint(x: r.maxX - end, y: 0))
+        }
+        func down(_ stops: [Gradient.Stop]) -> GraphicsContext.Shading { .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: 0, y: r.minY), endPoint: CGPoint(x: 0, y: r.maxY)) }
+        c.drawLayer { l in l.addFilter(.blur(radius: 3)); l.fill(Path(roundedRect: r.insetBy(dx: 3, dy: 2).offsetBy(dx: 0, dy: 4), cornerRadius: 8), with: colours(0.6)) }   // its light on the ground
+        c.fill(shape, with: .color(.white.opacity(0.08)))   // clear glass
+        c.fill(shape, with: colours(0.96))
+        if order != .colour, !albums.isEmpty { c.drawLayer { l in l.clip(to: shape); l.addFilter(.blur(radius: 12)); l.fill(Path(r.insetBy(dx: -24, dy: -24)), with: colours(0.6, strip.hues(albums, n))) } }
+        c.fill(shape, with: down([.init(color: .white.opacity(0.3), location: 0), .init(color: .white.opacity(0.07), location: 0.45), .init(color: .clear, location: 0.6), .init(color: .white.opacity(0.2), location: 1)]))
+        c.stroke(Path(roundedRect: r.insetBy(dx: 0.4, dy: 0.4), cornerRadius: 8, style: .continuous), with: down([.init(color: .white.opacity(0.8), location: 0), .init(color: .white.opacity(0.15), location: 0.6), .init(color: .white.opacity(0.35), location: 1)]), lineWidth: 0.8)
+    }
+}
+
+private extension Order { var half: Bool { self == .colour || self == .tempo } }   // of the order by both
+
+/// The library's orders on a glass slider, for the bar of a player, too: click one, or drag the glass. A double-click on Tempo or Color sorts by both, with the glass over the two.
+struct OrderSlider: View {
+    @AppStorage("libraryOrder") private var order = Order.tempo
+    @GestureState private var moved: CGFloat?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.accessibilityReduceTransparency) private var plain
+    var h: CGFloat = 28
+    @State private var last = Date.distantPast
+    private let all: [Order] = [.colour, .tempo, .genre, .format], w: CGFloat = 68
+
+    var body: some View {
+        let start = CGFloat(all.firstIndex(of: order) ?? 0) * w, place = { (by: CGFloat) in min(max(start + by, 0), CGFloat(all.count - 1) * w) }
+        ZStack(alignment: .leading) {
+            glass.frame(width: order == .both && moved == nil ? 2 * w : w, height: h).scaleEffect(moved == nil ? 1 : 1.06).offset(x: place(moved ?? 0))
+            HStack(spacing: 0) {
+                ForEach(all) { o in
+                    Button { order = o.half && twice ? .both : o; last = .now } label: { Text(o.rawValue).fontWeight(on(o) ? .semibold : .regular).frame(width: w, height: h).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).accessibilityAddTraits(on(o) ? .isSelected : [])
+                }
+            }
+        }
+        .contentShape(Rectangle())
+        .highPriorityGesture(DragGesture(minimumDistance: 3).updating($moved) { v, m, _ in m = v.translation.width }
+            .onEnded { v in order = all[Int((place(v.translation.width) / w).rounded())] })
+        .animation(still ? nil : .spring(duration: 0.35, bounce: 0.25), value: order).animation(still ? nil : .spring(duration: 0.3), value: moved == nil)
+        .padding(3).background(.primary.opacity(0.09), in: Capsule()).fixedSize()
+        .accessibilityElement(children: .contain).accessibilityLabel("Sort by").accessibilityAction(named: "Tempo and Color") { order = .both }
+    }
+
+    private func on(_ o: Order) -> Bool { o == order || order == .both && o.half }
+    #if os(macOS)
+    private var twice: Bool { NSApp.currentEvent.map { [.leftMouseDown, .leftMouseUp].contains($0.type) && $0.clickCount == 2 } ?? false }
+    #else
+    private var twice: Bool { last.timeIntervalSinceNow > -0.4 }   // the finger's click before this one
+    #endif
+
+    private var glass: some View {
+        Group {
+            if #available(macOS 26, iOS 26, *), !plain { Color.white.opacity(scheme == .dark ? 0.1 : 0.35).clipShape(Capsule()).glassEffect(.clear.interactive(), in: Capsule()) } else { Capsule().fill(scheme == .dark ? Color(white: 0.4) : .white) }
+        }
+        .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.7), .white.opacity(0.1)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
+        .shadow(color: .black.opacity(0.22), radius: 5, y: 2).allowsHitTesting(false)
+    }
+}
