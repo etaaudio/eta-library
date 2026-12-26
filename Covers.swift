@@ -81,10 +81,16 @@ struct CoverGlass {
         return Color(red: v.x, green: v.y, blue: v.z)
     }
 
+    /// The colour of its sample rate.
+    static func rate(_ a: Album) -> Color? { SoundFormat.tint(a.section).map { Color(red: $0.x, green: $0.y, blue: $0.z) } }
+
+    /// The colour of its key.
+    static func key(_ a: Album) -> Color? { a.key.map(Camelot.tint).map { Color(red: $0.x, green: $0.y, blue: $0.z) } }
+
     /// A drop of it: light from the top left, a glow inside the bottom, and its own light below.
-    static func drop(_ look: Look?, _ d: CGFloat) -> some View {
+    static func drop(_ look: Look?, _ d: CGFloat, own: Color? = nil) -> some View {
         Canvas { c, size in
-            let r = CGRect(x: 4, y: 4, width: d, height: d), shape = Path(ellipseIn: r), ink = CoverGlass(c.environment).ink(look)
+            let r = CGRect(x: 4, y: 4, width: d, height: d), shape = Path(ellipseIn: r), ink = own ?? CoverGlass(c.environment).ink(look)
             c.drawLayer { l in l.addFilter(.blur(radius: 1.5)); l.fill(Path(ellipseIn: r.offsetBy(dx: 0, dy: 1.5)), with: .color(ink.opacity(0.55))) }
             c.fill(shape, with: .color(ink.opacity(0.92)))
             c.fill(shape, with: .linearGradient(Gradient(colors: [.white.opacity(0.3), .clear, .white.opacity(0.35)]), startPoint: r.origin, endPoint: CGPoint(x: r.midX, y: r.maxY)))
@@ -93,8 +99,8 @@ struct CoverGlass {
     }
 }
 
-/// The whole library as one slab of coloured glass: by colour and tempo each album has the same share, and nothing is clear; by genre and format it is dense where there are many albums, clear where there are few. The bubble is where you are: drag it, and the covers follow. Click to go there; drag elsewhere to show only a stretch, and the bubble covers that; drag beside it again for all.
-/// Lit: what is dragged over or chosen, else the genre or format you are in.
+/// The whole library as one slab of coloured glass: each album has the same share, and nothing is clear; by format in the colour of its sample rate, by tempo in that of its key. The bubble is where you are: drag it, and the covers follow. Click to go there; drag elsewhere to show only a stretch, and the bubble covers that; drag beside it again for all.
+/// Lit: what is dragged over or chosen, else the genre, format or 10 BPM you are in.
 struct Shelves: View {
     let albums: [Album], order: Order, chosen: Set<Album.ID>, shelf: String?, middle: Int, look: Look?, roll: Double?, go: (Int) -> Void, follow: (Double) -> Void, drag: (ClosedRange<Int>) -> Void
     @GestureState private var marked: ClosedRange<Int>?   // while dragging beside the bubble
@@ -109,12 +115,15 @@ struct Shelves: View {
             let room = max(g.size.width - 2 * end, 1), here = end + (strip.at.indices.contains(middle) ? strip.at[middle] : 0) * room
             let at = { (x: CGFloat) in Double((x - end) / room) }, picked = picked, held = held ?? roll.map { end + $0 * room }
             let from = picked.map { min(end + strip.at[$0.lowerBound] * room, here) } ?? here, to = picked.map { max(end + strip.at[$0.upperBound] * room, here) } ?? here   // the bubble's middle, or its two ends
-            // By genre or format the bubble is as long as the one it is in. In the hand it reaches into the next one before the dot is there, whichever way it goes, and then draws its other end after it.
+            // By genre, format or tempo the bubble is as long as the one it is in. In the hand it reaches into the next one before the dot is there, whichever way it goes, and then draws its other end after it.
             let ends = { (x: CGFloat, loose: Bool) -> (CGFloat, CGFloat)? in
-                let n = CGFloat(strip.shelves.count), wide = room / max(n, 1), i = min(max(((x - end) / wide).rounded(.down), 0), n - 1), part = (x - end) / wide - i, reach = 0.35
-                if n < 2 || wide < 44 { return nil }
-                let a = i > 0 && loose ? i - max(1 - part / reach, 0) : i, b = i < n - 1 && loose ? i + 1 + max(1 - (1 - part) / reach, 0) : i + 1
-                return (end + a * wide + 14 - end * max(1 - a, 0), end + b * wide - 14 + end * max(b - n + 1, 0))
+                let n = strip.shelves.count, reach: CGFloat = 0.35
+                guard n > 1, let i = strip.shelves.firstIndex(where: { $0.contains(strip.album(at(x))) }) else { return nil }
+                func edge(_ k: Int) -> CGFloat { k <= 0 ? 0 : k >= n ? g.size.width : end + CGFloat(strip.shelves[k].lowerBound) / CGFloat(albums.count) * room }
+                var a = edge(i), b = edge(i + 1)
+                let part = min(max((x - a) / (b - a), 0), 1)
+                if loose { (a, b) = (a - (a - edge(i - 1)) * max(1 - part / reach, 0), b + (edge(i + 2) - b) * max(1 - (1 - part) / reach, 0)) }
+                return (min(a + 14, x), max(b - 14, x))   // a small one is as round as by colour
             }
             let bubble = { (v: DragGesture.Value) in
                 let (a, b) = chosen.isEmpty ? ends(here, false) ?? (here, here) : (from, to)
@@ -165,26 +174,28 @@ struct Shelves: View {
     }
 
     private func slab(_ c: GraphicsContext, _ r: CGRect, _ strip: Strip) {
-        let each = order == .colour || strip.shelves.isEmpty && albums.allSatisfy { $0.look?.hue == nil }   // in the covers' own colours; also by tempo, when all are black, white or grey
-        let n = each ? min(albums.count, 160) : 160, crowd = strip.shelves.isEmpty ? [Double](repeating: 1, count: n) : strip.crowd(n), glass = CoverGlass(c.environment), shape = Path(roundedRect: r, cornerRadius: 8, style: .continuous)
+        let n = 160, keyed = order == .tempo && albums.contains { $0.key != nil }, rates = order == .format || keyed, glass = CoverGlass(c.environment), shape = Path(roundedRect: r, cornerRadius: 8, style: .continuous)
+        let each = order == .colour || order == .genre || order == .tempo && !keyed || !rates && albums.allSatisfy { $0.look?.hue == nil }   // in the covers' own colours; also by tempo until the first key is heard, and by both when all are black, white or grey
         var lit = picked.map { strip.at[$0.lowerBound] - 0.5 / Double(n)...strip.at[$0.upperBound] + 0.5 / Double(n) }
-        let many = Double(strip.shelves.count)
-        if lit == nil, let i = strip.shelves.firstIndex(where: { $0.contains(middle) }) { lit = Double(i) / many...Double(i + 1) / many }
-        let plain = Look(hue: nil, light: c.environment.colorScheme == .dark ? 0.7 : 0.3)   // by tempo, genre or format it is plain glass with the main colour of the albums around each place: a plain mix would be mud. It stays the same wherever you are
-        let some = each ? 1 : 0.3
+        if lit == nil, let s = strip.shelves.first(where: { $0.contains(middle) }) { lit = Double(s.lowerBound) / Double(albums.count)...Double(s.upperBound) / Double(albums.count) }
+        let plain = Look(hue: nil, light: c.environment.colorScheme == .dark ? 0.7 : 0.3)   // by both it is plain glass with the main colour of the albums around each place: a plain mix would be mud. It stays the same wherever you are
+        let some = each || rates ? 1 : 0.3
+        let spots: [(x: Double, ink: Color)] = each && albums.count <= n ? zip(strip.at, albums).map { ($0, glass.ink($1.look)) } : albums.isEmpty ? [] : (0..<n).map { i in
+            let x = (Double(i) + 0.5) / Double(n)
+            if rates { return (x, (keyed ? CoverGlass.key(albums[strip.album(x)]) : CoverGlass.rate(albums[strip.album(x)])) ?? Color(white: 0.45)) }
+            return (x, glass.ink(each ? albums[strip.album(x)].look : plain))
+        }
         func colours(_ most: Double, _ own: [(hue: Double, clear: Double)]? = nil) -> GraphicsContext.Shading {
-            .linearGradient(Gradient(stops: (0..<n).map { i in
-                let x = (Double(i) + 0.5) / Double(n)
-                let look = own.map { Look(hue: $0[i].hue, light: 0) } ?? (each ? albums[strip.album(x)].look : plain)
-                let dim = lit.map { $0.contains(x) ? 1 : own == nil ? 0.3 : 0.6 } ?? 1
-                return .init(color: glass.ink(look).opacity(most * (own?[i].clear ?? 1) * pow(crowd[i], 0.5) * dim), location: x)
+            .linearGradient(Gradient(stops: spots.indices.map { i in
+                let dim = lit.map { $0.contains(spots[i].x) ? 1 : own == nil && strip.shelves.isEmpty ? 0.3 : 0.6 } ?? 1
+                return .init(color: (own.map { glass.ink(Look(hue: $0[i].hue, light: 0)) } ?? spots[i].ink).opacity(most * (own?[i].clear ?? 1) * dim), location: spots[i].x)
             }), startPoint: CGPoint(x: r.minX + end, y: 0), endPoint: CGPoint(x: r.maxX - end, y: 0))
         }
         func down(_ stops: [Gradient.Stop]) -> GraphicsContext.Shading { .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: 0, y: r.minY), endPoint: CGPoint(x: 0, y: r.maxY)) }
         c.drawLayer { l in l.addFilter(.blur(radius: 3)); l.fill(Path(roundedRect: r.insetBy(dx: 3, dy: 2).offsetBy(dx: 0, dy: 4), cornerRadius: 8), with: colours(0.6 * some)) }   // its light on the ground
         c.fill(shape, with: .color(.white.opacity(0.08)))   // clear glass
         c.fill(shape, with: colours(0.96 * some))
-        if !each { c.drawLayer { l in l.clip(to: shape); l.addFilter(.blur(radius: 12)); l.fill(Path(r.insetBy(dx: -24, dy: -24)), with: colours(0.9, strip.hues(albums, n))) } }
+        if !each && !rates { c.drawLayer { l in l.clip(to: shape); l.addFilter(.blur(radius: 12)); l.fill(Path(r.insetBy(dx: -24, dy: -24)), with: colours(0.9, strip.hues(albums, n))) } }
         c.fill(shape, with: down([.init(color: .white.opacity(0.3), location: 0), .init(color: .white.opacity(0.07), location: 0.45), .init(color: .clear, location: 0.6), .init(color: .white.opacity(0.2), location: 1)]))
         c.stroke(Path(roundedRect: r.insetBy(dx: 0.4, dy: 0.4), cornerRadius: 8, style: .continuous), with: down([.init(color: .white.opacity(0.8), location: 0), .init(color: .white.opacity(0.15), location: 0.6), .init(color: .white.opacity(0.35), location: 1)]), lineWidth: 0.8)
     }

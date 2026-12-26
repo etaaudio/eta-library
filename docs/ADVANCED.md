@@ -18,18 +18,20 @@ This app plays through macOS, so not bit-perfect.
 
 ## Order
 
-*   **Tempo**: slow to fast. From the BPM tags; an album without any is listened to, three songs of it, and shows "≈". Such a guess
-    can be half or double the tempo you would tap.
+*   **Tempo**: slow to fast in steps of 10 BPM, and in each step round the Camelot wheel: 1A, 1B, 2A and so on to 12B. Neighbors on it are keys that go well together. From the BPM tags; an album without any is listened to, three songs of it, and shows "≈". Such a guess
+    can be half or double the tempo you would tap. The key is always listened for, in the same three songs, and is a guess too: on 300 test songs put together from loops
+    whose key is known, 65% were right and 70% had the right number. Key tags aren't read yet.
 *   **Color**: round the color wheel by the cover's strongest color, then white, grey and black covers.
 *   **Tempo + Color** (double-click Tempo or Color): shelves of 10 BPM, each by color.
-*   **Genre**: A to Z, each by artist. From the genre tags: the one most of the album's songs have, and the first of "Jazz; Fusion".
+*   **Genre**: A to Z, each by color. From the genre tags: the one most of the album's songs have, and the first of "Jazz; Fusion".
     "Hip-Hop" and "hip hop" are one genre. Albums without the tag come last.
 *   **Format**: DSD first, DSD1024 to DSD64. Then lossless by sample rate, the highest first: 192 kHz, 96 kHz, 48 kHz and so on. Albums with the same rate stand by file type
     (FLAC, ALAC, WAV, AIFF), then by bits, then by artist and year. MP3 and the like come after that. `format:hi-res` finds lossless above 48 kHz or 16 bits, `format:cd` 44.1 or 48 kHz with 16 bits. An album counts as the format most of its songs have.
 
-The glass bar below the covers is the whole library. By color it runs round the color wheel, then from white to black; by tempo from slow to fast. Each album has the same share, so the bar is always full, and what you have most of takes the most of it. By genre and by format each has the same room, dense where there are many albums, clear where there are few. The bubble is where you are: drag it or scroll on the bar, and the covers follow.
+The glass bar below the covers is the whole library. By color it runs round the color wheel, then from white to black; by tempo from slow to fast. By genre and by format one stands after the other. Each album has the same share, so the bar is always full, and a color, a genre or a sample rate is as long as the part of your albums that have it. The bubble is where you are: drag it or scroll on the bar, and the covers follow.
 Click the bar to go there. Drag beside the bubble to show only those albums: it stretches over them. Drag beside it again, or click ✕, to show all of them.
-In the Genre and Format orders, the genre or format you are in is lit, and the bubble is as long as it: drag it to go through them. In all orders but Color, the bar is plain glass with the main colors of the albums around each place.
+In the Tempo, Genre and Format orders, the 10 BPM, genre or format you are in is lit, and the bubble is as long as it: drag it to go through them. By tempo, each album has the color of its key on the Camelot wheel, grey without one; by both, the bar has the main colors of the albums around each place; by genre, the covers of each genre run through their colors; by format, each part has the color of its sample rate.
+Below a cover, one drop is the color of its sample rate and the other that of the cover: 44.1 kHz red, 48 orange, 88.2 yellow, 96 green, 176.4 light blue, 192 blue, 352.8 magenta, 384 purple, 705.6 and 768 pale pink, DSD white. MP3 and the like have none. By tempo there is also one for the key, with its Camelot number.
 The bar keeps its colors while you scroll. The window takes the color of a cover once you stop there.
 
 Click the middle cover, or press Return, to open the album: its songs, and a button to play it. Click beside it, or press Escape, to go back to the covers.
@@ -100,7 +102,7 @@ What was found before shows at once, and is taken to be there. 15 seconds later 
 something was added, deleted or renamed since are read. Some tag editors write into a file without its folder changing: *Look for Changed Files* in the folder menu finds those,
 and looks at every album's cover again.
 
-An index from an older version opens as fast as any other. What it lacks (formats, things on covers) is filled in quietly 15 seconds later, the albums on screen first, and while music plays only those in the queue. Tags and
+An index from an older version opens as fast as any other. What it lacks (formats, things on covers, and then keys, which take longest) is filled in quietly 15 seconds later, the albums on screen first, and while music plays only those in the queue. Tags and
 tempo aren't read again. `library.before.json` is the index as the last version left it: it opens if `library.json` can't be read, which is then kept as `library.damaged ….json`.
 
 A folder removed from the library keeps what was read from its songs in the index: added again, they show at once, and only changed files are read.
@@ -108,7 +110,7 @@ The player hears of it with `LibraryView(library:play:removed:)`, and can take t
 
 ## Not yet
 
-DSD files have no tempo or length here: macOS can't decode them, and their BPM tags aren't read.
+DSD files have no tempo, key or length here: macOS can't decode them, and their BPM tags aren't read.
 
 ## For programmers
 

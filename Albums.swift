@@ -9,6 +9,7 @@ struct LibrarySong: Codable, Hashable, Identifiable {
     var year: Int?, track: Int?, seconds = 0.0
     var bpm: Double?, heard = false   // heard: the tempo comes from listening (Tempo.swift), not from a tag
     var format: SoundFormat?   // nil: read before ETA Player had it
+    var key: Int?   // the musical key, heard: 0 is C major, 11 B major, 12 C minor, 23 B minor; -1: none found; nil: not listened for yet
     var id: String { path }
     var url: URL { URL(fileURLWithPath: path, isDirectory: false) }   // told, or it asks the NAS
 }
@@ -24,6 +25,7 @@ struct Album: Identifiable, Hashable {
     let id: String
     var title: String, artist: String, songs: [LibrarySong], look: Look?
     var bpm: Double?, heard = false
+    var key: Int?   // the one most of its songs have, as in LibrarySong
     var genre = "", genreID = ""   // the ID is for shelves: "Hip-Hop", "hip hop" and "HipHop" stand together
     var format = "", kind = "", section = "", worth = -1.0   // "96 kHz / 24-bit", "FLAC", "96 kHz"; see SoundFormat
     var text: [String] = []   // for each song, what a search looks through
@@ -38,6 +40,8 @@ struct Album: Identifiable, Hashable {
         let tagged = songs.filter { !$0.heard }.compactMap(\.bpm).sorted(), all = songs.compactMap(\.bpm).sorted()
         heard = tagged.isEmpty && !all.isEmpty
         bpm = (tagged.isEmpty ? all : tagged).middle
+        let keys = self.songs.compactMap(\.key).filter { $0 >= 0 }, often = Dictionary(keys.map { ($0, 1) }, uniquingKeysWith: +)
+        key = keys.first { often[$0] == often.values.max() }
         // The genre most of its songs have; of "Jazz; Fusion" the first.
         let genres = self.songs.compactMap { $0.genre.split(separator: ";").lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } }.map { ($0, Self.genreID($0)) }
         let count = Dictionary(genres.map { ($0.1, 1) }, uniquingKeysWith: +)
@@ -348,6 +352,15 @@ extension Search {
 
 // MARK: - Order
 
+/// The musical keys as DJs number them: neighbours on this wheel go well together. 8A is A minor, 8B C major.
+enum Camelot {
+    static func place(_ key: Int) -> Int { ((key % 12 + (key < 12 ? 0 : 3)) * 7 + 7) % 12 * 2 + (key < 12 ? 1 : 0) }   // 0 is 1A, 1 is 1B, 23 is 12B
+    static func name(_ key: Int) -> String { "\(place(key) / 2 + 1)\(key < 12 ? "B" : "A")" }
+    static func tint(_ key: Int) -> SIMD3<Double> { (key < 12 ? major : minor)[place(key) / 2] }
+    private static let major: [SIMD3<Double>] = [[0.55, 1.00, 0.82], [0.63, 1.00, 0.61], [0.71, 0.96, 0.46], [0.82, 0.81, 0.45], [0.94, 0.63, 0.47], [0.99, 0.50, 0.55], [0.94, 0.49, 0.69], [0.82, 0.49, 0.86], [0.70, 0.50, 0.99], [0.63, 0.62, 1.00], [0.55, 0.83, 0.99], [0.50, 0.99, 0.97]]
+    private static let minor: [SIMD3<Double>] = [[0.71, 1.00, 0.88], [0.77, 1.00, 0.74], [0.82, 0.97, 0.66], [0.88, 0.89, 0.65], [0.96, 0.77, 0.67], [0.99, 0.69, 0.72], [0.96, 0.68, 0.80], [0.89, 0.68, 0.91], [0.82, 0.69, 0.98], [0.76, 0.77, 0.99], [0.71, 0.90, 0.99], [0.69, 0.99, 0.98]]
+}
+
 extension Look {
     static let names = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white", "grey", "black"]
     static let samples = [0, 1, 2, 4, 6, 7.5, 9, 10.5].map { Look(hue: $0 / 12, light: 0.5) } + [0.95, 0.5, 0.05].map { Look(hue: nil, light: $0) }   // in the same order
@@ -365,7 +378,9 @@ enum Order: String, CaseIterable, Identifiable {
     var id: Self { self }
 
     /// What stands together, for the orders that have as much room for each shelf as for the next.
-    func shelfID(_ a: Album) -> String? { self == .genre ? a.genreID : self == .format ? a.section : nil }
+    func shelfID(_ a: Album) -> String? { self == .genre ? a.genreID : self == .format ? a.section : self == .tempo ? a.bpm.map { String(Int($0 / 10)) } ?? "" : nil }
+
+    var shelved: Bool { self == .genre || self == .format || self == .tempo }
 
     /// The shelf an album stands on.
     func shelf(_ a: Album) -> String {
@@ -375,72 +390,47 @@ enum Order: String, CaseIterable, Identifiable {
         return self == .tempo ? t : self == .colour ? c : "\(t) · \(c)"
     }
 
-    /// Both: shelves of 10 BPM, each by colour. Genre: A to Z, each by artist. Format: DSD, then lossless, the highest sample rate first, then by type, then by bits, each by artist, then year. What isn't known comes last.
+    /// Tempo: shelves of 10 BPM, each round the Camelot wheel, then by colour where no key is known. Both: the same shelves, each by colour. Genre: A to Z, each by colour. Format: DSD, then lossless, the highest sample rate first, then by type, then by bits, each by artist, then year. What isn't known comes last.
     func sort(_ albums: [Album]) -> [Album] {
         func key(_ a: Album) -> (Double, Double, String, String, String, String) {
-            if self == .genre { return (a.genreID.isEmpty ? 1 : 0, 0, a.genreID, a.artist, a.title, a.id) }
+            if self == .genre { return (a.genreID.isEmpty ? 1 : 0, 0, a.genreID, String(format: "%.4f", a.look?.place ?? 9) + a.artist, a.title, a.id) }   // each by colour
             if self == .format { return (-a.worth, 0, a.format, a.artist, String(format: "%05d", a.songs.compactMap(\.year).min() ?? 99999) + a.title, a.id) }
             let t = a.bpm ?? .infinity, c = a.look?.place ?? .infinity
-            let k = self == .tempo ? (t, c) : self == .colour ? (c, t) : ((t / 10).rounded(.down), c)
+            let k = self == .tempo ? ((t / 10).rounded(.down), a.key.map { Double(Camelot.place($0)) + min(t, 999) / 1000 } ?? 100 + c) : self == .colour ? (c, t) : ((t / 10).rounded(.down), c)
             return (k.0, k.1, "", a.artist, a.title, a.id)
         }
         return albums.map { (key($0), $0) }.sorted { $0.0 < $1.0 }.map(\.1)
     }
 }
 
-/// Where the albums are on the slab below the covers, from 0 to 1. By colour and by tempo each album has the same share, so that nothing is empty. Each genre or format has as much room as the next, and is crowded or nearly empty.
+/// Where the albums are on the slab below the covers, from 0 to 1. Each has the same share, so a colour, a genre, a format or 10 BPM is as long as the part of the albums that have it, and nothing is empty.
 struct Strip {
     let at: [Double]   // for each album, in order
-    private(set) var shelves: [Range<Int>] = []   // the albums of each genre or format
+    let shelves: [Range<Int>]   // the albums of each genre, format or 10 BPM
 
     init(_ row: [Album], _ order: Order) {
-        switch order {
-        case .colour, .tempo, .both: at = row.indices.map { (Double($0) + 0.5) / Double(row.count) }
-        case .genre, .format:
-            let id = row.map { order.shelfID($0) }
-            var parts: [Range<Int>] = [], from = 0
-            for i in row.indices where i + 1 == row.count || id[i + 1] != id[i] { parts.append(from..<i + 1); from = i + 1 }
-            at = parts.enumerated().flatMap { n, s in s.map { (Double(n) + (Double($0 - s.lowerBound) + 0.5) / Double(s.count)) / Double(parts.count) } }
-            shelves = parts
-        }
+        at = row.indices.map { (Double($0) + 0.5) / Double(row.count) }
+        let id = row.map { order.shelfID($0) }
+        var parts: [Range<Int>] = [], from = 0
+        if order.shelved { for i in row.indices where i + 1 == row.count || id[i + 1] != id[i] { parts.append(from..<i + 1); from = i + 1 } }
+        shelves = parts
     }
 
     /// Where the row is with this place in the middle: 2.5 is between the third and the fourth album.
-    func place(_ x: Double) -> Double {
-        guard let last = at.indices.last else { return 0 }
-        if !shelves.isEmpty {   // not on the next shelf before x is there
-            let s = shelves[min(max(Int(x * Double(shelves.count)), 0), shelves.count - 1)]
-            return min(max(between(x), Double(s.lowerBound) - 0.49, 0), Double(s.upperBound) - 0.51, Double(last))
-        }
-        return between(x)
-    }
-    private func between(_ x: Double) -> Double {
-        guard let last = at.indices.last, x > at[0] else { return 0 }
-        var a = 0, b = last + 1   // the first one after x
-        while a < b { let m = (a + b) / 2; if at[m] > x { b = m } else { a = m + 1 } }
-        return a > last ? Double(last) : Double(a - 1) + (x - at[a - 1]) / (at[a] - at[a - 1])
-    }
+    func place(_ x: Double) -> Double { min(max(x * Double(at.count) - 0.5, 0), Double(max(at.count - 1, 0))) }
     func album(_ x: Double) -> Int { Int(place(x).rounded()) }
     func stretch(_ a: Double, _ b: Double) -> ClosedRange<Int> { album(min(a, b))...album(max(a, b)) }
 
-    /// How many albums are around each of `n` places, 1 where it is crowded: in the fullest tenth, so that one very full place doesn't pale the others.
-    func crowd(_ n: Int) -> [Double] {
-        var count = [Double](repeating: 0, count: n)
-        for x in at { count[min(Int(x * Double(n)), n - 1)] += 1 }
-        let soft = (0..<n).map { i in (-9...9).reduce(0) { $0 + (count.indices.contains(i + $1) ? count[i + $1] * exp(-Double($1 * $1) / 8) : 0) } }, full = max(soft.sorted()[n * 9 / 10], (soft.max() ?? 0) * 0.35, 1e-9)
-        return soft.map { min($0 / full, 1) }
-    }
-
-    /// The main colour of the albums around each of `n` places, and how clearly it is that one, 0 to 1. Those with none, black or white, don't count. By tempo, a place without any takes the nearest ones'; clear 0 is none at all.
+    /// The main colour of the albums around each of `n` places, and how clearly it is that one, 0 to 1. Those with none, black or white, don't count. A place without any takes the nearest ones'; clear 0 is none at all.
     func hues(_ row: [Album], _ n: Int) -> [(hue: Double, clear: Double)] {
         var sum = [SIMD3<Double>](repeating: .zero, count: n)   // on the wheel, where red is next to pink; and how many
         for (x, a) in zip(at, row) { if let h = a.look?.hue { sum[min(Int(x * Double(n)), n - 1)] += [cos(2 * .pi * h), sin(2 * .pi * h), 1] } }
-        let wide = n / 24, far = shelves.isEmpty ? n : 3 * wide, weight = (-far...far).map { exp(-Double($0 * $0) / Double(2 * wide * wide)) }
+        let wide = n / 24, weight = (-n...n).map { exp(-Double($0 * $0) / Double(2 * wide * wide)) }
         return (0..<n).map { i in
             var v = SIMD3<Double>.zero
-            for d in max(-far, -i)...min(far, n - 1 - i) { v += sum[i + d] * weight[d + far] }
+            for d in -i...(n - 1 - i) { v += sum[i + d] * weight[d + n] }
             let turn = atan2(v.y, v.x) / (2 * .pi)
-            return v.z < (shelves.isEmpty ? .leastNormalMagnitude : 1e-6) ? (0, 0) : (turn < 0 ? turn + 1 : turn, 0.5 + 0.5 * min((v.x * v.x + v.y * v.y).squareRoot() / v.z, 1))
+            return v.z < .leastNormalMagnitude ? (0, 0) : (turn < 0 ? turn + 1 : turn, 0.5 + 0.5 * min((v.x * v.x + v.y * v.y).squareRoot() / v.z, 1))
         }
     }
 }

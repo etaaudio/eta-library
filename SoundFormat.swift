@@ -20,6 +20,12 @@ struct SoundFormat: Codable, Hashable {
     /// Where it stands in the library, by its sample rate: "DSD256", "96 kHz", and "Other" for MP3 and the like; empty: not known.
     var section: String { bits == 1 ? label : kind.isEmpty || rate <= 0 ? "" : bits == 0 ? "Other" : khz }
 
+    /// The colour of a section's sample rate, red, green and blue, as on some DACs: from red for 44.1 kHz up to pale pink for 768, and white for DSD. Nil for MP3 and the like, and for other rates.
+    static func tint(_ section: String) -> SIMD3<Double>? { section.hasPrefix("DSD") ? [0.86, 0.87, 0.87] : tints[section] }
+    private static let tints: [String: SIMD3<Double>] = [
+        "44.1 kHz": [0.90, 0.28, 0.21], "48 kHz": [0.93, 0.61, 0.22], "88.2 kHz": [0.92, 0.86, 0.27], "96 kHz": [0.46, 0.75, 0.32], "176.4 kHz": [0.45, 0.78, 0.82],
+        "192 kHz": [0.29, 0.45, 0.76], "352.8 kHz": [0.72, 0.31, 0.65], "384 kHz": [0.52, 0.41, 0.73], "705.6 kHz": [0.80, 0.68, 0.79], "768 kHz": [0.80, 0.68, 0.79]]
+
     /// What `format:` calls it: "DSD256" and the like, "Hi-Res" for lossless above 48 kHz or 16 bits, "CD", "Other"; empty: not known.
     var quality: String {
         if bits == 1 { return label }
