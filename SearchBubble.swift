@@ -11,8 +11,10 @@ struct SearchBubble: View {
 
     @State private var found = Search.Found()
     @State private var hints: [Search.Hint] = []
+    @State private var tint: Look?   // the leading colour, on the bubble's glass
     @State private var tall: CGFloat = 0
     @FocusState private var typing: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
     /// How tall the results are: a lazy list only knows it for what it has shown.
     private var lines: CGFloat { let s = [found.covers, found.albums, found.songs].filter { !$0.isEmpty }; return CGFloat(s.map(\.count).reduce(0, +) * 50 + s.count * 30) }
     private var picking: Bool { hints.contains { $0.note.isEmpty } }   // a value of a filter
@@ -36,12 +38,13 @@ struct SearchBubble: View {
             }
         }
         .buttonStyle(.plain).padding(16).frame(width: 420)
+        .background { (tint?.ink ?? .clear).opacity(0.35).ignoresSafeArea().animation(still ? nil : .easeInOut(duration: 0.3), value: tint) }   // its arrow too
         .onAppear { look(); typing = true }
         .onChange(of: library.query) { look() }
         .onChange(of: library.albums) { look() }
     }
 
-    private func look() { found = Search(library.query).found(in: library.albums, words: library.words); hints = Search.hints(library.query, library.albums, words: library.words) }
+    private func look() { found = Search(library.query).found(in: library.albums, words: library.words); hints = Search.hints(library.query, library.albums, words: library.words); tint = Search.tint(library.query, hints) }
 
     /// The magnifying glass, the filters in boxes, and the rest to type in.
     private var field: some View {
