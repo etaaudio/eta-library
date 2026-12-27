@@ -29,6 +29,7 @@ struct LibraryView: View {
     @State private var over = false
     @State private var bar = false         // the pointer is over the bar
     @State private var roll: Double?       // while scrolling on the bar: where the bubble is on it, 0 to 1
+    @State private var turn = 0            // one more when covers may have changed
     @State private var glow: Glow?         // of the album that plays, once its cover is read
     @State private var ground: Look?       // the window's colour: that of the cover you stopped at, so that nothing flashes while you scroll
     @FocusState private var keys: Bool     // the covers have the arrow keys
@@ -63,17 +64,19 @@ struct LibraryView: View {
             if ground != nil { try? await Task.sleep(for: .seconds(0.3)) }   // the next cover starts this anew
             if !Task.isCancelled, let look = album?.look { withAnimation(still || ground == nil ? nil : .easeInOut(duration: 0.8)) { ground = look } }
         }
-        .task(id: playing) {
-            guard let id = playing, id != glow?.of, let a = library.albums.first(where: { $0.id == id }) else { return }
+        .onReceive(NotificationCenter.default.publisher(for: Cover.changed)) { _ in turn += 1 }
+        .task(id: Lit(album: playing, turn: turn, missing: library.missing)) {
+            guard let id = playing, let a = library.albums.first(where: { $0.id == id }) else { return }
             let i = await Cover.of(a.cover)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
             if Task.isCancelled { return }
-            var main = a.look.map { $0.hue ?? -1 } ?? 2, c: [Float] = [0, 0, 0]
+            var main = 2.0, c: [Float] = [0, 0, 0]   // from the picture itself: the library may still have the hue of the cover before
             let has = i.map { eta_glow_second(Look.pixels($0), 24, 24 * 4, 0, &main, &c) } ?? false; if i == nil { main = -1 }
-            withAnimation(still ? nil : .easeOut(duration: 0.25)) { glow = Glow(of: id, main: main, second: has ? c : nil) }
+            let new = Glow(of: id, main: main, second: has ? c : nil)
+            if new != glow { withAnimation(still ? nil : .easeOut(duration: 0.25)) { glow = new } }
         }
         .onAppear { sort(); wheel = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown]) { ($0.type == .scrollWheel ? scrolled($0) : twice($0)) ? nil : $0 } }
         .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil }
-        .onChange(of: library.albums) { sort() }
+        .onChange(of: library.albums) { sort(); turn += 1 }
         .onChange(of: order) { sort() }
         .onChange(of: library.query) { sort() }
         .onChange(of: library.asked) { sort() }
@@ -93,7 +96,9 @@ struct LibraryView: View {
         return Color(hue: hue ?? 0, saturation: hue == nil ? 0 : dark ? 0.75 : 0.34, brightness: dark ? (hue == nil ? 0.16 : 0.26) : 0.92)
     }
 
-    private struct Glow { let of: Album.ID, main: Double, second: [Float]? }
+    /// When the glow is chosen anew: another album plays, a cover changed, or its drive is back.
+    private struct Lit: Equatable { let album: Album.ID?, turn: Int, missing: [String] }
+    private struct Glow: Equatable { let of: Album.ID, main: Double, second: [Float]? }
     private var playing: Album.ID? { library.now.flatMap { library.album(with: $0.path) } }
 
     /// The light around the cover that plays: its other colour, or one that stands out from the window's (LibraryCore.h). Unseen until the cover is read.
