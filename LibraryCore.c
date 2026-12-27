@@ -168,8 +168,18 @@ const char *eta_colour(double hue, double light)
 double eta_place(double hue, double light) { return hue >= 0 ? fmod(hue + 1.0 / 24, 1) : 2 - light; }
 int eta_key_place(int k) { return ((k % 12 + (k < 12 ? 0 : 3)) * 7 + 7) % 12 * 2 + (k < 12); }
 
+const char *eta_filed(const char *a) { return !strncmp(a, "the ", 4) && a[4] ? a + 4 : a; }
+void eta_initial(const char *a, char *out)
+{
+    size_t n = 1;
+    if ((uint8_t)*a < 0x80) out[0] = !*a ? 0 : *a >= 'a' && *a <= 'z' ? (char)(*a - 32) : '#';
+    else for (out[0] = *a; n < 4 && ((uint8_t)a[n] & 0xC0) == 0x80; n++) out[n] = a[n];
+    out[n] = 0;
+}
+
 static int cmp(double x, double y) { return (x > y) - (x < y); }
 static int by_genre(const eta_sortable *a, const eta_sortable *b) { int c = !a->genre[0] - !b->genre[0]; return c ? c : strcmp(a->genre, b->genre); }
+static int by_date(const eta_sortable *a, const eta_sortable *b) { return cmp(a->year ? a->year * 1e4 + a->day : INFINITY, b->year ? b->year * 1e4 + b->day : INFINITY); }
 int eta_compare(int order, const eta_sortable *a, const eta_sortable *b)
 {
     double ta = a->bpm > 0 ? a->bpm : INFINITY, tb = b->bpm > 0 ? b->bpm : INFINITY;
@@ -181,36 +191,14 @@ int eta_compare(int order, const eta_sortable *a, const eta_sortable *b)
     case ETA_GENRE: if (!(c = by_genre(a, b))) c = cmp(round(a->place * 1e4), round(b->place * 1e4)); break;   /* nearly the same colour: by artist */
     case ETA_BOTH: if ((c = by_genre(a, b))) break; order = ETA_FORMAT;   /* fall through */
     case ETA_FORMAT: c = cmp(b->worth, a->worth); break;
-    case ETA_BY_YEAR: c = cmp(a->year > 0 ? a->year : INFINITY, b->year > 0 ? b->year : INFINITY); break;
+    case ETA_BY_ARTIST: if (!(c = !a->filed[0] - !b->filed[0])) c = strcmp(a->filed, b->filed); break;
+    case ETA_BY_DATE: c = by_date(a, b); break;
     }
     if (!c) c = strcmp(a->artist, b->artist);
     if (!c && order == ETA_FORMAT) c = cmp(a->year ? a->year : 99999, b->year ? b->year : 99999);
+    if (!c && order == ETA_BY_ARTIST) c = by_date(a, b);
     if (!c) c = strcmp(a->title, b->title);
     return c ? c : strcmp(a->id, b->id);
-}
-
-int eta_album_year(const int *years, int n)
-{
-    int first = 0;
-    for (int i = 0; i < n; i++) if (years[i] > 0 && (!first || years[i] < first)) first = years[i];
-    return first;
-}
-int eta_decade(int year) { return year > 0 ? year / 10 * 10 : 0; }
-void eta_year_name(int year, char *out, size_t cap) { if (year > 0) snprintf(out, cap, "%d", year); else snprintf(out, cap, "No year"); }
-void eta_section_name(int order, const char *genre, const char *format, double bpm, int key, int year, char *out, size_t cap)
-{
-    char k[4];
-    if (!genre[0]) genre = "No genre";
-    if (!format[0]) format = "No format";
-    switch (order) {
-    case ETA_GENRE: snprintf(out, cap, "%s", genre); break;
-    case ETA_FORMAT: snprintf(out, cap, "%s", format); break;
-    case ETA_BOTH: snprintf(out, cap, "%s \xC2\xB7 %s", genre, format); break;
-    case ETA_TEMPO: if (bpm > 0) snprintf(out, cap, "%d\xE2\x80\x93%d BPM", (int)(bpm / 10) * 10, (int)(bpm / 10) * 10 + 9); else snprintf(out, cap, "No tempo"); break;
-    case ETA_KEY: snprintf(out, cap, "%s", key < 0 ? "No key" : eta_key_name(key, k)); break;
-    case ETA_BY_YEAR: if (year > 0) snprintf(out, cap, "%ds", eta_decade(year)); else eta_year_name(0, out, cap); break;
-    default: snprintf(out, cap, "%s", ""); break;
-    }
 }
 
 enum { GAP = 14, LEAST = 60 };   /* between two names, and what one is cut down to at most */
@@ -221,14 +209,14 @@ void eta_labels(eta_label *all, int n, double length, int here)
         eta_label *a = NULL;
         for (int i = 0; i < n; i++) {
             eta_label *b = &all[i];
-            if (b->shown < 0 && (!a || (b->small != a->small ? a->small : b->end - b->start > a->end - a->start + 1e-6))) a = b;
+            if (b->shown < 0 && (!a || b->end - b->start > a->end - a->start + 1e-6)) a = b;
         }
         if (!a) break;
         double whole = fmin(a->width, length), from = fmax(fmin(a->start, length - whole), 0), x = from, w;
         for (int i = 0; i < n; i++) if (all[i].shown > 0 && all[i].x <= x && all[i].x + all[i].shown + GAP > x + 1e-6) { x = all[i].x + all[i].shown + GAP; i = -1; }   /* a little to the right of one that reaches in here */
         w = x > fmax(from, (a->start + a->end) / 2) ? 0 : fmin(whole, length - x);
         for (int i = 0; i < n; i++) if (all[i].shown > 0 && all[i].x > x) w = fmin(w, all[i].x - GAP - x);
-        a->x = x; a->shown = w >= whole || (!a->small && w >= LEAST) ? w : 0;
+        a->x = x; a->shown = w >= whole || w >= LEAST ? w : 0;
     }
     if (here < 0 || here >= n) return;
     eta_label *a = &all[here];
@@ -236,7 +224,7 @@ void eta_labels(eta_label *all, int n, double length, int here)
     a->shown = fmin(a->width, length); a->x = fmax(fmin(a->start, length - a->shown), 0);
     for (int i = 0; i < n; i++) if (i != here && all[i].x < a->x + a->shown + GAP && a->x < all[i].x + all[i].shown + GAP) {
         double left = a->x - GAP - all[i].x;
-        all[i].shown = !all[i].small && left >= LEAST ? left : 0;
+        all[i].shown = left >= LEAST ? left : 0;
     }
 }
 

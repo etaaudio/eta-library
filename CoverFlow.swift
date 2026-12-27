@@ -1,4 +1,4 @@
-// The library as a row of covers to flick through, by colour, by tempo, by both, by year, by genre or by format. SPDX-License-Identifier: MIT
+// The library as a row of covers to flick through, by colour, by tempo, by both, by genre, by format, by artist or by decade. SPDX-License-Identifier: MIT
 import SwiftUI
 
 struct LibraryView: View {
@@ -44,7 +44,7 @@ struct LibraryView: View {
         VStack(spacing: 0) {
             if field { top }
             if let opened { page(opened).id(opened.cover).transition(.opacity) } else if let album {
-                if order.named { heading(album) }
+                if order.named { heading }
                 GeometryReader { g in row(side: min(g.size.height / (order.named ? 1.24 : 1.3), g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
                     .frame(minHeight: 150)
                 about(album).frame(maxWidth: .infinity).overlay(alignment: .bottomLeading) { if !library.chosen.isEmpty { selection } }
@@ -120,14 +120,14 @@ struct LibraryView: View {
             .onKeyPress(.home) { go(0); return .handled }
             .onKeyPress(.end) { go(Double(shown.count - 1)); return .handled }
             .onKeyPress(.return) { open(); return .handled }
-            .accessibilityElement().accessibilityLabel("Albums").accessibilityValue(album.map { "\($0.title), \($0.artist), \(order == .year ? Order.year($0) : order.shelf($0)), \(middle + 1) of \(shown.count)" } ?? "")
+            .accessibilityElement().accessibilityLabel("Albums").accessibilityValue(album.map { "\($0.title), \($0.artist), \(order.shelf($0)), \(middle + 1) of \(shown.count)" } ?? "")
             .accessibilityAdjustableAction { go((at + ($0 == .increment ? 1 : -1)).rounded()) }
             .accessibilityAction { open() }
     }
 
-    /// The section you are in, large: the genre, the format, or the year of the album. Beside the search's field, if that floats here.
-    private func heading(_ a: Album) -> some View {
-        let beside = search != nil && !query.isEmpty, name = order == .year ? Order.year(a) : strip.names.first { !$0.small && $0.albums.contains(place) }?.text ?? ""
+    /// The section you are in, large: the genre, the format, the artist's letter or the decade. Beside the search's field, if that floats here.
+    private var heading: some View {
+        let beside = search != nil && !query.isEmpty, name = strip.names.first { $0.albums.contains(place) }?.text ?? ""
         return Text(name).font(.system(size: 28, weight: .semibold)).monospacedDigit().lineLimit(1).contentTransition(.opacity).animation(still ? nil : .easeOut(duration: 0.2), value: name)
             .frame(maxWidth: .infinity, alignment: beside ? .leading : .center).frame(height: 38).padding(.leading, 28).padding(.trailing, beside ? 430 : 28).accessibilityAddTraits(.isHeader)
     }
@@ -168,7 +168,7 @@ struct LibraryView: View {
     }
 
     private func line(_ a: Album) -> String {
-        let all = [a.genre.isEmpty ? order == .genre || order == .both ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.year.map(String.init)]
+        let all = [a.genre.isEmpty ? order == .genre || order == .both ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, order == .date ? a.released ?? "No date" : a.year.map(String.init)]
         return all.compactMap { $0 }.joined(separator: " · ")
     }
 

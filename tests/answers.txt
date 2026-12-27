@@ -1,15 +1,15 @@
 # What both players must find in the same songs: ETA Player for Mac reads this in library_test.swift, for Windows in its tests/test_library.c.
 # A change here is a change in both. Fields are separated by |. SPDX-License-Identifier: MIT
 #
-# song|folder/file|title|artist|album|album artist|genre|composer|year|track|seconds|bpm|key|kind|rate|bits      0: not known; key -1: none
+# song|folder/file|title|artist|album|album artist|genre|composer|year|track|seconds|bpm|key|kind|rate|bits      0: not known; year: also with the day, 1959-08-17; key -1: none
 # cover|folder|album, plain|hue|light      hue -1: without color
-song|blue/1.flac|So What|Miles Davis|Kind of Blue||Jazz|Miles Davis|1959|1|540|136|2|FLAC|96000|24
+song|blue/1.flac|So What|Miles Davis|Kind of Blue||Jazz|Miles Davis|1959-08-17|1|540|136|2|FLAC|96000|24
 song|blue/2.flac|Blue in Green|Miles Davis|Kind of Blue||jazz|Bill Evans|1959|3|330|60|2|FLAC|96000|24
 cover|blue|kind of blue|-1|0.1
 song|disco/CD 1/1.flac|One More Time|Daft Punk|Discovery||House; Pop|Bangalter|2001|1|320|123|9|FLAC|44100|16
 song|disco/CD 2/1.flac|Aerodynamic|Daft Punk|Discovery||House|Bangalter|2001|1|210|0|-1|FLAC|44100|16
 cover|disco|discovery|0.6|0.4
-song|bj/1.dsf|Jóga|Björk|Homogenic||Electronic|Björk|1997|1|305|90|21|DSF|2822400|1
+song|bj/1.dsf|Jóga|Björk|Homogenic||Electronic|Björk|1997-09|1|305|90|21|DSF|2822400|1
 cover|bj|homogenic|0|0.5
 song|air/1.mp3|La femme d'argent|Air|Moon Safari||Electronic||1998|1|428|125|4|MP3|44100|0
 cover|air|moon safari|0.1|0.6
@@ -18,14 +18,15 @@ song|mix/1.m4a|Autobahn|Kraftwerk|Best of 1974||Hip-Hop||1974|1|1360|128|12|ALAC
 song|mix/2.m4a|Rapper's Delight|Sugarhill Gang|Best of 1974||hip hop||1979|2|870|112|12|ALAC|48000|24
 cover|mix|best of 1974|0.35|0.5
 #
-# row|order|search|albums from left to right, separated by /      orders: color tempo key genre format both year
+# row|order|search|albums from left to right, separated by /      orders: color tempo key genre format both artist date
 row|color||Homogenic/Moon Safari/Best of 1974/Discovery/Kind of Blue/Liege & Lief
 row|tempo||Homogenic/Best of 1974/Discovery/Moon Safari/Kind of Blue/Liege & Lief
 row|key||Best of 1974/Homogenic/Kind of Blue/Discovery/Moon Safari/Liege & Lief
 row|genre||Homogenic/Moon Safari/Liege & Lief/Best of 1974/Discovery/Kind of Blue
 row|format||Homogenic/Liege & Lief/Kind of Blue/Best of 1974/Discovery/Moon Safari
 row|both||Homogenic/Moon Safari/Liege & Lief/Best of 1974/Discovery/Kind of Blue
-row|year||Kind of Blue/Liege & Lief/Best of 1974/Homogenic/Moon Safari/Discovery
+row|artist||Moon Safari/Homogenic/Discovery/Liege & Lief/Kind of Blue/Best of 1974
+row|date||Kind of Blue/Liege & Lief/Best of 1974/Homogenic/Moon Safari/Discovery
 row|color|blue|Discovery/Kind of Blue
 row|color|color:blue |Discovery/Kind of Blue
 row|color|color:bl|Discovery/Kind of Blue
@@ -79,5 +80,7 @@ shelf|genre|Discovery|House
 shelf|format|Moon Safari|Other
 shelf|format|Kind of Blue|96 kHz
 shelf|both|Kind of Blue|Jazz · 96 kHz
+shelf|artist|Homogenic|B
+shelf|date|Homogenic|1990s
 shelf|color|Moon Safari|Orange
 shelf|color|Liege & Lief|No cover

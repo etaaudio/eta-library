@@ -6,12 +6,17 @@ import Foundation
 struct LibrarySong: Codable, Hashable, Identifiable {
     var path: String, changed: Double
     var title = "", artist = "", album = "", albumArtist = "", genre = "", composer = ""
-    var year: Int?, track: Int?, seconds = 0.0
+    var year: Int?, day: Int?, track: Int?, seconds = 0.0
     var bpm: Double?, heard = false   // heard: the tempo comes from listening (Tempo.swift), not from a tag
     var format: SoundFormat?   // nil: read before ETA Player had it
     var key: Int?   // the musical key, heard: 0 is C major, 11 B major, 12 C minor, 23 B minor; -1: none found; nil: not listened for yet
     var id: String { path }
     var url: URL { URL(fileURLWithPath: path, isDirectory: false) }   // told, or it asks the NAS
+}
+
+extension Album {
+    /// "Aug 17, 1959", "Aug 1959" or "1959"; nil: not known.
+    var released: String? { year.map { var b = [CChar](repeating: 0, count: 24); eta_date_name(Int32(clamping: $0), Int32(day), &b); return String(cString: b) } }
 }
 
 /// What a cover looks like. No hue: black, white or grey.
@@ -27,6 +32,8 @@ struct Album: Identifiable, Hashable {
     var title: String, artist: String, songs: [LibrarySong], look: Look?
     var bpm: Double?, heard = false
     var key: Int?   // the one most of its songs have, as in LibrarySong
+    var filed = "", initial = ""   // the artist as it is sorted, "beatles", and its shelf, "B"
+    var year: Int?, day = 0   // of its first song to come out; day: 817 for August 17, 800 for only August, 0: not known
     var genre = "", genreID = ""   // the ID is for shelves: "Hip-Hop", "hip hop" and "HipHop" stand together
     var format = "", kind = "", section = "", worth = -1.0   // "96 kHz / 24-bit", "FLAC", "96 kHz"; see SoundFormat
     var text: [String] = []   // for each song, what a search looks through
@@ -40,6 +47,7 @@ struct Album: Identifiable, Hashable {
         let s = self.songs[0], artists = Set(songs.map(\.artist))
         title = s.album.isEmpty ? s.url.deletingLastPathComponent().lastPathComponent : s.album
         artist = !s.albumArtist.isEmpty ? s.albumArtist : artists.count == 1 ? s.artist : "Various Artists"
+        year = songs.compactMap(\.year).min(); day = songs.filter { $0.year == year }.compactMap(\.day).filter { $0 > 0 }.min() ?? 0
         // The middle song's tempo. Tags count before what was heard.
         let tagged = songs.filter { !$0.heard }.compactMap(\.bpm).sorted(), all = songs.compactMap(\.bpm).sorted()
         heard = tagged.isEmpty && !all.isEmpty
@@ -56,14 +64,14 @@ struct Album: Identifiable, Hashable {
         if let f = most(most(most(self.songs.compactMap(\.format).filter { !$0.label.isEmpty }, \.section), \.kind), \.label).first { (format, kind, section, worth) = (f.label, f.kind, f.section, f.worth) }
         var known: [String: String] = [:]   // most songs of an album share these
         func plain(_ s: String) -> String { if let p = known[s] { return p }; let p = Search.plain(s); known[s] = p; return p }
+        var letter = [CChar](repeating: 0, count: 8)
+        filed = plain(artist).withCString { String(cString: eta_filed($0)) }; eta_initial(filed, &letter); initial = String(cString: letter)
         text = self.songs.map { [Search.plain($0.title), plain($0.artist), plain($0.album), plain($0.albumArtist), plain($0.genre), plain($0.composer), $0.year.map(String.init) ?? "", Search.plain($0.name)].joined(separator: "\n") }
     }
 
     /// The song to ask Cover for its picture, the first one. That keeps what it found for each URL until the player quits: with the look in it, a changed cover is a new one.
     var cover: URL { look.flatMap { URL(string: "#\($0.hue ?? -1),\($0.light)", relativeTo: pictured)?.absoluteURL } ?? pictured }
     var pictured: URL { face ?? songs[0].url }
-    /// Of several, as in a compilation, the earliest.
-    var year: Int? { let y = eta_album_year(songs.map { Int32(clamping: $0.year ?? 0) }, Int32(songs.count)); return y > 0 ? Int(y) : nil }
 
     private static func genreID(_ s: String) -> String { let p = Search.plain(s), l = p.filter { $0.isLetter || $0.isNumber }; return l.isEmpty ? p : l }
 
@@ -372,7 +380,7 @@ extension Search {
         case "genre": return count { a in v.isEmpty || plain(a.genre).contains(v) ? [(a.genreID, a.genre, a.genre)] : [] }
         case "artist": return names { [$0.artist] + $0.songs.map(\.artist) }
         case "composer": return names { $0.songs.map(\.composer) }
-        case "year" where v.isEmpty: return count { a in a.year.map { let d = Int(eta_decade(Int32($0))); return [("\(d)", "\(d)s", "\(d)-\(d + 9)")] } ?? [] }
+        case "year" where v.isEmpty: return count { a in a.year.map { let d = $0 / 10 * 10; return [("\(d)", "\(d)s", "\(d)-\(d + 9)")] } ?? [] }
         case "bpm" where v.isEmpty, "tempo" where v.isEmpty:
             return count { a in a.bpm.map { $0 < 90 ? ("a", "Under 90", "<90") : $0 <= 120 ? ("b", "90–120", "90-120") : $0 <= 150 ? ("c", "120–150", "120-150") : ("d", "Over 150", ">150") }.map { [$0] } ?? [] }
         default: return []
@@ -399,11 +407,12 @@ extension Look {
 }
 
 enum Order: String, CaseIterable, Identifiable {
-    case tempo = "Tempo", colour = "Color", key = "Key", genre = "Genre", format = "Format", both = "Genre + Format", year = "Year"
+    case tempo = "Tempo", colour = "Color", key = "Key", genre = "Genre", format = "Format", both = "Genre + Format", artist = "Artist", date = "Date"
     var id: Self { self }
+    var label: String { self == .date ? "Decade" : rawValue }   // the raw value is in the settings
 
     /// What stands together, for the orders that have as much room for each shelf as for the next.
-    func shelfID(_ a: Album) -> String? { self == .genre || self == .both ? a.genreID : self == .format ? a.section : self == .tempo ? a.bpm.map { String(Int($0 / 10)) } ?? "" : self == .key ? a.key.map(Camelot.name) ?? "" : self == .year ? String(eta_decade(Int32(a.year ?? 0))) : nil }
+    func shelfID(_ a: Album) -> String? { self == .artist ? a.initial : self == .date ? a.year.map { String($0 / 10) } ?? "" : self == .genre || self == .both ? a.genreID : self == .format ? a.section : self == .tempo ? a.bpm.map { String(Int($0 / 10)) } ?? "" : self == .key ? a.key.map(Camelot.name) ?? "" : nil }
 
     var shelved: Bool { self != .colour }
     var rated: Bool { self == .format || self == .both }   // in the colours of the sample rates
@@ -412,25 +421,27 @@ enum Order: String, CaseIterable, Identifiable {
 
     /// The shelf an album stands on.
     func shelf(_ a: Album) -> String {
+        if self == .genre { return a.genre.isEmpty ? "No genre" : a.genre }
+        if self == .format { return a.section.isEmpty ? "No format" : a.section }
+        if self == .both { return Order.genre.shelf(a) + " · " + Order.format.shelf(a) }
+        if self == .key { return a.key.map(Camelot.name) ?? "No key" }
+        if self == .artist { return a.initial.isEmpty ? "No artist" : a.initial }
+        if self == .date { return a.year.map { "\($0 / 10 * 10)s" } ?? "No date" }
         if self == .colour { return a.look?.name ?? "No cover" }
-        return Self.text { eta_section_name(number, a.genre, a.section, a.bpm ?? 0, Int32(a.key ?? -1), Int32(a.year ?? 0), $0, $1) }
+        return a.bpm.map { "\(Int($0 / 10) * 10)–\(Int($0 / 10) * 10 + 9) BPM" } ?? "No tempo"
     }
 
-    /// The year an album stands at: "1959", or "No year".
-    static func year(_ a: Album) -> String { text { eta_year_name(Int32(a.year ?? 0), $0, $1) } }
-    private static func text(_ put: (UnsafeMutablePointer<CChar>, Int) -> Void) -> String { withUnsafeTemporaryAllocation(of: CChar.self, capacity: 400) { put($0.baseAddress!, 400); return String(cString: $0.baseAddress!) } }
-
-    private var number: Int32 { Int32([.colour: ETA_COLOUR, .tempo: ETA_TEMPO, .genre: ETA_GENRE, .format: ETA_FORMAT, .both: ETA_BOTH, .key: ETA_KEY, .year: ETA_BY_YEAR][self]!) }
+    private var number: Int32 { Int32([.colour: ETA_COLOUR, .tempo: ETA_TEMPO, .genre: ETA_GENRE, .format: ETA_FORMAT, .both: ETA_BOTH, .key: ETA_KEY, .artist: ETA_BY_ARTIST, .date: ETA_BY_DATE][self]!) }
 
     /// How is in LibraryCore.h, for ETA Player on Windows too.
     func sort(_ albums: [Album]) -> [Album] {
         var text: [CChar] = [], at: [Int] = []
-        for a in albums { for s in [a.artist, a.title, a.id, a.genreID] { at.append(text.count); text += s.utf8CString } }
+        for a in albums { for s in [a.artist, a.title, a.id, a.genreID, a.filed] { at.append(text.count); text += s.utf8CString } }
         let order = number
         return text.withUnsafeBufferPointer { t in
             let k = albums.indices.map { i in
-                let a = albums[i], s = { t.baseAddress! + at[4 * i + $0] }
-                return eta_sortable(artist: s(0), title: s(1), id: s(2), genre: s(3), bpm: a.bpm ?? 0, worth: a.worth, place: a.look?.place ?? .infinity, key: Int32(a.key ?? -1), year: Int32(a.year ?? 0))
+                let a = albums[i], s = { t.baseAddress! + at[5 * i + $0] }
+                return eta_sortable(artist: s(0), title: s(1), id: s(2), genre: s(3), bpm: a.bpm ?? 0, worth: a.worth, place: a.look?.place ?? .infinity, key: Int32(a.key ?? -1), year: Int32(clamping: a.year ?? 0), day: Int32(a.day), filed: s(4))
             }
             return k.withUnsafeBufferPointer { k in albums.indices.sorted { eta_compare(order, k.baseAddress! + $0, k.baseAddress! + $1) < 0 }.map { albums[$0] } }
         }
@@ -449,9 +460,9 @@ struct Momentum {
 struct Strip {
     let at: [Double]   // for each album, in order
     let shelves: [Range<Int>]   // the albums of each genre, format, decade or 10 BPM
-    let names: [Name]   // what to write below them: first each shelf's, then by year the single years
+    let names: [Name]   // what to write below them
 
-    struct Name: Equatable { let text: String, albums: Range<Int>, small: Bool }
+    struct Name: Equatable { let text: String, albums: Range<Int> }
 
     init(_ row: [Album], _ order: Order) {
         at = row.indices.map { (Double($0) + 0.5) / Double(row.count) }
@@ -460,19 +471,17 @@ struct Strip {
         if order.shelved { for i in row.indices where i + 1 == row.count || id[i + 1] != id[i] { parts.append(from..<i + 1); from = i + 1 } }
         shelves = parts
         guard order.named else { names = []; return }
-        let by = order == .both ? .genre : order, years = order == .year ? row.map(\.year) : []
+        let by = order == .both ? .genre : order
         names = parts.map { r in   // of several spellings the one most albums have
             let all = r.map { by.shelf(row[$0]) }, n = Dictionary(all.map { ($0, 1) }, uniquingKeysWith: +), most = n.values.max()
-            return Name(text: all.first { n[$0] == most } ?? "", albums: r, small: false)
-        } + years.indices.filter { years[$0] != nil && ($0 == 0 || years[$0 - 1] != years[$0]) }.map { i in
-            Name(text: Order.year(row[i]), albums: i..<(years[i...].firstIndex { $0 != years[i] } ?? row.count), small: true)
+            return Name(text: all.first { n[$0] == most } ?? "", albums: r)
         }
     }
 
     /// Which names have room below a bar this long, where, and how much; `widths`: of their texts. The one with album `here` always shows. How is in LibraryCore.h.
     func labels(_ widths: [Double], along length: Double, here: Int) -> [(i: Int, x: Double, width: Double)] {
         let one = length / Double(max(at.count, 1))
-        var l = zip(names, widths).map { eta_label(start: Double($0.albums.lowerBound) * one, end: Double($0.albums.upperBound) * one, width: $1, small: $0.small, x: 0, shown: 0) }
+        var l = zip(names, widths).map { eta_label(start: Double($0.albums.lowerBound) * one, end: Double($0.albums.upperBound) * one, width: $1, x: 0, shown: 0) }
         eta_labels(&l, Int32(l.count), length, Int32(shelves.firstIndex { $0.contains(here) } ?? -1))
         return l.indices.filter { l[$0].shown > 0 }.map { ($0, l[$0].x, l[$0].shown) }
     }

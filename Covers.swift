@@ -216,9 +216,9 @@ struct ShelfNames: View {
         GeometryReader { g in
             ZStack(alignment: .topLeading) {
                 ForEach(strip.labels(widths, along: max(g.size.width - 2 * Self.end, 1), here: middle), id: \.i) { l in
-                    let n = strip.names[l.i], on = !n.small && n.albums.contains(middle), count = "\(n.albums.count.formatted()) album\(n.albums.count == 1 ? "" : "s")"
+                    let n = strip.names[l.i], on = n.albums.contains(middle), count = "\(n.albums.count.formatted()) album\(n.albums.count == 1 ? "" : "s")"
                     Button { go(n.albums.lowerBound) } label: {
-                        Text(n.text).font(.system(size: Self.size, weight: on ? .semibold : .regular)).lineLimit(1).opacity(on ? 1 : n.small ? 0.6 : 0.8).frame(width: l.width, height: 22, alignment: .leading).contentShape(Rectangle())
+                        Text(n.text).font(.system(size: Self.size, weight: on ? .semibold : .regular)).lineLimit(1).opacity(on ? 1 : 0.8).frame(width: l.width, height: 22, alignment: .leading).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).help("\(n.text), \(count)").accessibilityLabel(n.text).accessibilityValue(count).accessibilityAddTraits(on ? .isSelected : [])
                     .offset(x: Self.end + l.x).transition(.opacity)
@@ -240,7 +240,8 @@ struct OrderSlider: View {
     @Environment(\.accessibilityReduceTransparency) private var plain
     var h: CGFloat = 28
     @State private var last = Date.distantPast
-    private let all: [Order] = [.colour, .tempo, .year, .genre, .format], w: CGFloat = 60   // Genre and Format side by side, for the glass over both
+    var w: CGFloat = 60
+    private let all: [Order] = [.colour, .tempo, .genre, .format, .artist, .date]
 
     var body: some View {
         let start = CGFloat(all.firstIndex(of: order == .key ? .tempo : order == .both ? .genre : order) ?? 0) * w, place = { (by: CGFloat) in min(max(start + by, 0), CGFloat(all.count - 1) * w) }
@@ -248,7 +249,7 @@ struct OrderSlider: View {
             glass.frame(width: order == .both && moved == nil ? 2 * w : w, height: h).scaleEffect(moved == nil ? 1 : 1.06).offset(x: place(moved ?? 0))
             HStack(spacing: 0) {
                 ForEach(all) { o in
-                    Button { if o == .tempo && order.keyed { byKey.toggle() }; pick(o.half && twice ? .both : o); last = .now } label: { Text(o == .tempo && byKey ? Order.key.rawValue : o.rawValue).fontWeight(on(o) ? .semibold : .regular).frame(width: w, height: h).contentShape(Rectangle()) }
+                    Button { if o == .tempo && order.keyed { byKey.toggle() }; pick(o.half && twice ? .both : o); last = .now } label: { Text(o == .tempo && byKey ? Order.key.label : o.label).fontWeight(on(o) ? .semibold : .regular).frame(width: w, height: h).contentShape(Rectangle()) }
                         .buttonStyle(.plain).accessibilityAddTraits(on(o) ? .isSelected : []).help(o.half ? "Double-click for genre and format" : o == .tempo && order.keyed ? "Click for \(byKey ? "tempo" : "key")" : "")
                 }
             }

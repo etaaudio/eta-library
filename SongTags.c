@@ -52,7 +52,52 @@ static void set(char **to, const char *s, size_t n)
 }
 
 static void tempo(tags *t, const char *s) { double b = atof(s); if (!t->bpm && b >= 20 && b <= 400) t->bpm = b; }   /* 0 is how some programs write "unknown" */
-static void year(tags *t, const char *s) { int y = 0; for (int i = 0; i < 4 && isdigit((unsigned char)s[i]); i++) y = y * 10 + s[i] - '0'; if (!t->year && y > 0) t->year = y; }
+
+/* Two digits from 1 to `most`, after a separator or none; 0: something else. */
+static int two(const char **s, int most)
+{
+    const char *p = *s;
+    if (*p == '-' || *p == '/' || *p == '.') p++;
+    if (!isdigit((unsigned char)p[0]) || !isdigit((unsigned char)p[1])) return 0;
+    int n = (p[0] - '0') * 10 + p[1] - '0';
+    *s = p + 2;
+    return n <= most ? n : 0;
+}
+int eta_date(const char *s)
+{
+    int y = 0, i = 0;
+    for (; i < 4 && isdigit((unsigned char)s[i]); i++) y = y * 10 + s[i] - '0';
+    if (y <= 0 || i < 4) return y * 10000;
+    s += 4;
+    int m = two(&s, 12), d = m ? two(&s, 31) : 0;
+    return y * 10000 + (m == 1 && d == 1 ? 0 : m * 100 + d);
+}
+void eta_date_name(int y, int day, char *out)
+{
+    static const char M[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    int m = day / 100, d = day % 100;
+    if (m < 1 || m > 12) snprintf(out, 24, "%d", y); else if (!d) snprintf(out, 24, "%.3s %d", M + 3 * (m - 1), y); else snprintf(out, 24, "%.3s %d, %d", M + 3 * (m - 1), d, y);
+}
+static void year(tags *t, const char *s) { int d = eta_date(s); if (!t->year) { t->year = d / 10000; t->day = d % 10000; } else if (!t->day && d / 10000 == t->year) t->day = d % 10000; }
+static void other(tags *t, int which, int date) { if (t->others[which] % 10000 == 0) t->others[which] = date; }
+/* Only a whole year counts: "77" or "unknown" is as if it weren't there. */
+static void original(tags *t, const char *s)
+{
+    int d = eta_date(s);
+    if (d < 1000 * 10000) return;
+    other(t, 0, d);
+    if (!t->original || (t->original % 10000 == 0 && t->original / 10000 == d / 10000)) t->original = d;
+}
+int eta_first_out(const tags *t) { int own = t->year * 10000 + t->day; return !t->original || (t->original % 10000 == 0 && t->original / 10000 == t->year) ? own : t->original; }
+static void dates(tags *t)   /* the year stays the main one's; another date of that year may know the day */
+{
+    for (int i = 0; i < 2; i++) {
+        int y = t->others[i] / 10000, d = t->others[i] % 10000;
+        if (!t->year) t->year = y;
+        if (t->year == y && !t->day) t->day = d;
+    }
+    if (t->year && !t->day && t->others[2] != 101) t->day = t->others[2];
+}
 
 static void picture(tags *t, const uint8_t *p, size_t n, bool front)
 {
@@ -79,6 +124,8 @@ static void comment(tags *t, const char *s, size_t n)
     char w[16] = "";
     memcpy(w, eq + 1, v < 15 ? v : 15);
     if ((k == 4 && !_strnicmp(s, "DATE", 4)) || (k == 4 && !_strnicmp(s, "YEAR", 4))) year(t, w);
+    else if (k == 12 && (!_strnicmp(s, "ORIGINALDATE", 12) || !_strnicmp(s, "ORIGINALYEAR", 12))) original(t, w);
+    else if (k == 11 && !_strnicmp(s, "RELEASEDATE", 11)) other(t, 1, eta_date(w));
     else if (k == 11 && !_strnicmp(s, "TRACKNUMBER", 11)) t->track = atoi(w);
     else if ((k == 3 && !_strnicmp(s, "BPM", 3)) || (k == 5 && !_strnicmp(s, "TEMPO", 5))) tempo(t, w);
 }
@@ -186,6 +233,9 @@ static void frame(tags *t, const char *id, const uint8_t *b, size_t n, bool pic)
         if (!strcmp(id, "TRCK") || !strcmp(id, "TRK")) { if (!t->track) t->track = atoi(s); }
         if (!strcmp(id, "TBPM") || !strcmp(id, "TBP")) tempo(t, s);
         if (!strcmp(id, "TYER") || !strcmp(id, "TDRC") || !strcmp(id, "TYE")) year(t, s);
+        if (!strcmp(id, "TDOR") || !strcmp(id, "TORY") || !strcmp(id, "TOR")) original(t, s);
+        if (!strcmp(id, "TDRL")) other(t, 1, eta_date(s));
+        if (!strcmp(id, "TDAT") || !strcmp(id, "TDA")) { const char *p = s; int d = two(&p, 31), m = two(&p, 12); if (d && m) other(t, 2, m * 100 + d); }   /* 1708: August 17 */
         free(s);
     } else if (pic && (!strcmp(id, "APIC") || !strcmp(id, "PIC"))) {
         size_t i = id[3] ? 1 : 4;   /* PIC: three letters for the type */
@@ -436,6 +486,7 @@ bool eta_tags_read(FILE *file, const char *ext, bool pic, tags *t)
     f->f = file; f->at = 0; f->n = 0;
     setvbuf(file, NULL, _IONBF, 0);   /* `source` does that */
     bool ok = read_as(f, ext, pic, t);
+    dates(t);
     free(f);
     return ok;
 }
