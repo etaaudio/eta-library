@@ -12,7 +12,10 @@ extension Image { init(_ p: Picture) { self.init(nsImage: p) } }
 /// The covers: the middle one faces you, the others lean against each other at its sides. Only those in view exist.
 struct Covers: View, Animatable {
     var at: Double, floor: Color.Resolved   // both glide: the reflections fade with the window
-    let albums: [Album], side: CGFloat, flat: Bool, tap: (Int) -> Void
+    let albums: [Album], side: CGFloat, flat: Bool, lit: Album.ID?, tap: (Int) -> Void   // lit: the one that plays
+    @Environment(\.colorScheme) private var scheme
+    private var light: Color { scheme == .dark ? .white : .accentColor }   // white is lost on a bright window
+    private var line: CGFloat { max(3, side * 0.02) }
     var animatableData: AnimatablePair<Double, Color.Resolved.AnimatableData> {
         get { .init(at, floor.animatableData) }
         set { at = newValue.first; floor.animatableData = newValue.second }
@@ -25,11 +28,13 @@ struct Covers: View, Animatable {
                 let d = Double(i) - at, c = min(max(d, -1), 1)
                 VStack(spacing: 2) {
                     CoverArt(album: a, side: side, sharp: abs(d) < 2.5)
+                        .overlay { if a.id == lit { Rectangle().inset(by: line).strokeBorder(.white, lineWidth: line / 2); Rectangle().strokeBorder(light, lineWidth: line) } }
                     CoverArt(album: a, side: side, sharp: false).scaleEffect(y: -1).opacity(0.28)   // the shiny floor
                         .frame(height: side * 0.22, alignment: .top).clipped()
                         .overlay { LinearGradient(colors: [floor.opacity(0.2), floor], startPoint: .top, endPoint: .bottom) }.background(floor)
                 }
-                .overlay { Color.black.opacity(0.35 * abs(c)).padding(.bottom, side * 0.22 + 2) }   // the light is on the middle one
+                .overlay { Color.black.opacity(a.id == lit ? 0 : 0.35 * abs(c)).padding(.bottom, side * 0.22 + 2) }   // the light is on the middle one, and on the one that plays
+                .background(alignment: .top) { if a.id == lit { Rectangle().fill(light).frame(width: side, height: side).shadow(color: light, radius: side * 0.05) } }
                 .contentShape(Rectangle()).onTapGesture { tap(i) }
                 .rotation3DEffect(.degrees(flat ? 0 : -c * 62), axis: (0, 1, 0), perspective: 0.45)
                 .scaleEffect(1 - 0.16 * abs(c))

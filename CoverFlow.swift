@@ -101,7 +101,7 @@ struct LibraryView: View {
     }
 
     private func row(side: CGFloat) -> some View {
-        Covers(at: at, floor: floor.resolve(in: EnvironmentValues()), albums: shown, side: side, flat: still) { i in clicked = shown[i]; if i == middle { open() } else { go(Double(i)) } }
+        Covers(at: at, floor: floor.resolve(in: EnvironmentValues()), albums: shown, side: side, flat: still, lit: library.now.flatMap { library.album(with: $0.path) }) { i in clicked = shown[i]; if i == middle { open() } else { go(Double(i)) } }
             .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).clipped()
             .onHover { over = $0 }
             .gesture(DragGesture(minimumDistance: 4).onChanged {
