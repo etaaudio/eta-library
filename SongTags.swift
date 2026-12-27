@@ -1,0 +1,38 @@
+// What a music file says about itself: SongTags.c, which ETA Player for Windows reads with too. SPDX-License-Identifier: MIT
+import Foundation
+
+struct SongTags {
+    var title = "", artist = "", album = "", albumArtist = "", genre = "", composer = ""
+    var year: Int?, track: Int?, bpm: Double?, seconds = 0.0
+    var format = SoundFormat(), channels = 0
+    var picture: Data?
+
+    /// Nil if it can't be read or understood: CAF, AAC without a box, and what isn't music. The picture only when asked for, as it is the largest part.
+    init?(_ url: URL, picture: Bool = false) {
+        guard let f = fopen(url.path, "rb") else { return nil }
+        defer { fclose(f) }
+        var t = eta_tags()
+        defer { eta_tags_free(&t) }
+        guard eta_tags_read(f, url.pathExtension.lowercased(), picture, &t) else { return nil }
+        self.init(t)
+    }
+
+    private init(_ t: eta_tags) {
+        func text(_ p: UnsafeMutablePointer<CChar>?) -> String { p.map { String(cString: $0) } ?? "" }
+        title = text(t.title); artist = text(t.artist); album = text(t.album); albumArtist = text(t.album_artist); genre = text(t.genre); composer = text(t.composer)
+        year = t.year > 0 ? Int(t.year) : nil; track = t.track > 0 ? Int(t.track) : nil; bpm = t.bpm > 0 ? t.bpm : nil; seconds = t.seconds
+        format = SoundFormat(kind: withUnsafeBytes(of: t.f.kind) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }, rate: Int(t.f.rate), bits: Int(t.f.bits)); channels = Int(t.f.channels)
+        picture = t.pic.map { Data(bytes: $0, count: t.npic) }
+    }
+
+    /// Title, artist and album from the names of the file and its folder, which is often all a DSD file has: "05 - Artist - Title (DSD256).dsf" in "Artist - Album [DSD64]".
+    static func named(_ url: URL) -> SongTags {
+        var t = eta_tags()
+        defer { eta_tags_free(&t) }
+        eta_tags_from_name(url.path, &t)
+        return SongTags(t)
+    }
+
+    /// Without rate labels ("(DSD256)", "[DSD64]", "_DSD128"), underscores and doubled spaces.
+    static func clean(_ s: String) -> String { var b = Array(s.utf8CString); eta_clean(&b); return String(cString: b) }
+}

@@ -8,7 +8,30 @@ import ImageIO
 @MainActor var failed = false
 
 @main struct Test {
+    /// The songs of answers.txt, which ETA Player for Windows is tested with too.
+    @MainActor static func answers() throws {
+        var songs: [LibrarySong] = [], looks: [String: Look] = [:], albums: [Album] = [], asked = 0
+        let orders: [String: Order] = ["color": .colour, "tempo": .tempo, "key": .key, "genre": .genre, "format": .format, "both": .both]
+        for line in try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "answers.txt"), encoding: .utf8).split(separator: "\n") where !line.hasPrefix("#") {
+            let f = line.split(separator: "|", omittingEmptySubsequences: false).map(String.init), n = { (i: Int) in Double(f[i])! }
+            switch f[0] {
+            case "song":
+                songs.append(LibrarySong(path: "/m/" + f[1], changed: 0, title: f[2], artist: f[3], album: f[4], albumArtist: f[5], genre: f[6], composer: f[7], year: n(8) > 0 ? Int(n(8)) : nil, track: Int(n(9)), seconds: n(10),
+                                         bpm: n(11) > 0 ? n(11) : nil, heard: false, format: SoundFormat(kind: f[13], rate: Int(n(14)), bits: Int(n(15))), key: n(12) < 0 ? nil : Int(n(12))))
+            case "cover": looks["/m/\(f[1])\n\(f[2])"] = Look(hue: n(3) < 0 ? nil : n(3), light: n(4))
+            default:
+                if albums.isEmpty { albums = Dictionary(grouping: songs, by: \.albumID).map { Album(id: $0, songs: $1, look: looks[$0]) } }
+                let got = f[0] == "row" ? Search(f[2]).albums(in: albums, by: orders[f[1]]!).map(\.title).joined(separator: "/") : f[0] == "hints" ? Search.hints(f[1], albums).map(\.label).joined(separator: "/")
+                    : orders[f[1]]!.shelf(albums.first { $0.title == f[2] }!)
+                asked += 1
+                if got != f.last { check(false, "\(line), not \(got)") }
+            }
+        }
+        check(asked > 40, "answers.txt: \(asked) answers as on Windows, or it says which not")
+    }
+
     @MainActor static func main() async throws {
+        try answers()
         let music = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL, index = FileManager.default.temporaryDirectory.appending(path: "library-test-\(getpid()).json")
         defer { try? FileManager.default.removeItem(at: index) }
         let l = MusicLibrary(file: index)
@@ -99,7 +122,7 @@ import ImageIO
             let dsf = try file("dsf", t("DSD ") + le(28, 8) + le(0, 8) + le(0, 8) + t("fmt ") + le(52, 8) + le(1, 4) + le(0, 4) + le(2, 4) + le(2, 4) + le(rate, 4) + le(1, 4) + le(rate * 3, 8))
             let dff = try file("dff", t("FRM8") + be(300, 8) + t("DSD ") + t("PROP") + be(42, 8) + t("SND ") + t("FS  ") + be(4, 8) + be(rate, 4) + t("CHNL") + be(10, 8) + be(2, 2) + t("SLFTSRGT") + t("DSD ") + be(rate / 8 * 2 * 3, 8))
             let none = try file("wav", t("nothing")); defer { for u in [dsf, dff, none] { try? FileManager.default.removeItem(at: u) } }
-            for (u, kind) in [(dsf, "DSF"), (dff, "DFF")] { let h = DSDHeader(u); check(h?.format == SoundFormat(kind: kind, rate: rate, bits: 1) && h?.format.label == "DSD256" && h?.channels == 2 && h?.seconds == 3, "\(kind): \(h?.format.label ?? "-")") }
+            for (u, kind) in [(dsf, "DSF"), (dff, "DFF")] { let h = SongTags(u); check(h?.format == SoundFormat(kind: kind, rate: rate, bits: 1) && h?.format.label == "DSD256" && h?.channels == 2 && h?.seconds == 3, "\(kind): \(h?.format.label ?? "-")") }
             check(SoundFormat.read(none) == SoundFormat() && SoundFormat.read(URL(filePath: "/not/here.flac")) == nil, "no format, and no file")
         }
         do {   // albums with the same cover are one
@@ -188,9 +211,9 @@ import ImageIO
             check(lists("form") == ["Format"] && lists("dsd").count == 5 && lists("dsd256") == ["DSD256"] && lists("flac") == ["FLAC"] && lists("alac") == [], "which suggest themselves")
         }
         for n in [140_000, 700_001, 1_323_000] {   // 6 s, half a minute, a minute
-            let x = (0..<n).map { Float(sin(Double($0) * 0.07) * exp(-Double($0 % 9_000) / 900)) + Float.random(in: -0.02...0.02) }, frames = (n - Tempo.size) / Tempo.hop
+            let x = (0..<n).map { Float(sin(Double($0) * 0.07) * exp(-Double($0 % 9_000) / 900)) + Float.random(in: -0.02...0.02) }
             guard let chip = Spectra.chip else { print("skip  no graphics chip to compare"); break }
-            let a = Tempo.starts(x, frames: frames)!, b = chip.starts(x, frames: frames)!
+            let a = Tempo.starts(x)!, b = chip.starts(x)!
             check(a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) < 0.001 * a.max()! }, "the graphics chip hears what the processor hears, \(n) samples")
         }
         do {   // an index without keys, while music plays
@@ -212,9 +235,9 @@ import ImageIO
                     return Float(v / 8)
                 }
             }
-            let got = (0..<24).map { Key.of(song($0)) }
+            let got = (0..<24).map { Tempo.key(song($0)) }
             check(got == Array(0..<24), "hears all 24 keys: \(got.map { $0.map(Camelot.name) ?? "-" })")
-            check(Key.of([Float](repeating: 0, count: 200_000)) == nil && Key.of([0, 1]) == nil, "no key in silence")
+            check(Tempo.key([Float](repeating: 0, count: 200_000)) == nil && Tempo.key([0, 1]) == nil, "no key in silence")
             check([0, 21, 7, 4, 19, 5].map(Camelot.name) == ["8B", "8A", "9B", "12B", "6A", "7B"] && Set((0..<24).map(Camelot.place)) == Set(0..<24), "as Camelot numbers them")
             check(l.albums.allSatisfy { $0.songs[0].key != nil } && Set(MusicLibrary(file: index).albums.map(\.key)) == Set(l.albums.map(\.key)), "keys are heard and saved, also where a tag has the tempo")
         }
@@ -504,8 +527,8 @@ import ImageIO
         check(half.found == nil && half.seconds < 8, "gives up when nearly everything hangs")
 
         let flac = try Data(contentsOf: music.appending(path: "Blue/01.flac")), cut = many.appending(path: "cut.flac")
-        for n in Array(0..<300) + [1000, 5000] { try flac.prefix(n).write(to: cut); _ = FLACHeader(cut, picture: true) }
-        for i in 0..<400 { var d = flac.prefix(9000); d[4 + i] = 255; try d.write(to: cut); _ = FLACHeader(cut, picture: true) }
+        for n in Array(0..<300) + [1000, 5000] { try flac.prefix(n).write(to: cut); _ = SongTags(cut, picture: true) }
+        for i in 0..<400 { var d = flac.prefix(9000); d[4 + i] = 255; try d.write(to: cut); _ = SongTags(cut, picture: true) }
         check(true, "damaged FLAC files do no harm")
         if failed { exit(1) }
     }

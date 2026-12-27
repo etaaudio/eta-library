@@ -1,6 +1,6 @@
 // The music library: finds the albums in folders. How they are searched and sorted is in Albums.swift. SPDX-License-Identifier: MIT
 //
-// Needs Cover, CoverHue and DSDTags from ETA Player (from-eta/ has copies for this repo's own app and tests).
+// Needs Cover and CoverHue from ETA Player (from-eta/ has copies for this repo's own app and tests).
 import AppKit
 import AudioToolbox
 import AVFoundation
@@ -21,17 +21,11 @@ extension LibrarySong {
     static func start(_ url: URL, _ changed: Double) -> (LibrarySong, more: Bool) {
         var more = false
         var s = LibrarySong(path: url.path, changed: changed)
-        let named = DSDTags.fromName(url)
-        if url.pathExtension.lowercased() == "flac", let h = FLACHeader(url) {
-            let t = { (k: String) in h.tags[k] ?? "" }
-            s.format = h.format; s.seconds = h.seconds; s.title = t("TITLE"); s.artist = t("ARTIST"); s.album = t("ALBUM"); s.genre = t("GENRE"); s.composer = t("COMPOSER")
-            s.albumArtist = h.tags["ALBUMARTIST"] ?? t("ALBUM ARTIST"); s.year = Int((h.tags["DATE"] ?? t("YEAR")).prefix(4))
-            s.track = Int(t("TRACKNUMBER").prefix { $0.isNumber }); s.bpm = tempo(h.tags["BPM"] ?? t("TEMPO"))
-        } else if ["dsf", "dff"].contains(url.pathExtension.lowercased()) {   // ponytail: no tempo, year or length for DSD, DSDTags doesn't read them
-            let t = DSDTags.read(url)
-            s.format = DSDHeader(url)?.format ?? SoundFormat()
-            s.title = t.title ?? ""; s.artist = t.artist ?? named.artist ?? ""; s.album = t.album ?? named.album ?? ""
-        } else {
+        let named = SongTags.named(url), dsd = ["dsf", "dff"].contains(url.pathExtension.lowercased())
+        if let t = SongTags(url) {
+            s.title = t.title; s.artist = t.artist; s.album = t.album; s.albumArtist = t.albumArtist; s.genre = t.genre; s.composer = t.composer
+            s.year = t.year; s.track = t.track; s.bpm = t.bpm; s.seconds = t.seconds; s.format = t.format
+        } else {   // macOS reads some others
             more = true
             s.format = SoundFormat()
             var f: AudioFileID?
@@ -51,7 +45,8 @@ extension LibrarySong {
                 }
             }
         }
-        if s.title.isEmpty { s.title = named.title ?? url.deletingPathExtension().lastPathComponent }
+        if dsd { if s.artist.isEmpty { s.artist = named.artist }; if s.album.isEmpty { s.album = named.album } }
+        if s.title.isEmpty { s.title = named.title }
         return (s, more)
     }
 
@@ -83,17 +78,9 @@ extension Look {
             c?.interpolationQuality = .high
             c?.draw(i, in: CGRect(x: 0, y: 0, width: n, height: n))
         }
-        var light = 0.0, coloured = 0
-        for k in stride(from: 0, to: px.count, by: 4) {
-            light += (0.3 * Double(px[k]) + 0.59 * Double(px[k + 1]) + 0.11 * Double(px[k + 2])) / 255
-            if px[k...(k + 2)].max()! - px[k...(k + 2)].min()! > 30 { coloured += 1 }
-        }
-        let small = Data((0..<across * across * 3).map { i in   // the mean of 2 x 2
-            let k = (i / 3 / across * 2 * n + i / 3 % across * 2) * 4 + i % 3
-            return UInt8((Int(px[k]) + Int(px[k + 4]) + Int(px[k + n * 4]) + Int(px[k + n * 4 + 4])) / 4)
-        })
-        // A white cover with a little gold text stands with the white ones; ETA Player's window would turn gold.
-        return Look(hue: coloured * 6 < n * n ? nil : CoverHue.strongest(px), light: light / Double(n * n), things: Things.may(song) ? Things.on(i) : nil, small: small)
+        var seen = eta_seen()
+        eta_look(px, 0, &seen)
+        return Look(hue: seen.hue < 0 ? nil : seen.hue, light: seen.light, things: Things.may(song) ? Things.on(i) : nil, small: withUnsafeBytes(of: seen.small) { Data($0) })
     }
 }
 
@@ -172,7 +159,7 @@ private final class First<T>: @unchecked Sendable {
     @Published private(set) var folders: [String] = []
 
     var patience = 30.0   // seconds until a file counts as hung; a sleeping NAS disk needs about 15
-    var look: @Sendable (URL, FLACHeader?) -> Look? = { Read.look($0, $1) }, hear: @Sendable (URL, Double) async -> Heard? = { await Tempo.hear($0, seconds: $1) }   // the tests have some that hang
+    var look: @Sendable (URL, SongTags?) -> Look? = { Read.look($0, $1) }, hear: @Sendable (URL, Double) async -> Heard? = { await Tempo.hear($0, seconds: $1) }   // the tests have some that hang
 
     // Where the view is, so that it is there again after another one took its place.
     @Published var query = ""
@@ -357,7 +344,7 @@ private final class First<T>: @unchecked Sendable {
                 if told.timeIntervalSinceNow < -0.5 { doing = "Updating library, \((many - todo.count).formatted()) of \(many.formatted())"; told = Date() }
                 let new = a.songs.filter { $0.format == nil }.map(\.url), first = a.look != nil && (a.look?.things == nil || a.look?.small == nil) ? a.songs[0].url : nil
                 let got = await within(patience) { await onThread {
-                    let h = first.flatMap { $0.pathExtension.lowercased() == "flac" ? FLACHeader($0, picture: true) : nil }
+                    let h = first.flatMap { SongTags($0, picture: true) }
                     return (new.map { ($0.path, $0 == first && h != nil ? h!.format : SoundFormat.read($0)) }, first.map { u in look(u, h) ?? (FileManager.default.isReadableFile(atPath: u.path) ? Look(light: -1, things: []) : nil) })
                 } }
                 guard let (formats, l) = got else { away += kept.folders.filter { Self.inside(a.songs[0].path, $0) }; continue }   // it hung: the others in its folder at the next start
@@ -576,8 +563,8 @@ private struct Read: Sendable {
 
     /// What the song's cover looks like: the one in the file, else the picture in its folder. Blocks the thread it is on.
     /// `read`: its header with the picture, if someone has it already.
-    static func look(_ url: URL, _ read: FLACHeader? = nil) -> Look? {
-        guard let h = read ?? (url.pathExtension.lowercased() == "flac" ? FLACHeader(url, picture: true) : nil) else {
+    static func look(_ url: URL, _ read: SongTags? = nil) -> Look? {
+        guard let h = read ?? SongTags(url, picture: true) else {
             return wait { await Cover.large(url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map { Look.of($0, url) }   // not `of`: that may have the old one
         }
         if let d = h.picture, let i = small(CGImageSourceCreateWithData(d as CFData, nil)) { return Look.of(i, url) }

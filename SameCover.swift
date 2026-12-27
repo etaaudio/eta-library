@@ -1,32 +1,7 @@
 // Albums with the same cover are one album. SPDX-License-Identifier: MIT
 import Foundation
 
-extension Look {
-    static let across = 12
-
-    /// The same colour and light to the last digit: the same picture, also in an index from before `small`.
-    func twin(_ o: Look) -> Bool { hue == o.hue && light == o.light }
-
-    /// The most that two small covers differ in any one spot, or nil if it is more than `limit`. The same cover in another size or quality
-    /// stays within 30, different covers are above 130; but those with only a few small words changed can be as near as 0 to 17.
-    static func apart(_ a: Data, _ b: Data, _ limit: Int) -> Int? {
-        guard a.count == across * across * 3, b.count == a.count else { return nil }
-        return a.withUnsafeBytes { a in b.withUnsafeBytes { b in
-            var most = 0
-            for i in a.indices { most = max(most, abs(Int(a[i]) - Int(b[i]))); if most > limit { return nil } }
-            return most
-        } }
-    }
-}
-
 extension Album {
-    /// Do these two belong together, as far as their covers tell? `begins`: one title is the start of the other. `same`: artist and title are the same.
-    private static func alike(_ a: Album, _ b: Album, begins: Bool, same: Bool) -> Bool {
-        guard let x = a.look, let y = b.look else { return same }   // a copy without its picture
-        if let p = x.small, let q = y.small { return Look.apart(p, q, begins ? 32 : 3) != nil }
-        return x.twin(y)
-    }
-
     /// These songs and those of the same version: an album in DSD and in FLAC has two, and plays one of them.
     func version(of i: Int) -> Range<Int> { (versions.last { $0 <= i } ?? 0)..<(versions.first { $0 > i } ?? songs.count) }
 
@@ -40,32 +15,27 @@ extension Album {
     /// The albums with those of the same cover put together, and for each album's ID that of the one it is in now.
     /// Only of the same artist or with the same title: a shop's logo on everything must not make one album of it all.
     static func together(_ all: [Album], away: (Album) -> Bool = { _ in false }) -> (albums: [Album], home: [ID: ID]) {
-        var into = Array(all.indices)
-        func root(_ i: Int) -> Int { var i = i; while into[i] != i { i = into[i] }; return i }
-        let titles = all.map { Search.plain($0.title) }, who = all.map { $0.artist == "Various Artists" ? "" : Search.plain($0.artist) }
-        var near: [String: [Int]] = [:]
-        for (i, a) in all.enumerated() {
-            near["t" + titles[i], default: []].append(i)
-            let who = who[i]
-            if !who.isEmpty { near["a" + who, default: []].append(i) }
+        var text: [CChar] = [], at: [Int] = [], spots: [UInt8] = [], small: [Int?] = []
+        for a in all {
+            for s in [Search.plain(a.title), a.artist == "Various Artists" ? "" : Search.plain(a.artist), a.id] { at.append(text.count); text += s.utf8CString }
+            let s = a.look?.small.flatMap { $0.count == ETA_SPOTS ? $0 : nil }
+            small.append(s.map { _ in spots.count }); spots += s ?? Data()
         }
-        for group in near.values where group.count > 1 {
-            var firsts: [Int] = []
-            for i in group.sorted(by: { (all[$0].look == nil ? 1 : 0, titles[$0].count, all[$0].id) < (all[$1].look == nil ? 1 : 0, titles[$1].count, all[$1].id) }) {
-                if let f = firsts.first(where: { alike(all[$0], all[i], begins: begins(titles[i], titles[$0]), same: titles[$0] == titles[i] && who[$0] == who[i] && !who[i].isEmpty) }) { into[root(i)] = root(f) } else { firsts.append(i) }
+        var root = [Int32](repeating: 0, count: all.count)
+        text.withUnsafeBufferPointer { t in spots.withUnsafeBufferPointer { p in
+            let c = all.indices.map { i in
+                eta_cover(title: t.baseAddress! + at[3 * i], artist: t.baseAddress! + at[3 * i + 1], id: t.baseAddress! + at[3 * i + 2], small: small[i].map { p.baseAddress! + $0 }, hue: all[i].look?.hue ?? -1, light: all[i].look?.light ?? 0, seen: all[i].look != nil, gone: small[i] == nil && all[i].look?.small != nil)
             }
-        }
+            _ = eta_together(c, Int32(all.count), &root)   // LibraryCore.c, for ETA Player on Windows too
+        } }
         var home: [ID: ID] = [:], albums: [Album] = []
-        for parts in Dictionary(grouping: all.indices, by: root).values {
+        for parts in Dictionary(grouping: all.indices, by: { root[$0] }).values {
             let a = parts.count == 1 ? all[parts[0]] : one(parts.map { all[$0] }, away)
             albums.append(a)
             for p in parts { home[all[p].id] = a.id }
         }
         return (albums, home)
     }
-
-    /// "Kind of Blue (Legacy Edition)" begins with "Kind of Blue", but "Volume 10" not with "Volume 1".
-    private static func begins(_ long: String, _ short: String) -> Bool { long.hasPrefix(short) && !(long.dropFirst(short.count).first.map { $0.isLetter || $0.isNumber } ?? false) }
 
     private static func one(_ parts: [Album], _ away: (Album) -> Bool) -> Album {
         // What can be played now and is best comes first, then the most songs: "Deluxe" before the plain one.
@@ -76,7 +46,7 @@ extension Album {
         for p in parts {
             let album = Search.plain(p.title)
             let new = p.songs.map { (name($0), $0) }.filter { n, s in !(there[n] ?? []).contains { o, title in
-                o.format == s.format && s.format?.kind.isEmpty == false && abs(o.seconds - s.seconds) <= 2 && (begins(title, album) || begins(album, title))   // not "(Mono)" and "(Stereo)"
+                o.format == s.format && s.format?.kind.isEmpty == false && abs(o.seconds - s.seconds) <= 2 && (eta_begins(title, album) || eta_begins(album, title))   // not "(Mono)" and "(Stereo)"
             } }
             if new.isEmpty { continue }
             for (n, s) in new { there[n, default: []].append((s, album)) }
@@ -94,7 +64,7 @@ extension Album {
         if a.look == nil, let p = parts.first(where: { $0.look != nil }) { a.look = p.look; a.face = p.songs[0].url }
         else if let s = parts[0].songs.first { a.face = s.url }
         a.versions = starts
-        if Set(parts.map(\.title)).count > 1, let r = a.title.range(of: #"[\s,:-]*[(\[]?\b(cd|dis[ck])[ _-]*(\d+|one|two|three|four)( of \d+)?[)\]]?$"#, options: [.regularExpression, .caseInsensitive]), r.lowerBound > a.title.startIndex { a.title.removeSubrange(r) }   // "The Wall (Disc 1)" and its others are "The Wall"
+        if Set(parts.map(\.title)).count > 1 { a.title = String(decoding: a.title.utf8.prefix(eta_without_disc(a.title)), as: UTF8.self) }   // "The Wall (Disc 1)" and its others are "The Wall"
         return a
     }
 }

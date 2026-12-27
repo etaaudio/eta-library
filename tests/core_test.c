@@ -36,8 +36,113 @@ static bool near(const uint8_t *t, size_t n, const uint8_t *w, size_t m, int typ
     return yes;
 }
 
+/* ---- tags: small files made here, then damaged ---- */
+
+typedef struct { uint8_t b[8192]; size_t n; } buf;
+static void put_raw(buf *o, const void *p, size_t n) { assert(o->n + n <= sizeof o->b); memcpy(o->b + o->n, p, n); o->n += n; }
+static void put_be(buf *o, uint64_t v, int n) { while (n--) { uint8_t c = n < 8 ? (uint8_t)(v >> 8 * n) : 0; put_raw(o, &c, 1); } }
+static void put_le(buf *o, uint64_t v, int n) { for (; n--; v >>= 8) { uint8_t c = (uint8_t)v; put_raw(o, &c, 1); } }
+static bool read_it(const buf *b, const char *ext, bool pic, eta_tags *t) { FILE *f = fmemopen((void *)b->b, b->n, "rb"); bool ok = eta_tags_read(f, ext, pic, t); fclose(f); return ok; }
+
+static buf flac_file(void)
+{
+    buf o = { 0 }, c = { 0 };
+    put_raw(&o, "fLaC", 4); put_be(&o, 0, 1); put_be(&o, 34, 3); put_be(&o, 0x10001000, 4); put_be(&o, 0, 6);
+    put_be(&o, (uint64_t)96000 << 44 | (uint64_t)1 << 41 | (uint64_t)23 << 36 | 96000 * 90, 8); put_be(&o, 0, 16);
+    static const char *const T[] = { "TITLE=So What", "artist=Miles Davis", "ALBUM=Kind of Blue", "GENRE=Jazz; Modal", "DATE=1959-08-17", "TRACKNUMBER=1/5", "BPM=136" };
+    put_le(&c, 4, 4); put_raw(&c, "test", 4); put_le(&c, 7, 4);
+    for (int i = 0; i < 7; i++) { put_le(&c, strlen(T[i]), 4); put_raw(&c, T[i], strlen(T[i])); }
+    put_be(&o, 4, 1); put_be(&o, c.n, 3); put_raw(&o, c.b, c.n);
+    put_be(&o, 0x86, 1); put_be(&o, 32 + 9 + 4, 3); put_be(&o, 3, 4); put_be(&o, 9, 4); put_raw(&o, "image/png", 9); put_be(&o, 0, 4); put_be(&o, 0, 16); put_be(&o, 4, 4); put_raw(&o, "\211PNG", 4);
+    return o;
+}
+static buf dsf_file(void)   /* with ID3v2.3 at its end, a title in UTF-16 */
+{
+    buf o = { 0 };
+    put_raw(&o, "DSD ", 4); put_le(&o, 28, 8); put_le(&o, 0, 8); put_le(&o, 92, 8); put_raw(&o, "fmt ", 4); put_le(&o, 52, 8); put_le(&o, 1, 4); put_le(&o, 0, 4); put_le(&o, 2, 4); put_le(&o, 2, 4); put_le(&o, 11289600, 4); put_le(&o, 1, 4);
+    put_le(&o, 11289600 * 10ull, 8); put_le(&o, 4096, 4); put_le(&o, 0, 4); put_raw(&o, "data", 4); put_le(&o, 12, 8);
+    put_raw(&o, "ID3\3\0\0", 6); put_be(&o, 10 + 9 + 10 + 7, 4);
+    put_raw(&o, "TIT2", 4); put_be(&o, 9, 4); put_be(&o, 0, 2); put_raw(&o, "\1\xFF\xFE\xC9\0t\0\xE9\0", 9);
+    put_raw(&o, "TBPM", 4); put_be(&o, 7, 4); put_be(&o, 0, 2); put_raw(&o, "\0" "98\0xxx", 7);
+    return o;
+}
+static buf wav_file(void)
+{
+    buf o = { 0 };
+    put_raw(&o, "RIFF\0\0\0\0WAVEfmt ", 16); put_le(&o, 16, 4); put_le(&o, 1, 2); put_le(&o, 2, 2); put_le(&o, 44100, 4); put_le(&o, 176400, 4); put_le(&o, 4, 2); put_le(&o, 16, 2);
+    put_raw(&o, "LIST", 4); put_le(&o, 4 + 8 + 6, 4); put_raw(&o, "INFOINAM", 8); put_le(&o, 5, 4); put_raw(&o, "Tone\0\0", 6); put_raw(&o, "data", 4); put_le(&o, 176400 * 3, 4); put_be(&o, 0, 8);
+    return o;
+}
+static void put_box(buf *o, const char *id, const buf *in) { put_be(o, in->n + 8, 4); put_raw(o, id, 4); put_raw(o, in->b, in->n); }
+static buf m4a_file(void)
+{
+    buf o = { 0 }, a = { 0 }, b = { 0 }, moov = { 0 };
+    put_be(&a, 0, 4); put_raw(&o, "\0\0\0\14ftypM4A ", 12);
+    put_be(&a, 0, 8); put_be(&a, 1000, 4); put_be(&a, 61500, 4); put_be(&a, 0, 80); put_box(&moov, "mvhd", &a);
+    a.n = 0; put_be(&a, 0, 4); put_be(&a, 1, 4); put_be(&a, 72, 4); put_raw(&a, "alac", 4); put_be(&a, 0, 8); put_be(&a, 0, 8); put_be(&a, 2, 2); put_be(&a, 16, 2); put_be(&a, 0, 4); put_be(&a, 0, 4);
+    put_be(&a, 36, 4); put_raw(&a, "alac", 4); put_be(&a, 0, 4); put_be(&a, 4096, 4); put_be(&a, 0, 1); put_be(&a, 24, 1); put_be(&a, 0, 3); put_be(&a, 2, 1); put_be(&a, 0, 10); put_be(&a, 192000, 4);
+    put_box(&b, "stsd", &a); a.n = 0; put_box(&a, "stbl", &b); b.n = 0; put_box(&b, "minf", &a); a.n = 0; put_box(&a, "mdia", &b); put_box(&moov, "trak", &a);
+    a.n = 0; put_be(&a, 21, 4); put_raw(&a, "data", 4); put_be(&a, 1, 4); put_be(&a, 0, 4); put_raw(&a, "Hello", 5); b.n = 0; put_box(&b, "\251nam", &a);
+    a.n = 0; put_box(&a, "ilst", &b); b.n = 0; put_be(&b, 0, 4); put_raw(&b, a.b, a.n); a.n = 0; put_box(&a, "meta", &b); put_box(&moov, "udta", &a); put_box(&o, "moov", &moov);
+    return o;
+}
+
+static void genre_is(const char *tag, const char *want)   /* old programs write a number */
+{
+    buf o = { 0 };
+    size_t n = strlen(tag) + 1;
+    eta_tags t = { 0 };
+    put_raw(&o, "ID3\3\0\0\0\0\0", 9); put_be(&o, 10 + n, 1);
+    put_raw(&o, "TCON", 4); put_be(&o, n, 4); put_be(&o, 0, 3); put_raw(&o, tag, n - 1);
+    put_be(&o, 0xFFFB9064, 4); put_be(&o, 0, 413);
+    read_it(&o, "mp3", false, &t);
+    assert(want ? t.genre && !strcmp(t.genre, want) : !t.genre || !*t.genre);
+    eta_tags_free(&t);
+}
+static void test_tags(void)
+{
+    genre_is("(17)", "Rock"); genre_is("(79)", "Hard Rock"); genre_is("(80)", "Folk"); genre_is("111", "Slow Jam"); genre_is("(191)", "Psybient"); genre_is("(80)Folk Songs", "Folk Songs"); genre_is("(192)", NULL);
+    eta_tags t;
+    char l[40];
+    buf f = flac_file();
+    assert(read_it(&f, "flac", true, &t) && !strcmp(t.title, "So What") && !strcmp(t.artist, "Miles Davis") && t.year == 1959 && t.track == 1 && t.bpm == 136 && t.seconds == 90);
+    assert(t.f.rate == 96000 && t.f.bits == 24 && t.f.channels == 2 && t.npic == 4 && t.front && !memcmp(t.pic, "\211PNG", 4));
+    eta_sound_label(t.f, l, sizeof l); assert(!strcmp(l, "96 kHz / 24-bit"));
+    eta_tags_free(&t);
+    f = dsf_file(); assert(read_it(&f, "dsf", false, &t) && !strcmp(t.title, "\xC3\x89t\xC3\xA9") && t.bpm == 98 && t.seconds == 10);
+    eta_sound_label(t.f, l, sizeof l); assert(!strcmp(l, "DSD256")); eta_tags_free(&t);
+    f = wav_file(); assert(read_it(&f, "wav", false, &t) && !strcmp(t.title, "Tone") && t.seconds == 3 && t.f.bits == 16); eta_tags_free(&t);
+    f = m4a_file(); assert(read_it(&f, "m4a", false, &t) && !strcmp(t.title, "Hello") && t.seconds == 61.5 && t.f.bits == 24 && t.f.rate == 192000 && !strcmp(t.f.kind, "ALAC")); eta_tags_free(&t);
+    buf all[] = { flac_file(), dsf_file(), wav_file(), m4a_file() };
+    static const char *const EXT[] = { "flac", "dsf", "wav", "m4a", "mp3", "dff", "aiff" };
+    srand(1);
+    for (int n = 0; n < 40000; n++) {   /* damaged files: no crash, no read past what is there (the sanitizers say) */
+        buf d = all[n % 4];
+        for (int k = 1 + rand() % 4; k--;) d.b[(size_t)rand() % d.n] = (uint8_t)(rand() % 3 ? rand() : 0xFF);
+        if (rand() % 3 == 0) d.n = 1 + (size_t)rand() % d.n;
+        read_it(&d, EXT[rand() % 5 ? n % 4 : rand() % 7], true, &t); eta_tags_free(&t);
+    }
+    enum { NEST = 100000, ALL = 16 + 12 * NEST };   /* boxes in boxes, 100,000 deep: no crash */
+    uint8_t *nest = calloc(1, ALL);
+    memcpy(nest, "\0\0\0\010ftyp", 8);
+    for (int i = -1; i < NEST; i++) {
+        uint8_t *b = i < 0 ? nest + 8 : nest + 16 + 12 * i;
+        uint32_t len = (uint32_t)(nest + ALL - b);
+        for (int k = 0; k < 4; k++) b[k] = (uint8_t)(len >> (24 - 8 * k));
+        memcpy(b + 4, i < 0 ? "moov" : "meta", 4);
+    }
+    FILE *deep = fmemopen(nest, ALL, "rb");
+    eta_tags_read(deep, "m4a", true, &t); eta_tags_free(&t); fclose(deep); free(nest);
+    memset(&t, 0, sizeof t); eta_tags_from_name("C:\\Music\\Pink Floyd - Animals [DSD64]\\02 - Dogs_DSD64.dsf", &t);
+    assert(!strcmp(t.title, "Dogs") && !strcmp(t.artist, "Pink Floyd") && !strcmp(t.album, "Animals")); eta_tags_free(&t);
+    eta_tags_from_name("/home/x/Downloads/Artist - Song (DSD256).dsf", &t); assert(!strcmp(t.title, "Song") && !strcmp(t.artist, "Artist") && !t.album); eta_tags_free(&t);
+    eta_tags_from_name("C:\\Music\\X\\99 Luftballons.flac", &t); assert(!strcmp(t.title, "Luftballons") || !strcmp(t.title, "99 Luftballons")); eta_tags_free(&t);
+    printf("LibraryCore: tags of FLAC, DSF, WAV and M4A, and damaged files\n");
+}
+
 int main(void)
 {
+    test_tags();
     unsigned hits = 0;
     for (int i = 0; i < 1000000; i++) {
         size_t n = any(80), m = any(i % 8 ? 6 : 40);
@@ -75,6 +180,46 @@ int main(void)
     for (size_t i = 0; i < sizeof not / sizeof *not; i++) assert(eta_disc((const uint8_t *)not[i], strlen(not[i])) == 0);
     assert(eta_disc(S("CD 1 \xc3\xa9")) == -1);
     for (int i = 0; i < 100000; i++) { size_t n = any(12); uint8_t *t = made(n, "cdisk 1_-/\xc3", 12); eta_disc(t, n); eta_slash(t, n); free(t); }
+    {   /* the rules */
+        eta_term q[ETA_TERMS];
+        assert(eta_terms("miles  blue", q) == 2 && !q[0].kind && !strcmp(q[0].word, "miles") && q[1].kind == ETA_COLOURED && !strcmp(q[1].word, "blue") && !strcmp(q[1].alt, "blue"));
+        assert(eta_terms("artist:\"miles davis\" gray color:bl color:gray color:sky", q) == 5 && q[0].kind == ETA_ARTIST && !strcmp(q[0].word, "miles davis") && !strcmp(q[1].word, "grey") && !strcmp(q[1].alt, "gray"));
+        assert(!strcmp(q[2].word, "bl") && !q[2].alt[0] && !strcmp(q[3].word, "grey") && !strcmp(q[4].alt, "sky"));
+        assert(eta_terms("bpm: year:nan bpm:<nan bpm:x year:1950-1960 bpm:120 tempo:>140 bpm:118- x:y", q) == 5);
+        assert(q[0].lo == 1950 && q[0].hi == 1960 && q[1].lo == 118 && q[1].hi == 122 && q[2].lo > 140 && q[2].hi == INFINITY && q[3].lo == 118 && q[3].hi == 118 && !strcmp(q[4].word, "x:y"));
+        assert(eta_begins("kind of blue (legacy)", "kind of blue") && eta_begins("a", "a") && !eta_begins("volume 10", "volume 1") && !eta_begins("a", "ab"));
+        assert(eta_without_disc("The Wall (Disc 1)") == 8 && eta_without_disc("The Wall, CD two of 3") == 8 && eta_without_disc("Disc 1") == 6 && eta_without_disc("ABCD 1") == 6 && eta_without_disc("Discovery") == 9);
+        for (int k = 0, was = 0; k < 24; k++) { was |= 1 << eta_key_place(k); assert(k < 23 || was == (1 << 24) - 1); }
+        for (int k = 0; k < 200000; k++) {   /* anything typed: never past its end, and no more terms than fit */
+            char w[600];
+            size_t n = any(sizeof w);
+            for (size_t i = 0; i < n; i++) w[i] = "\"\"  ::<>-0129abcdeilmoprtuy\xE2\x80\x9C\xC2\xA0"[any(33)];
+            char *b = malloc(n + 1); memcpy(b, w, n); b[n] = 0;
+            assert(eta_terms(b, q) <= ETA_TERMS && eta_without_disc(b) <= n);
+            free(b);
+        }
+        {   /* covers: the same in another size with a longer title; one that differs a little; a copy without its picture; one whose picture is gone */
+            uint8_t p[4][ETA_SPOTS];
+            for (int i = 0; i < ETA_SPOTS; i++) { p[0][i] = (uint8_t)any(200); p[1][i] = p[0][i] + 25; p[2][i] = p[0][i] + (i == 7) * 9; p[3][i] = (uint8_t)any(200); }
+            eta_cover c[] = { { "blue", "miles", "a", p[0], -1, .5, true, false }, { "blue (deluxe)", "miles", "b", p[1], -1, .5, true, false }, { "green", "miles", "c", p[2], -1, .5, true, false }, { "blue", "miles", "d", NULL, 0, 0, false, false },
+                              { "blue", "miles", "e", NULL, -1, .5, true, true }, { "blue", "", "f", p[3], -1, .5, true, false }, { "red", "", "g", p[0], -1, .5, true, false } };
+            int r[7];
+            assert(eta_together(c, 7, r) && r[1] == r[0] && r[3] == r[0]);
+            for (int i = 0; i < 7; i++) for (int k = 0; k < i; k++) assert((r[i] == r[k]) == ((i == 1 && k == 0) || (i == 3 && k < 2)));
+        }
+        eta_momentum m = { 0 };
+        double far = 0;
+        for (int i = 0; i < 20; i++) far += eta_scroll(&m, 1, i * 0.1);
+        assert(far == 20 && eta_scroll(&m, 10, 2) == 20 && eta_scroll(&m, -1, 2.1) == -1 && eta_scroll(&m, 200, 2.2) == 2000 && eta_scroll(&m, 1, 9) == 1);
+        /* the order is one: never a before b and b before a, and what is smaller than the smaller one is the smallest */
+        static const char *const W[] = { "", "a", "b", "c" };
+        for (int o = 0; o <= ETA_KEY; o++) for (int k = 0; k < 40000; k++) {
+            eta_sortable x[3];
+            for (int i = 0; i < 3; i++) x[i] = (eta_sortable){ W[any(3)], W[any(3)], W[1 + i], W[any(3)], any(3) * 63, any(3), any(4) ? any(5) / 9.0 : INFINITY, (int)any(5) - 1, any(3) ? 1950 + (int)any(3) : 0 };
+#define L(i, j) (eta_compare(o, &x[i], &x[j]) < 0)
+            assert(L(0, 1) != L(1, 0) && !eta_compare(o, x, x) && !(L(0, 1) && L(1, 2) && L(2, 0)) && !(L(1, 0) && L(2, 1) && L(0, 2)));
+        }
+    }
     puts("LibraryCore: ok");
     return 0;
 }

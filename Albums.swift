@@ -144,38 +144,25 @@ struct Search {
     }
 
     init(_ s: String) {
-        var words = [""], quoted = false
-        for c in Self.plain(s) {
-            if "\"“”".contains(c) { quoted.toggle() } else if c.isWhitespace, !quoted { words.append("") } else { words[words.count - 1].append(c) }
-        }
-        for w in words where !w.isEmpty {
-            let p = w.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-            guard p.count == 2 else { let c = w == "gray" ? "grey" : w; terms.append(Look.names.contains(c) ? .colour(c, word: w) : .word(w)); continue }
-            let v = p[1]
-            switch p[0] {   // a field that isn't finished yet ("bpm:") finds everything
-            case "artist": if !v.isEmpty { terms.append(.artist(v)) }
-            case "title": if !v.isEmpty { terms.append(.field(\.title, v)) }
-            case "album": if !v.isEmpty { terms.append(.field(\.album, v)) }
-            case "genre": if !v.isEmpty { terms.append(.field(\.genre, v)) }
-            case "composer": if !v.isEmpty { terms.append(.field(\.composer, v)) }
-            case "cover": if !v.isEmpty { terms.append(.thing(v)) }
-            case "format": if !v.isEmpty { terms.append(.format(v)) }
-            case "bpm", "tempo": if let r = Self.range(v, near: 2) { terms.append(.bpm(r)) }   // heard tempos are a little off
-            case "year": if let r = Self.range(v, near: 0) { terms.append(.year(r)) }
-            case "color", "colour":   // half typed, only covers: "bl" is in too many words
-                let c = v == "gray" ? "grey" : v
-                if !v.isEmpty { terms.append(.colour(c, word: Look.names.contains(c) || !Look.names.contains { $0.hasPrefix(c) } ? v : nil)) }
-            default: terms.append(.word(w))
+        var t = [eta_term](repeating: eta_term(), count: Int(ETA_TERMS))
+        let n = eta_terms(Self.plain(s), &t)   // LibraryCore.c, for ETA Player on Windows too
+        terms = t.prefix(Int(n)).map { t in
+            func text<T>(_ c: T) -> String { withUnsafeBytes(of: c) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) } }
+            let w = text(t.word), alt = text(t.alt)
+            return switch Int(t.kind) {
+            case Int(ETA_THING): .thing(w)
+            case Int(ETA_SOUND): .format(w)
+            case Int(ETA_TITLE): .field(\.title, w)
+            case Int(ETA_ALBUM): .field(\.album, w)
+            case Int(ETA_SONG_GENRE): .field(\.genre, w)
+            case Int(ETA_COMPOSER): .field(\.composer, w)
+            case Int(ETA_ARTIST): .artist(w)
+            case Int(ETA_BPM): .bpm(t.lo...t.hi)
+            case Int(ETA_YEAR): .year(t.lo...t.hi)
+            case Int(ETA_COLOURED): .colour(w, word: alt.isEmpty ? nil : alt)
+            default: .word(w)
             }
         }
-    }
-
-    static func range(_ s: String, near: Double) -> ClosedRange<Double>? {
-        if let c = s.first, "<>".contains(c) { return Double(s.dropFirst()).map { c == "<" ? -.infinity...$0.nextDown : $0.nextUp...(.infinity) } }
-        let n = s.split(separator: "-", omittingEmptySubsequences: false).map { Double($0) }
-        if n.count == 1, let a = n[0] { return a - near...a + near }
-        if n.count == 2, let a = n[0] { let b = n[1] ?? a; return min(a, b)...max(a, b) }
-        return nil
     }
 
     /// The albums with something that fits, each with those songs, on all cores. Only when nothing fits, the same with a letter wrong, then two:
@@ -359,11 +346,9 @@ extension Search {
 
 /// The musical keys as DJs number them: neighbours on this wheel go well together. 8A is A minor, 8B C major.
 enum Camelot {
-    static func place(_ key: Int) -> Int { ((key % 12 + (key < 12 ? 0 : 3)) * 7 + 7) % 12 * 2 + (key < 12 ? 1 : 0) }   // 0 is 1A, 1 is 1B, 23 is 12B
-    static func name(_ key: Int) -> String { "\(place(key) / 2 + 1)\(key < 12 ? "B" : "A")" }
-    static func tint(_ key: Int) -> SIMD3<Double> { (key < 12 ? major : minor)[place(key) / 2] }
-    private static let major: [SIMD3<Double>] = [[0.55, 1.00, 0.82], [0.63, 1.00, 0.61], [0.71, 0.96, 0.46], [0.82, 0.81, 0.45], [0.94, 0.63, 0.47], [0.99, 0.50, 0.55], [0.94, 0.49, 0.69], [0.82, 0.49, 0.86], [0.70, 0.50, 0.99], [0.63, 0.62, 1.00], [0.55, 0.83, 0.99], [0.50, 0.99, 0.97]]
-    private static let minor: [SIMD3<Double>] = [[0.71, 1.00, 0.88], [0.77, 1.00, 0.74], [0.82, 0.97, 0.66], [0.88, 0.89, 0.65], [0.96, 0.77, 0.67], [0.99, 0.69, 0.72], [0.96, 0.68, 0.80], [0.89, 0.68, 0.91], [0.82, 0.69, 0.98], [0.76, 0.77, 0.99], [0.71, 0.90, 0.99], [0.69, 0.99, 0.98]]
+    static func place(_ key: Int) -> Int { Int(eta_key_place(Int32(key))) }   // 0 is 1A, 1 is 1B, 23 is 12B
+    static func name(_ key: Int) -> String { withUnsafeTemporaryAllocation(of: CChar.self, capacity: 4) { String(cString: eta_key_name(Int32(key), $0.baseAddress!)) } }
+    static func tint(_ key: Int) -> SIMD3<Double> { let c = eta_key_tint(Int32(key)); return [Double(c[0]), Double(c[1]), Double(c[2])] }
 }
 
 extension Look {
@@ -371,11 +356,8 @@ extension Look {
     static let samples = [0, 1, 2, 4, 6, 7.5, 9, 10.5].map { Look(hue: $0 / 12, light: 0.5) } + [0.95, 0.5, 0.05].map { Look(hue: nil, light: $0) }   // in the same order
 
     /// Red first, round the colour wheel; then covers without colour, light to dark.
-    var place: Double { hue.map { ($0 + 1.0 / 24).truncatingRemainder(dividingBy: 1) } ?? 2 - light }
-    var name: String {
-        guard let hue else { return light > 0.7 ? "White" : light < 0.25 ? "Black" : "Grey" }
-        return ["Red", "Orange", "Yellow", "Green", "Green", "Green", "Cyan", "Blue", "Blue", "Purple", "Pink", "Pink"][Int((hue + 1.0 / 24) * 12) % 12]
-    }
+    var place: Double { eta_place(hue ?? -1, light) }
+    var name: String { String(cString: eta_colour(hue ?? -1, light)) }
 }
 
 enum Order: String, CaseIterable, Identifiable {
@@ -399,31 +381,29 @@ enum Order: String, CaseIterable, Identifiable {
         return a.bpm.map { "\(Int($0 / 10) * 10)–\(Int($0 / 10) * 10 + 9) BPM" } ?? "No tempo"
     }
 
-    /// Tempo: shelves of 10 BPM, each round the Camelot wheel, then by colour where no key is known. Key: round the wheel, each slow to fast. Genre: A to Z, each by colour. Format: DSD, then lossless, the highest sample rate first, then by type, then by bits, each by artist, then year. Both: by genre, each by format. What isn't known comes last.
+    private var number: Int32 { Int32([.colour: ETA_COLOUR, .tempo: ETA_TEMPO, .genre: ETA_GENRE, .format: ETA_FORMAT, .both: ETA_BOTH, .key: ETA_KEY][self]!) }
+
+    /// How is in LibraryCore.h, for ETA Player on Windows too.
     func sort(_ albums: [Album]) -> [Album] {
-        if self == .both { return Order.format.sort(albums).enumerated().sorted { ($0.element.genreID.isEmpty ? 1 : 0, $0.element.genreID, $0.offset) < ($1.element.genreID.isEmpty ? 1 : 0, $1.element.genreID, $1.offset) }.map(\.element) }
-        func key(_ a: Album) -> (Double, Double, String, String, String, String) {
-            if self == .genre { return (a.genreID.isEmpty ? 1 : 0, 0, a.genreID, String(format: "%.4f", a.look?.place ?? 9) + a.artist, a.title, a.id) }   // each by colour
-            if self == .format { return (-a.worth, 0, a.format, a.artist, String(format: "%05d", a.songs.compactMap(\.year).min() ?? 99999) + a.title, a.id) }
-            let t = a.bpm ?? .infinity, c = a.look?.place ?? .infinity
-            if self == .key { return (a.key.map { Double(Camelot.place($0)) } ?? .infinity, t, "", a.artist, a.title, a.id) }
-            let k = self == .tempo ? ((t / 10).rounded(.down), a.key.map { Double(Camelot.place($0)) + min(t, 999) / 1000 } ?? 100 + c) : (c, t)
-            return (k.0, k.1, "", a.artist, a.title, a.id)
+        var text: [CChar] = [], at: [Int] = []
+        for a in albums { for s in [a.artist, a.title, a.id, a.genreID] { at.append(text.count); text += s.utf8CString } }
+        let order = number
+        return text.withUnsafeBufferPointer { t in
+            let k = albums.indices.map { i in
+                let a = albums[i], s = { t.baseAddress! + at[4 * i + $0] }
+                return eta_sortable(artist: s(0), title: s(1), id: s(2), genre: s(3), bpm: a.bpm ?? 0, worth: a.worth, place: a.look?.place ?? .infinity, key: Int32(a.key ?? -1), year: Int32(clamping: a.songs.compactMap(\.year).min() ?? 0))
+            }
+            return k.withUnsafeBufferPointer { k in albums.indices.sorted { eta_compare(order, k.baseAddress! + $0, k.baseAddress! + $1) < 0 }.map { albums[$0] } }
         }
-        return albums.map { (key($0), $0) }.sorted { $0.0 < $1.0 }.map(\.1)
     }
 }
 
-/// Scrolling far goes faster: the first 20 albums as the fingers go, then more and more, up to ten times as fast. A rest of half a second or turning back starts anew.
+/// Scrolling far goes faster: eta_scroll in LibraryCore.h.
 struct Momentum {
-    private var gone = 0.0, last = -Double.infinity   // albums at the fingers' own pace; when
+    private var m = eta_momentum()
 
     /// How far to go for a scroll of `d` albums, `now` in seconds.
-    mutating func step(_ d: Double, now: Double) -> Double {
-        if now - last > 0.5 || d * gone < 0 { gone = 0 }
-        gone += d; last = now
-        return d * min(max(1 + (abs(gone) - 20) / 10, 1), 10)
-    }
+    mutating func step(_ d: Double, now: Double) -> Double { eta_scroll(&m, d, now) }
 }
 
 /// Where the albums are on the slab below the covers, from 0 to 1. Each has the same share, so a colour, a genre, a format or 10 BPM is as long as the part of the albums that have it, and nothing is empty.

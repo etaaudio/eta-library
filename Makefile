@@ -1,7 +1,7 @@
 # make: the library as a small app of its own. make test: search, order, tempo and scanning (needs ffmpeg for the tagged files).
 ARCH  ?= $(shell uname -m)
 SWIFT := swiftc -swift-version 5 -parse-as-library -target $(ARCH)-apple-macos14.0 -import-objc-header LibraryCore.h
-PARTS := Library.swift Albums.swift SameCover.swift WordList.swift FolderScan.swift FLACHeader.swift SoundFormat.swift Tempo.swift from-eta/Cover.swift from-eta/CoverHue.swift from-eta/DSDTags.swift
+PARTS := Library.swift Albums.swift SameCover.swift WordList.swift FolderScan.swift SongTags.swift SoundFormat.swift Tempo.swift from-eta/Cover.swift from-eta/CoverHue.swift
 
 CORE  := build/LibraryCore.o
 
@@ -13,7 +13,7 @@ app: build/eta-library
 	cp build/eta-library "$(APP)/Contents/MacOS/ETA Library"
 	codesign -s - -f "$(APP)"
 
-$(CORE): LibraryCore.c LibraryCore.h
+$(CORE): LibraryCore.c LibraryCore.h SongTags.c SongSound.c
 	@mkdir -p build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -target $(ARCH)-apple-macos14.0 -c LibraryCore.c -o $@
 
@@ -36,7 +36,7 @@ index-bench: $(PARTS) tests/index_bench.swift $(CORE)
 # The C alone, on Linux too.
 core-test:
 	@mkdir -p build
-	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/core_test.c -o build/core_test
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/core_test.c -o build/core_test -lm
 	build/core_test
 
 clean:
