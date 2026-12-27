@@ -221,6 +221,9 @@ int main(void)
             assert(L(0, 1) != L(1, 0) && !eta_compare(o, x, x) && !(L(0, 1) && L(1, 2) && L(2, 0)) && !(L(1, 0) && L(2, 1) && L(0, 2)));
         }
     }
+    assert(eta_name_fit(S("bee gees"), S("bee gees")) == 0 && eta_name_fit(S("bee gees"), S("bee g")) == 1 && eta_name_fit(S("bee gees"), S("gee")) == 2 && eta_name_fit(S("bee gees"), S("ees")) == 3);
+    assert(eta_name_fit(S("miles davis"), S("mles davis")) == 4 && eta_name_fit(S("bee gees"), S("beegees")) >= 4 && eta_name_fit(S("bee gees"), S("bgees")) >= 4 && eta_name_fit(S("miles davis"), S("mdav")) == 5);
+    assert(eta_name_fit(S("u2"), S("u2")) == 0 && eta_name_fit(S("u2 live"), S("u2")) == -1 && eta_name_fit(S("miles davis"), S("mls")) == -1 && eta_name_fit(S("abc"), S("")) == -1 && eta_name_fit(S("bee gees"), S("   ")) == -1);
     puts("LibraryCore: ok");
     return 0;
 }

@@ -86,6 +86,39 @@ bool eta_near(const uint8_t *text, size_t n, const uint8_t *word, size_t m, int 
     return letters_of(word, m, letters) && nearest(text, n, letters, m, typos) <= typos;
 }
 
+static bool gap(uint8_t c) { return c < 128 && !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'z'); }
+int eta_name_fit(const uint8_t *name, size_t n, const uint8_t *typed, size_t m)
+{
+    if (!m || !n) return -1;
+    if (n == m && !memcmp(name, typed, n)) return 0;
+    if (m < 3) return -1;
+    bool in = false;
+    for (size_t i = 0; i + m <= n; i++) if (!memcmp(name + i, typed, m)) {
+        if (!i) return 1;
+        if (gap(name[i - 1])) return 2;
+        in = true;
+    }
+    if (in) return 3;
+    if (m >= 5 && m <= 64 && eta_near(name, n, typed, m, m < 8 ? 1 : 2)) return 4;
+    bool at[256] = { false };   /* can the letters so far end here? */
+    size_t letters = 0;
+    if (n > sizeof at) return -1;
+    for (size_t j = 0; j < m; j++) {
+        if (typed[j] == ' ') continue;
+        bool before = !letters, last = false, any = false;   /* before: they can end somewhere before i; last: right before it */
+        for (size_t i = 0; i < n; i++) {
+            bool was = at[i];
+            at[i] = name[i] == typed[j] && (last || (before && (!i || gap(name[i - 1]))));
+            any |= at[i];
+            last = letters && was;
+            before |= last;
+        }
+        if (!any) return -1;
+        letters++;
+    }
+    return letters >= 3 ? 5 : -1;
+}
+
 void eta_words_away(const uint8_t *text, const uint32_t *starts, size_t count, const uint8_t *word, size_t m, uint8_t *out)
 {
     uint64_t letters[128];

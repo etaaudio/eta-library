@@ -74,13 +74,7 @@ struct SearchBubble: View {
         let (boxes, text) = Search.boxes(library.query), head = String(library.query.dropLast(text.count))
         return HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.title2.weight(.semibold))
-            ForEach(Array(boxes.enumerated()), id: \.offset) { i, b in
-                Button { library.query = boxes.enumerated().filter { $0.offset != i }.map(\.element).joined() + text; typing = true } label: {
-                    HStack(spacing: 6) {
-                        if let c = Look.names.firstIndex(where: { ["color:\($0)", "colour:\($0)"].contains(Search.shown(b).lowercased()) }) { Circle().fill(Look.samples[c].ink).frame(width: 12, height: 12); Text(Look.samples[c].name) } else { Text(Search.shown(b)) }
-                    }.lineLimit(1).padding(.horizontal, 8).frame(height: 26).background(.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
-                }.help("Remove").accessibilityLabel("Remove \(b)")
-            }
+            SearchBoxes(library: library) { typing = true }
             TextField("Search", text: Binding { text } set: { library.query = head + $0 }, prompt: Text(boxes.isEmpty ? "Songs, artists, colors…" : "")).textFieldStyle(.plain).font(.title3).focused($typing).onSubmit(keep)
                 .onKeyPress(characters: ["\u{7f}", "\u{8}"]) { _ in if !text.isEmpty || boxes.isEmpty { return .ignored }; library.query = boxes.dropLast().joined(); return .handled }
             if !library.query.isEmpty {
@@ -127,6 +121,40 @@ struct SearchBubble: View {
             Button { add(songs.map(\.url)) } label: { Image(systemName: there ? "checkmark" : "plus").font(.body.weight(.semibold)).frame(width: 30, height: 30).background(.primary.opacity(there ? 0 : 0.1), in: Circle()).contentShape(Circle()) }
                 .disabled(there).help(there ? "On the playlist" : "Add to the playlist").accessibilityLabel(there ? "\(name) is on the playlist" : "Add \(name) to the playlist")
         }.padding(.vertical, 4)
+    }
+}
+
+/// The filters of the search in boxes; a click takes one away.
+private struct SearchBoxes: View {
+    @ObservedObject var library: MusicLibrary
+    var then: () -> Void = {}
+
+    var body: some View {
+        let (boxes, text) = Search.boxes(library.query)
+        ForEach(Array(boxes.enumerated()), id: \.offset) { i, b in
+            Button { library.query = boxes.enumerated().filter { $0.offset != i }.map(\.element).joined() + text; then() } label: {
+                HStack(spacing: 6) {
+                    if let c = Look.names.firstIndex(where: { ["color:\($0)", "colour:\($0)"].contains(Search.shown(b).lowercased()) }) { Circle().fill(Look.samples[c].ink).frame(width: 12, height: 12); Text(Look.samples[c].name) } else { Text(Search.shown(b)) }
+                }.lineLimit(1).padding(.horizontal, 8).frame(height: 26).background(.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+            }.help("Remove").accessibilityLabel("Remove \(b)")
+        }
+    }
+}
+
+/// The bubble's field, which stays over the covers while something is searched for. A click goes on with the search in the bubble.
+struct SearchField: View {
+    @ObservedObject var library: MusicLibrary
+    let open: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.title2.weight(.semibold)).accessibilityHidden(true)
+            SearchBoxes(library: library)
+            Button(action: open) { Text(Search.boxes(library.query).text).font(.title3).lineLimit(1).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle()) }
+                .help("Search your music (⌘F)").accessibilityLabel("Search: \(Search.shown(library.query))")
+            Button { library.query = "" } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(.secondary).help("Clear Search").accessibilityLabel("Clear Search")
+        }
+        .buttonStyle(.plain).padding(.horizontal, 14).frame(width: 388, height: 40).background(.regularMaterial, in: Capsule())
     }
 }
 
