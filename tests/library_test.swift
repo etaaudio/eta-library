@@ -11,12 +11,12 @@ import ImageIO
     /// The songs of answers.txt, which ETA Player for Windows is tested with too.
     @MainActor static func answers() throws {
         var songs: [LibrarySong] = [], looks: [String: Look] = [:], albums: [Album] = [], asked = 0
-        let orders: [String: Order] = ["color": .colour, "tempo": .tempo, "key": .key, "genre": .genre, "format": .format, "both": .both]
+        let orders: [String: Order] = ["color": .colour, "tempo": .tempo, "key": .key, "genre": .genre, "format": .format, "both": .both, "artist": .artist, "date": .date]
         for line in try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "answers.txt"), encoding: .utf8).split(separator: "\n") where !line.hasPrefix("#") {
             let f = line.split(separator: "|", omittingEmptySubsequences: false).map(String.init), n = { (i: Int) in Double(f[i])! }
             switch f[0] {
             case "song":
-                songs.append(LibrarySong(path: "/m/" + f[1], changed: 0, title: f[2], artist: f[3], album: f[4], albumArtist: f[5], genre: f[6], composer: f[7], year: n(8) > 0 ? Int(n(8)) : nil, track: Int(n(9)), seconds: n(10),
+                songs.append(LibrarySong(path: "/m/" + f[1], changed: 0, title: f[2], artist: f[3], album: f[4], albumArtist: f[5], genre: f[6], composer: f[7], year: eta_date(f[8]) > 0 ? Int(eta_date(f[8])) / 10000 : nil, day: Int(eta_date(f[8])) % 10000, track: Int(n(9)), seconds: n(10),
                                          bpm: n(11) > 0 ? n(11) : nil, heard: false, format: SoundFormat(kind: f[13], rate: Int(n(14)), bits: Int(n(15))), key: n(12) < 0 ? nil : Int(n(12))))
             case "cover": looks["/m/\(f[1])\n\(f[2])"] = Look(hue: n(3) < 0 ? nil : n(3), light: n(4))
             default:
@@ -81,13 +81,13 @@ import ImageIO
             let dir = index.appendingPathExtension("from" + old), file = dir.appending(path: "library.json"), copy = dir.appending(path: "library.before.json"); defer { try? FileManager.default.removeItem(at: dir) }
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             var had = try JSONSerialization.jsonObject(with: Data(contentsOf: index)) as! [String: Any]
-            for k in ["format", "formats", "version", "whole", "key", "small"] + (old == "1.2.10" ? ["things"] : []) { had[k] = nil }
+            for k in ["format", "formats", "version", "whole", "key", "day", "small"] + (old == "1.2.10" ? ["things"] : []) { had[k] = nil }
             let date = (had["dated"] as! [String]).map { var st = stat(); stat($0, &st); return Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9 }
             had["date"] = date
             var bytes = try JSONSerialization.data(withJSONObject: had)
             if old == "1.2.6" {
                 struct Old: Codable { var folders: [String], songs: [String: LibrarySong], looks: [String: Look], dates: [String: Double]? }
-                let songs = l.albums.flatMap(\.songs).map { s in var s = s; s.format = nil; s.key = nil; return s }
+                let songs = l.albums.flatMap(\.songs).map { s in var s = s; s.format = nil; s.key = nil; s.day = nil; return s }
                 bytes = try JSONEncoder().encode(Old(folders: l.folders, songs: Dictionary(uniqueKeysWithValues: songs.map { ($0.path, $0) }), looks: Dictionary(uniqueKeysWithValues: l.albums.compactMap { a in a.look.map { (a.id, Look(hue: $0.hue, light: $0.light, things: nil)) } }), dates: Dictionary(uniqueKeysWithValues: zip(had["dated"] as! [String], date))))
             }
             try bytes.write(to: old == "1.2.6" ? dir.appending(path: "index.json") : file)
@@ -349,6 +349,11 @@ import ImageIO
         let mix = Order.both.sort([both("a", "", 192), both("b", "Rock", 44.1), both("c", "Jazz", 48), both("d", "Rock", 96), both("e", "Jazz", 192), both("f", "Jazz", nil)])
         check(mix.map(\.id) == ["e", "c", "f", "d", "b", "a"] && Order.both.shelf(mix[0]) == "Jazz · 192 kHz" && Strip(mix, .both).shelves == [0..<3, 3..<5, 5..<6], "by both: each genre by format, no genre last")
         func genred(_ id: String, _ genre: String, _ hue: Double?) -> Album { var s = LibrarySong(path: "/\(id)/1", changed: 0); s.genre = genre; s.artist = id; return Album(id: id, songs: [s], look: Look(hue: hue, light: 0)) }
+        check(album("Blue One").released == "Sep 22, 1997", "the day of release, where one song knows it")
+        func out(_ id: String, _ artist: String, _ d: Int?) -> Album { Album(id: id, songs: [LibrarySong(path: "/\(id)", changed: 0, artist: artist, album: id, year: d.map { $0 / 10000 }, day: d.map { $0 % 10000 })], look: nil) }
+        let shop = [out("a", "The Beatles", 19650806), out("b", "Beatles", 19630322), out("c", "björk", 1997_0000), out("d", "", 19970922), out("e", "ABBA", nil), out("f", "The Beatles", 19651203), out("g", "2Pac", 19650000)]
+        check(Order.artist.sort(shop).map(\.id) == ["g", "e", "b", "a", "f", "c", "d"], "by artist, without The, each from first to last: \(Order.artist.sort(shop).map(\.id))")
+        check(Order.date.sort(shop).map(\.id) == ["b", "g", "a", "f", "c", "d", "e"] && Strip(Order.date.sort(shop), .date).shelves == [0..<4, 4..<6, 6..<7], "by release, to the day")
         let genres = Order.genre.sort([genred("a", "Rock", 0.6), genred("b", "Jazz", nil), genred("c", "Jazz", 0.3), genred("d", "Rock", 0.1), genred("e", "Jazz", 0)])
         check(genres.map(\.id) == ["e", "c", "b", "d", "a"] && Strip(genres, .genre).shelves == [0..<3, 3..<5], "in each genre by colour, black last")
         for o in [Order.tempo, .key, .colour] {

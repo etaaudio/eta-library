@@ -3,7 +3,7 @@ import Foundation
 
 struct SongTags {
     var title = "", artist = "", album = "", albumArtist = "", genre = "", composer = ""
-    var year: Int?, track: Int?, bpm: Double?, seconds = 0.0
+    var year: Int?, day = 0, track: Int?, bpm: Double?, seconds = 0.0
     var format = SoundFormat(), channels = 0
     var picture: Data?
 
@@ -20,7 +20,7 @@ struct SongTags {
     private init(_ t: eta_tags) {
         func text(_ p: UnsafeMutablePointer<CChar>?) -> String { p.map { String(cString: $0) } ?? "" }
         title = text(t.title); artist = text(t.artist); album = text(t.album); albumArtist = text(t.album_artist); genre = text(t.genre); composer = text(t.composer)
-        year = t.year > 0 ? Int(t.year) : nil; track = t.track > 0 ? Int(t.track) : nil; bpm = t.bpm > 0 ? t.bpm : nil; seconds = t.seconds
+        year = t.year > 0 ? Int(t.year) : nil; day = Int(t.day); track = t.track > 0 ? Int(t.track) : nil; bpm = t.bpm > 0 ? t.bpm : nil; seconds = t.seconds
         format = SoundFormat(kind: withUnsafeBytes(of: t.f.kind) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }, rate: Int(t.f.rate), bits: Int(t.f.bits)); channels = Int(t.f.channels)
         picture = t.pic.map { Data(bytes: $0, count: t.npic) }
     }

@@ -28,6 +28,9 @@ This app plays through macOS, so not bit-perfect.
 *   **Format**: DSD first, DSD1024 to DSD64. Then lossless by sample rate, the highest first: 192 kHz, 96 kHz, 48 kHz and so on. Albums with the same rate stand by file type
     (FLAC, ALAC, WAV, AIFF), then by bits, then by artist and year. MP3 and the like come after that. `format:hi-res` finds lossless above 48 kHz or 16 bits, `format:cd` 44.1 or 48 kHz with 16 bits. An album counts as the format most of its songs have.
 *   **Genre + Format** (double-click Genre or Format): A to Z, and within each genre by format as above.
+*   **Artist**: A to Z, "The Beatles" under B, and each artist's albums from the first to the last.
+*   **Date** (double-click Artist): by release, the oldest first, to the day where the tags have it. The year is the one in the file's date tag, so a new edition with a new year stands there.
+    January 1 counts as the year alone, as many programs write it so. Albums without a year come last. The bar shows ten years at a time, and by artist one letter.
 
 The glass bar below the covers is the whole library. By color it runs round the color wheel, then from white to black; by tempo from slow to fast, by key round the Camelot wheel. By genre and by format one stands after the other. Each album has the same share, so the bar is always full, and a color, a genre or a sample rate is as long as the part of your albums that have it. The bubble is where you are: drag it or scroll on the bar, and the covers follow.
 Click the bar to go there. Drag beside the bubble to show only those albums: it stretches over them. Drag beside it again, or click ✕, to show all of them.
