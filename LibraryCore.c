@@ -1,9 +1,14 @@
-/* See LibraryCore.h. SPDX-License-Identifier: MIT */
+/* See LibraryCore.h. The one file to compile: the other two are part of it. SPDX-License-Identifier: MIT */
+#define _FILE_OFFSET_BITS 64
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #ifndef __clang__
 #define _Nullable
 #define _Nonnull
 #endif
 #include "LibraryCore.h"
+#include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -288,3 +293,6 @@ bool eta_together(const eta_cover *all, int n, int *root)
     free(g); free(firsts);
     return ok;
 }
+
+#include "SongTags.c"
+#include "SongSound.c"

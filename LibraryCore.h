@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 /* n bytes of text in small letters to `out`, which has room for them. False: not ASCII, and `out` is of no use. */
 bool eta_fold(const uint8_t *_Nullable text, size_t n, uint8_t *_Nullable out);
@@ -34,6 +35,43 @@ int eta_disc(const uint8_t *_Nullable name, size_t n);
 #ifdef __clang__
 #pragma clang assume_nonnull begin
 #endif
+
+/* What a music file says about itself. */
+typedef struct { char kind[8]; int rate, bits, channels; } eta_sound;   /* kind: "FLAC", "ALAC", "WAV", "AIFF", "CAF", "DSF", "DFF", "AAC", "MP3". bits 1: DSD; 0: MP3 and the like, which have none. rate 0: not known */
+typedef struct {
+    char *_Nullable title, *_Nullable artist, *_Nullable album, *_Nullable album_artist, *_Nullable genre, *_Nullable composer;   /* UTF-8 */
+    int year, track;                 /* 0: not known */
+    double seconds, bpm;
+    eta_sound f;
+    uint8_t *_Nullable pic;          /* the cover's file (JPEG, PNG), when asked for */
+    size_t npic;
+    bool front;
+} eta_tags;
+bool eta_tags_read(FILE *file, const char *ext, bool picture, eta_tags *out);   /* just opened. ext: small letters, without the dot. False: it can't be understood; what was found until then is there all the same */
+void eta_tags_from_name(const char *path, eta_tags *t);   /* title, artist and album from the file's and its folder's name: what is missing is filled in */
+void eta_tags_free(eta_tags *t);
+void eta_clean(char *name);   /* without rate labels ("(DSD256)", "[DSD64]", "_DSD128"), underscores and doubled spaces */
+
+void eta_sound_label(eta_sound f, char *out, size_t cap);     /* "DSD256", "96 kHz / 24-bit" or "AAC 44.1 kHz". cap: 40 is enough */
+void eta_sound_section(eta_sound f, char *out, size_t cap);   /* where it stands in the library: "DSD256", "96 kHz", "Other" for MP3 and the like, "" for not known */
+void eta_sound_quality(eta_sound f, char *out, size_t cap);   /* what format: calls it: "DSD256", "Hi-Res" for lossless above 48 kHz or 16 bits, "CD", "Other" */
+double eta_sound_worth(eta_sound f);                          /* higher comes first: DSD, then lossless, then MP3 and the like; in each by sample rate, then type, bits last */
+bool eta_sound_fits(eta_sound f, const char *value);          /* does format: with this find it? The start of its quality or its type */
+double eta_sound_rank(const char *name);                      /* the order of what format: lists; INFINITY: not one of them */
+const float *_Nullable eta_sound_tint(const char *section);   /* red, green and blue for its sample rate, as on some DACs; NULL for MP3 and the like */
+const char *eta_key_name(int key, char *out);                 /* "8A", room for 4 */
+const float *eta_key_tint(int key);
+
+/* What a cover looks like, from 24 x 24 pixels of 4 bytes. red: where in them red is, 0 or 2. hue 0 to 1, below 0: black, white or grey. small: 12 x 12 spots, to know it again */
+typedef struct { double hue, light; uint8_t small[12 * 12 * 3]; } eta_seen;
+void eta_look(const uint8_t *pixels, int red, eta_seen *out);
+double eta_hue(const uint8_t *pixels, int n, int red);        /* the strongest hue of any n pixels, without judging whether there is enough of it; below 0: none at all */
+
+/* A minute of a song, mono at 22050 Hz. First how much louder each moment is than the one before, over all pitches: where notes start. A graphics chip may do that part. */
+int eta_frames(int samples);                                  /* how many moments */
+bool eta_starts(const float *x, int samples, float *out);     /* false: silence */
+double eta_tempo(const float *starts, int frames);            /* beats a minute, 0: no clear beat. Half or double what a listener would tap can happen */
+int eta_key(const float *x, int samples);                     /* 0 is C major, 11 B major, 12 C minor, 23 B minor; -1: too short, silence, or nothing with a pitch */
 
 /* The orders. Colour: round the wheel, then slow to fast. Tempo: shelves of 10 BPM, each round the Camelot wheel, then by colour where no key is known. Key:
  * round that wheel, each slow to fast. Genre: A to Z, each by colour. Format: the best first, each by artist, then year. Both: by genre, each by format.
