@@ -292,6 +292,12 @@ int main(void)
     assert(eta_name_fit(S("bee gees"), S("bee gees")) == 0 && eta_name_fit(S("bee gees"), S("bee g")) == 1 && eta_name_fit(S("bee gees"), S("gee")) == 2 && eta_name_fit(S("bee gees"), S("ees")) == 3);
     assert(eta_name_fit(S("miles davis"), S("mles davis")) == 4 && eta_name_fit(S("bee gees"), S("beegees")) >= 4 && eta_name_fit(S("bee gees"), S("bgees")) >= 4 && eta_name_fit(S("miles davis"), S("mdav")) == 5);
     assert(eta_name_fit(S("u2"), S("u2")) == 0 && eta_name_fit(S("u2 live"), S("u2")) == -1 && eta_name_fit(S("miles davis"), S("mls")) == -1 && eta_name_fit(S("abc"), S("")) == -1 && eta_name_fit(S("bee gees"), S("   ")) == -1);
+    {   /* a cover that was chosen says so at its start, and nothing is read behind what is there */
+        uint8_t j[22] = "\xFF\xD8\xFF\xFE\0\x12", p[65] = "\x89PNG";
+        memcpy(j + 6, "ETA chosen cover", 16); memcpy(p + 37, "tEXtComment\0ETA chosen cover", 28);
+        assert(eta_chosen_cover(j, 22) && eta_chosen_cover(p, 65) && !eta_chosen_cover(j, 21) && !eta_chosen_cover(p, 64) && !eta_chosen_cover(p, 0));
+        j[21] = 'x'; p[0] = 0; assert(!eta_chosen_cover(j, 22) && !eta_chosen_cover(p, 65));
+    }
     puts("LibraryCore: ok");
     return 0;
 }

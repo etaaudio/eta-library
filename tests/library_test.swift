@@ -177,6 +177,17 @@ import ImageIO
             var many = (0..<10_000).map { on("\($0)", "T\($0)", ["A"], cd, artist: "Same", pic: pic($0 + 3)) }; many.append(plain)
             let t = Date(); _ = Album.together(many); check(-t.timeIntervalSinceNow < 3, "10,000 albums of one artist in \(Int(-t.timeIntervalSinceNow * 1000)) ms")
         }
+        do {   // a red picture in the song, a blue one beside it: only one that was chosen there goes first
+            let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: "library-chosen-\(getpid())"); defer { try? fm.removeItem(at: dir) }
+            let blue = try Data(contentsOf: music.appending(path: "Blue/cover.jpg")), marked = blue.prefix(2) + Data([0xFF, 0xFE, 0, 18]) + Data("ETA chosen cover".utf8) + blue.dropFirst(2)
+            var seen: [String?] = []
+            for (n, d) in [("usual", blue), ("chosen", marked)] {
+                let a = dir.appending(path: n), file = index.appendingPathExtension(n); defer { try? fm.removeItem(at: file) }
+                try fm.createDirectory(at: a, withIntermediateDirectories: true); try fm.copyItem(at: music.deletingLastPathComponent().appending(path: "art.flac"), to: a.appending(path: "1.flac")); try d.write(to: a.appending(path: "cover.jpg"))
+                let q = MusicLibrary(file: file, wait: .zero); q.add([a]); await q.done(); seen.append(q.albums.first?.look?.name)
+            }
+            check(seen == ["Red", "Blue"], "a chosen cover goes before the one in the song: \(seen)")
+        }
         do {   // the same with files: a copy of Blue in another folder, its cover smaller, and once more in 24 bits
             let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: "library-same-\(getpid())"), file = index.appendingPathExtension("same"); defer { try? fm.removeItem(at: dir); try? fm.removeItem(at: file) }
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)

@@ -87,6 +87,11 @@ static void original(tags *t, const char *s)
     other(t, 0, d);
     if (!t->original || (t->original % 10000 == 0 && t->original / 10000 == d / 10000)) t->original = d;
 }
+bool eta_chosen_cover(const uint8_t *b, size_t n)   /* a comment right at the start: in JPEG a segment, in PNG a chunk behind the first one */
+{
+    static const char MARK[] = "ETA chosen cover";
+    return (n >= 22 && !memcmp(b, "\xFF\xD8\xFF\xFE\0\x12", 6) && !memcmp(b + 6, MARK, 16)) || (n >= 65 && !memcmp(b, "\x89PNG", 4) && !memcmp(b + 37, "tEXtComment", 12) && !memcmp(b + 49, MARK, 16));
+}
 int eta_first_out(const tags *t) { int own = t->year * 10000 + t->day; return !t->original || (t->original % 10000 == 0 && t->original / 10000 == t->year) ? own : t->original; }
 static void dates(tags *t)   /* the year stays the main one's; another date of that year may know the day */
 {
