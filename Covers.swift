@@ -250,7 +250,7 @@ struct OrderSlider: View {
             HStack(spacing: 0) {
                 ForEach(all) { o in
                     Button { if o == .tempo && order.keyed { byKey.toggle() }; pick(o.half && twice ? .both : o); last = .now } label: { Text(o == .tempo && byKey ? Order.key.label : o.label).fontWeight(on(o) ? .semibold : .regular).frame(width: w, height: h).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).accessibilityAddTraits(on(o) ? .isSelected : []).help(o.half ? "Double-click for genre and format" : o == .tempo && order.keyed ? "Click for \(byKey ? "tempo" : "key")" : "")
+                        .buttonStyle(.plain).accessibilityAddTraits(on(o) ? .isSelected : []).help(o.half ? "Double-click to sort by genre and format" : o == .tempo && order.keyed ? "Click for \(byKey ? "tempo" : "key")" : "")
                 }
             }
         }

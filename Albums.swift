@@ -276,11 +276,11 @@ extension Search {
     }
 
     private static let fields = [
-        ("Color", "color:", "paintpalette", "Blue covers first, then blue in names"), ("Cover", "cover:", "photo", "Things on it, such as a hat"),
-        ("Genre", "genre:", "guitars", "Jazz, electronic and others you have"),
-        ("Year", "year:", "calendar", "A decade, or a year such as 1959"), ("Tempo", "bpm:", "metronome", "Slow to fast, or beats a minute"),
-        ("Artist", "artist:", "music.mic", "Albums by an artist"), ("Format", "format:", "waveform", "DSD256, hi-res, CD, 44.1 kHz or a type such as FLAC"), ("Composer", "composer:", "pianokeys", "Albums with a composer's music"),
-        ("Album", "album:", "square.stack", "Only in album names"), ("Title", "title:", "music.note", "Only in song titles"),
+        ("Color", "color:", "paintpalette", "Blue shows blue covers first, then names with blue"), ("Cover", "cover:", "photo", "What the cover shows, such as a hat"),
+        ("Genre", "genre:", "guitars", "Jazz, electronic or another genre you have"),
+        ("Year", "year:", "calendar", "A decade, or a year such as 1959"), ("Tempo", "bpm:", "metronome", "From slow to fast, or in beats per minute"),
+        ("Artist", "artist:", "music.mic", "Albums by an artist"), ("Format", "format:", "waveform", "DSD256, hi-res, CD, 44.1 kHz or a file type such as FLAC"), ("Composer", "composer:", "pianokeys", "Albums with a composer's music"),
+        ("Album", "album:", "square.stack", "Search only album names"), ("Title", "title:", "music.note", "Search only song titles"),
     ]
 
     /// The search cut into words, spaces at the end of each included. Quotes keep words together.

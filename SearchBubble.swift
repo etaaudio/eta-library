@@ -37,7 +37,7 @@ struct SearchBubble: View {
                     }
                 }.frame(height: min(lines, hints.isEmpty ? 380 : 240))
                 footer
-            } else if library.folders.isEmpty { Text("Add your music folder in the Library first.").foregroundStyle(.secondary) } else if hints.isEmpty, !library.query.isEmpty {
+            } else if library.folders.isEmpty { Text("First, add your music folder in the Library.").foregroundStyle(.secondary) } else if hints.isEmpty, !library.query.isEmpty {
                 Text("Nothing found").foregroundStyle(.secondary).padding(.horizontal, 14)
             }
         }
@@ -215,7 +215,7 @@ private struct ColourWheel: View {
             if !plain.isEmpty { HStack(spacing: 16) { ForEach(plain, id: \.label) { pick($0) } }.padding(.horizontal, 14).frame(height: 40).background(.primary.opacity(0.08), in: Capsule()) }
             Spacer()
             Button(action: keep) { HStack(spacing: 9) { if let at { bead(at, 14) }; Text(says).fontWeight(.semibold).monospacedDigit() }.padding(.horizontal, 16).frame(height: 40).background(.primary.opacity(0.08), in: Capsule()).contentShape(Capsule()) }
-                .disabled(at == nil).help("Keep this color, and search on")
+                .disabled(at == nil).help("Keep this color and add another search word")
         }
     }
 
