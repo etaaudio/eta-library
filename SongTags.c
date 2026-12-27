@@ -67,7 +67,7 @@ int eta_date(const char *s)
 {
     int y = 0, i = 0;
     for (; i < 4 && isdigit((unsigned char)s[i]); i++) y = y * 10 + s[i] - '0';
-    if (y <= 0 || i < 4) return y * 10000;
+    if (y < 1000) return 0;   /* "77" or "unknown" is as if it weren't there */
     s += 4;
     int m = two(&s, 12), d = m ? two(&s, 31) : 0;
     return y * 10000 + (m == 1 && d == 1 ? 0 : m * 100 + d);
@@ -80,13 +80,17 @@ void eta_date_name(int y, int day, char *out)
 }
 static void year(tags *t, const char *s) { int d = eta_date(s); if (!t->year) { t->year = d / 10000; t->day = d % 10000; } else if (!t->day && d / 10000 == t->year) t->day = d % 10000; }
 static void other(tags *t, int which, int date) { if (t->others[which] % 10000 == 0) t->others[which] = date; }
-/* Only a whole year counts: "77" or "unknown" is as if it weren't there. */
 static void original(tags *t, const char *s)
 {
     int d = eta_date(s);
-    if (d < 1000 * 10000) return;
+    if (!d) return;
     other(t, 0, d);
     if (!t->original || (t->original % 10000 == 0 && t->original / 10000 == d / 10000)) t->original = d;
+}
+bool eta_chosen_cover(const uint8_t *b, size_t n)   /* a comment right at the start: in JPEG a segment, in PNG a chunk behind the first one */
+{
+    static const char MARK[] = "ETA chosen cover";
+    return (n >= 22 && !memcmp(b, "\xFF\xD8\xFF\xFE\0\x12", 6) && !memcmp(b + 6, MARK, 16)) || (n >= 65 && !memcmp(b, "\x89PNG", 4) && !memcmp(b + 37, "tEXtComment", 12) && !memcmp(b + 49, MARK, 16));
 }
 int eta_first_out(const tags *t) { int own = t->year * 10000 + t->day; return !t->original || (t->original % 10000 == 0 && t->original / 10000 == t->year) ? own : t->original; }
 static void dates(tags *t)   /* the year stays the main one's; another date of that year may know the day */

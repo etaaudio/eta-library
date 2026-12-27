@@ -61,6 +61,7 @@ bool eta_tags_read(FILE *file, const char *ext, bool picture, eta_tags *out);   
 void eta_tags_from_name(const char *path, eta_tags *t);   /* title, artist and album from the file's and its folder's name: what is missing is filled in */
 void eta_tags_free(eta_tags *t);
 int eta_date(const char *s);                                             /* "1959-08-17T07:00:00Z", "1959/08" or "1959": 19590817, 19590800, 19590000. January 1 is how programs write "only the year". 0: none */
+bool eta_chosen_cover(const uint8_t *b, size_t n);                       /* of a cover.jpg or cover.png, its first 65 bytes: it was chosen in Album Art and couldn't be put into the songs, so it goes before the pictures in them */
 int eta_first_out(const eta_tags *t);                                    /* what the library goes by, as eta_date: `original` where there is one, else the year and day */
 void eta_date_name(int year, int day, char *out);                       /* "Aug 17, 1959", "Aug 1959" or "1959"; room for 24 */
 void eta_clean(char *name);   /* without rate labels ("(DSD256)", "[DSD64]", "_DSD128"), underscores and doubled spaces */

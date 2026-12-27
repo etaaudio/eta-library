@@ -606,7 +606,7 @@ private struct Read: Sendable {
         guard let h = read ?? SongTags(url, picture: true) else {
             return wait { await Cover.large(url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map { Look.of($0, url) }   // not `of`: that may have the old one
         }
-        if let d = h.picture, let i = small(CGImageSourceCreateWithData(d as CFData, nil)) { return Look.of(i, url) }
+        if let d = h.picture, !SongTags.chosen(url), let i = small(CGImageSourceCreateWithData(d as CFData, nil)) { return Look.of(i, url) }
         let dir = url.deletingLastPathComponent()   // the same names as in Cover.swift
         return ["cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg"].lazy.compactMap { small(CGImageSourceCreateWithURL(dir.appendingPathComponent($0) as CFURL, nil)) }.first.map { Look.of($0, url) }
     }
