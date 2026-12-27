@@ -1,4 +1,4 @@
-// The library as a row of covers to flick through, by colour, by tempo, by both, by genre or by format. SPDX-License-Identifier: MIT
+// The library as a row of covers to flick through, by colour, by tempo, by both, by genre, by format, by artist or by decade. SPDX-License-Identifier: MIT
 import SwiftUI
 
 struct LibraryView: View {
@@ -16,6 +16,8 @@ struct LibraryView: View {
 
     @AppStorage("libraryOrder") private var order = Order.tempo
     @State private var found: [Album] = []   // the whole row: what the search finds, in order
+    @State private var strip = Strip([], .colour)   // the sections of the whole row: worked out once for each order and library
+    @State private var widths: [Double] = []   // of their names
     @State private var shown: [Album] = []   // of these the selected ones, or all
     @State private var at = 0.0            // where the row is: 2.5 is between the third and the fourth cover
     @State private var from: Double?       // where a drag began
@@ -27,6 +29,8 @@ struct LibraryView: View {
     @State private var over = false
     @State private var bar = false         // the pointer is over the bar
     @State private var roll: Double?       // while scrolling on the bar: where the bubble is on it, 0 to 1
+    @State private var turn = 0            // one more when covers may have changed
+    @State private var glow: Glow?         // of the album that plays, once its cover is read
     @State private var ground: Look?       // the window's colour: that of the cover you stopped at, so that nothing flashes while you scroll
     @FocusState private var keys: Bool     // the covers have the arrow keys
     @Environment(\.colorScheme) private var scheme
@@ -42,15 +46,16 @@ struct LibraryView: View {
         VStack(spacing: 0) {
             if field { top }
             if let opened { page(opened).id(opened.cover).transition(.opacity) } else if let album {
-                GeometryReader { g in row(side: min(g.size.height / 1.3, g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
+                if order.named { heading }
+                GeometryReader { g in row(side: min(g.size.height / (order.named ? 1.24 : 1.3), g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
                     .frame(minHeight: 150)
                 about(album).frame(maxWidth: .infinity).overlay(alignment: .bottomLeading) { if !library.chosen.isEmpty { selection } }
-                Shelves(albums: found, order: order, chosen: library.chosen, shelf: order.shelfID(album), middle: place, look: order == .colour ? album.look : ground, roll: roll) { i in
-                    let id = library.nearest(i, in: found)
-                    if let i = shown.firstIndex(where: { $0.id == id }) { go(Double(i), animated: false) }
-                } follow: { follow($0) } drag: { library.drag($0, of: found, middle: place) }
+                Shelves(albums: found, order: order, strip: strip, chosen: library.chosen, shelf: order.shelfID(album), middle: place, look: order == .colour ? album.look : ground, roll: roll, go: jump) { follow($0) } drag: { library.drag($0, of: found, middle: place) }
                     .frame(height: 34).onHover { bar = $0 }.padding(.horizontal, 28).padding(.top, 14)
-                songs(album).padding(.horizontal, 14).padding(.top, 8).frame(minHeight: 70, idealHeight: 170, maxHeight: 190)
+                VStack(spacing: 0) {   // the names and the heading take their room from the songs, not from the covers
+                    if order.named { ShelfNames(strip: strip, widths: widths, middle: place, go: jump).padding(.horizontal, 28) }
+                    songs(album).padding(.horizontal, 14).padding(.top, 8)
+                }.frame(minHeight: order.named ? 92 : 70, idealHeight: order.named ? 134 : 170, maxHeight: order.named ? 154 : 190)
             } else { empty.frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .overlay(alignment: .topTrailing) { if let search, !query.isEmpty { SearchField(library: library, open: search).padding(.trailing, 28).padding(.top, 4) } }
@@ -59,9 +64,19 @@ struct LibraryView: View {
             if ground != nil { try? await Task.sleep(for: .seconds(0.3)) }   // the next cover starts this anew
             if !Task.isCancelled, let look = album?.look { withAnimation(still || ground == nil ? nil : .easeInOut(duration: 0.8)) { ground = look } }
         }
+        .onReceive(NotificationCenter.default.publisher(for: Cover.changed)) { _ in turn += 1 }
+        .task(id: Lit(album: playing, turn: turn, missing: library.missing)) {
+            guard let id = playing, let a = library.albums.first(where: { $0.id == id }) else { return }
+            let i = await Cover.of(a.cover)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            if Task.isCancelled { return }
+            var main = 2.0, c: [Float] = [0, 0, 0]   // from the picture itself: the library may still have the hue of the cover before
+            let has = i.map { eta_glow_second(Look.pixels($0), 24, 24 * 4, 0, &main, &c) } ?? false; if i == nil { main = -1 }
+            let new = Glow(of: id, main: main, second: has ? c : nil)
+            if new != glow { withAnimation(still ? nil : .easeOut(duration: 0.25)) { glow = new } }
+        }
         .onAppear { sort(); wheel = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown]) { ($0.type == .scrollWheel ? scrolled($0) : twice($0)) ? nil : $0 } }
         .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil }
-        .onChange(of: library.albums) { sort() }
+        .onChange(of: library.albums) { sort(); turn += 1 }
         .onChange(of: order) { sort() }
         .onChange(of: library.query) { sort() }
         .onChange(of: library.asked) { sort() }
@@ -79,6 +94,18 @@ struct LibraryView: View {
     private var floor: Color {
         let hue = ground?.hue, dark = scheme == .dark
         return Color(hue: hue ?? 0, saturation: hue == nil ? 0 : dark ? 0.75 : 0.34, brightness: dark ? (hue == nil ? 0.16 : 0.26) : 0.92)
+    }
+
+    /// When the glow is chosen anew: another album plays, a cover changed, or its drive is back.
+    private struct Lit: Equatable { let album: Album.ID?, turn: Int, missing: [String] }
+    private struct Glow: Equatable { let of: Album.ID, main: Double, second: [Float]? }
+    private var playing: Album.ID? { library.now.flatMap { library.album(with: $0.path) } }
+
+    /// The light around the cover that plays: its other colour, or one that stands out from the window's (LibraryCore.h). Unseen until the cover is read.
+    private var light: Color.Resolved {
+        let back = floor.resolve(in: EnvironmentValues()); var c: [Float] = [0, 0, 0]
+        eta_glow_colour(glow?.main ?? -1, glow?.second, [back.red, back.green, back.blue], scheme == .dark, &c)
+        return Color.Resolved(red: c[0], green: c[1], blue: c[2], opacity: glow != nil && glow?.of == playing ? 0.6 : 0)
     }
 
     // MARK: Parts
@@ -101,8 +128,8 @@ struct LibraryView: View {
     }
 
     private func row(side: CGFloat) -> some View {
-        Covers(at: at, floor: floor.resolve(in: EnvironmentValues()), albums: shown, side: side, flat: still) { i in clicked = shown[i]; if i == middle { open() } else { go(Double(i)) } }
-            .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).clipped()
+        Covers(at: at, floor: floor.resolve(in: EnvironmentValues()), glow: light, albums: shown, side: side, flat: still, lit: playing) { i in clicked = shown[i]; if i == middle { open() } else { go(Double(i)) } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).mask { Rectangle().padding(.top, -side * 0.15) }   // the shadows and the glow reach above the row
             .onHover { over = $0 }
             .gesture(DragGesture(minimumDistance: 4).onChanged {
                 let start = from ?? at
@@ -122,6 +149,13 @@ struct LibraryView: View {
             .accessibilityAction { open() }
     }
 
+    /// The section you are in, large: the genre, the format, the artist's letter or the decade. Beside the search's field, if that floats here.
+    private var heading: some View {
+        let beside = search != nil && !query.isEmpty, name = strip.names.first { $0.albums.contains(place) }?.text ?? ""
+        return Text(name).font(.system(size: 28, weight: .semibold)).monospacedDigit().lineLimit(1).contentTransition(.opacity).animation(still ? nil : .easeOut(duration: 0.2), value: name)
+            .frame(maxWidth: .infinity, alignment: beside ? .leading : .center).frame(height: 38).padding(.leading, 28).padding(.trailing, beside ? 430 : 28).accessibilityAddTraits(.isHeader)
+    }
+
     /// The name leads to all of the artist's albums.
     private func artist(_ a: Album) -> some View {
         Button(a.artist) { withAnimation(still ? nil : .easeOut(duration: 0.2)) { _ = library.show(artist: a.artist) } }.buttonStyle(.plain).help("Show only this artist")
@@ -129,11 +163,16 @@ struct LibraryView: View {
 
     private func about(_ a: Album) -> some View {
         VStack(spacing: 2) {
-            Text(a.title).font(.title2.bold())
+            HStack(spacing: 8) {
+                if let n = library.now, library.album(with: n.path) == a.id { sign(n).font(.body) }
+                Text(a.title).font(.title2.bold())
+            }
             artist(a).font(.title3)
             facts(a).font(.callout)
         }.lineLimit(1).padding(.horizontal, 28)
     }
+
+    private func sign(_ n: MusicLibrary.Now) -> some View { Image(systemName: n.paused ? "pause.fill" : "speaker.wave.2.fill").accessibilityLabel(n.paused ? "Paused" : "Playing") }
 
     /// By tempo or key its key, then its sample rate and its cover, each with its colour; then genre, tempo and year.
     private func facts(_ a: Album) -> some View {
@@ -193,16 +232,18 @@ struct LibraryView: View {
 
     private func songs(_ a: Album, large: Bool = false) -> some View {
         let fit = Set(Search(query).matches(in: [a]).first?.songs.map(\.id) ?? [])
-        return List(selection: $picks) {
+        let playing = library.now.flatMap { library.listed($0.path, in: a) }
+        return ScrollViewReader { to in List(selection: $picks) {
             if large { header(a).listRowSeparator(.hidden).selectionDisabled().listRowInsets(EdgeInsets()) }
             ForEach(Array(a.songs.enumerated()), id: \.element.id) { i, s in
                 if a.versions.count > 1, a.versions.contains(i) {   // the same songs in several formats
                     Text(a.heading(i)).font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(.top, i == 0 ? 0 : 14)
                         .listRowSeparator(.hidden).selectionDisabled().listRowInsets(large ? EdgeInsets(top: 0, leading: 28, bottom: 0, trailing: 28) : nil)
                 }
+                let now = playing == s.path
                 HStack(spacing: 14) {
-                    Text("\(s.track ?? i + 1)").foregroundStyle(.secondary).frame(width: 26, alignment: .trailing)
-                    Text(s.title).frame(maxWidth: .infinity, alignment: .leading)
+                    Group { if now, let n = library.now { sign(n) } else { Text("\(s.track ?? i + 1)").foregroundStyle(.secondary) } }.frame(width: 26, alignment: .trailing)
+                    Text(s.title).fontWeight(now ? .semibold : .regular).frame(maxWidth: .infinity, alignment: .leading)
                     if s.artist != a.artist { Text(s.artist).foregroundStyle(.secondary).frame(maxWidth: 220, alignment: .leading) }
                     Text(s.bpm.map { bpm($0, s.heard) } ?? "").foregroundStyle(.secondary).frame(width: 80, alignment: .trailing)
                     Text(s.seconds > 0 ? Duration.seconds(s.seconds).formatted(.time(pattern: .minuteSecond)) : "").foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
@@ -216,6 +257,16 @@ struct LibraryView: View {
         }
         .listStyle(.inset).scrollContentBackground(.hidden)
         .contextMenu(forSelectionType: LibrarySong.ID.self) { ids in if !ids.isEmpty { Button("Play") { playSong(a, ids) } } } primaryAction: { playSong(a, $0) }
+        .onAppear { if large { seek(to) } }
+        .onChange(of: library.asked) { if large { seek(to) } }
+        }
+    }
+
+    /// To the song that was asked for, once the list is there.
+    private func seek(_ to: ScrollViewProxy) {
+        guard let s = library.sought else { return }
+        library.sought = nil
+        Task { to.scrollTo(s, anchor: .center) }   // not just to the edge: the player floats over it
     }
 
     @ViewBuilder private var empty: some View {
@@ -232,6 +283,12 @@ struct LibraryView: View {
         let to = min(max(to, 0), Double(max(shown.count - 1, 0)))
         withAnimation(animated && !still ? .spring(duration: 0.45, bounce: 0.1) : nil) { at = to }
         library.picked = album?.id
+    }
+
+    /// To this album of the whole row, or the nearest that shows.
+    private func jump(_ i: Int) {
+        let id = library.nearest(i, in: found)
+        if let i = shown.firstIndex(where: { $0.id == id }) { go(Double(i), animated: false) }
     }
 
     /// To where the bubble is held, between two covers too.
@@ -258,6 +315,7 @@ struct LibraryView: View {
 
     private func sort() {
         found = Search(query).albums(in: library.albums, words: library.words, by: order)
+        strip = Strip(found, order); widths = ShelfNames.widths(strip)
         shown = library.narrow(found)
         at = Double(shown.firstIndex { $0.id == library.picked } ?? 0)   // not found in this search: the first, and back to it afterwards
         if library.opened != nil, opened == nil { library.opened = nil }
@@ -272,7 +330,7 @@ struct LibraryView: View {
         guard over || bar, opened == nil, let first = shown.first, let last = shown.last else { return false }
         let across = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY), d = across ? e.scrollingDeltaX : e.scrollingDeltaY
         if bar {
-            let strip = Strip(found, order), ends = [first, last].map { a in strip.at[found.firstIndex { $0.id == a.id } ?? 0] }
+            let ends = [first, last].map { a in strip.at[found.firstIndex { $0.id == a.id } ?? 0] }
             let step = (across && e.isDirectionInvertedFromDevice ? d : -d) * (e.hasPreciseScrollingDeltas ? 1 : 8)   // sideways it goes with the fingers, down is on
             let x = min(max((roll ?? strip.at[place]) + step / max((e.window?.frame.width ?? 900) - 80, 1), ends[0]), ends[1])   // ponytail: as if the bar were as wide as the window, which it is in ETA Player
             roll = x; follow(strip.place(x))

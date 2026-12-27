@@ -31,6 +31,7 @@ import ImageIO
     }
 
     @MainActor static func main() async throws {
+        Cover.samples = FileManager.default.temporaryDirectory.appending(path: "library-samples-\(getpid())"); defer { try? FileManager.default.removeItem(at: Cover.samples) }
         try answers()
         let music = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL, index = FileManager.default.temporaryDirectory.appending(path: "library-test-\(getpid()).json")
         defer { try? FileManager.default.removeItem(at: index) }
@@ -82,6 +83,7 @@ import ImageIO
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             var had = try JSONSerialization.jsonObject(with: Data(contentsOf: index)) as! [String: Any]
             for k in ["format", "formats", "version", "whole", "key", "day", "small"] + (old == "1.2.10" ? ["things"] : []) { had[k] = nil }
+            had["year"] = (had["year"] as! [Any]).map { $0 as? Int == 1997 ? 2017 : $0 }   // that of the edition, as they read it
             let date = (had["dated"] as! [String]).map { var st = stat(); stat($0, &st); return Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9 }
             had["date"] = date
             var bytes = try JSONSerialization.data(withJSONObject: had)
@@ -165,9 +167,26 @@ import ImageIO
             check(g.count == 1 && titles(g[0]) == ["A", "B", "C"] && g[0].artist == "Various Artists" && g[0].versions == [0], "a compilation in a folder for each artist is one, in its order")
             g = one([on("cd2", "Box", ["C", "D"], cd), on("cd1", "Box", ["A", "B"], cd)]); check(titles(g[0]) == ["A", "B", "C", "D"], "discs stay one after the other")
             g = one([plain, on("b", "Blue", ["So What", "Freddie"], cd)], away: "/m/a"); check(g[0].songs.allSatisfy { $0.path.hasPrefix("/m/b") }, "of two the one that can be read now")
+            do {
+                let f = cd
+                func intro(_ d: String, _ disc: Int, _ n: Int) -> LibrarySong { LibrarySong(path: "/m/\(d)\(disc)/\(n).flac", changed: 0, title: "Intro", artist: "X", album: "Box (Disc \(disc))", track: n, seconds: 60, format: f) }
+                let box = Album(id: "box", songs: [intro("a", 1, 1), intro("a", 1, 9), intro("a", 2, 1)], look: nil, sorted: true)
+                check([intro("b", 2, 1), intro("b", 1, 9), intro("b", 1, 5)].map { box.twin(of: $0)?.path } == ["/m/a2/1.flac", "/m/a1/9.flac", "/m/a1/1.flac"], "each disc's Intro is its own")
+            }
             let back = Album.together([plain, on("b", "Blue", ["X"], cd)]); check(Set(back.home.values) == [back.albums[0].id] && back.home.count == 2, "each is found in the one it is in")
             var many = (0..<10_000).map { on("\($0)", "T\($0)", ["A"], cd, artist: "Same", pic: pic($0 + 3)) }; many.append(plain)
             let t = Date(); _ = Album.together(many); check(-t.timeIntervalSinceNow < 3, "10,000 albums of one artist in \(Int(-t.timeIntervalSinceNow * 1000)) ms")
+        }
+        do {   // a red picture in the song, a blue one beside it: only one that was chosen there goes first
+            let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: "library-chosen-\(getpid())"); defer { try? fm.removeItem(at: dir) }
+            let blue = try Data(contentsOf: music.appending(path: "Blue/cover.jpg")), marked = blue.prefix(2) + Data([0xFF, 0xFE, 0, 18]) + Data("ETA chosen cover".utf8) + blue.dropFirst(2)
+            var seen: [String?] = []
+            for (n, d) in [("usual", blue), ("chosen", marked)] {
+                let a = dir.appending(path: n), file = index.appendingPathExtension(n); defer { try? fm.removeItem(at: file) }
+                try fm.createDirectory(at: a, withIntermediateDirectories: true); try fm.copyItem(at: music.deletingLastPathComponent().appending(path: "art.flac"), to: a.appending(path: "1.flac")); try d.write(to: a.appending(path: "cover.jpg"))
+                let q = MusicLibrary(file: file, wait: .zero); q.add([a]); await q.done(); seen.append(q.albums.first?.look?.name)
+            }
+            check(seen == ["Red", "Blue"], "a chosen cover goes before the one in the song: \(seen)")
         }
         do {   // the same with files: a copy of Blue in another folder, its cover smaller, and once more in 24 bits
             let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: "library-same-\(getpid())"), file = index.appendingPathExtension("same"); defer { try? fm.removeItem(at: dir); try? fm.removeItem(at: file) }
@@ -178,6 +197,8 @@ import ImageIO
             let hidden = q.parts.first { p in p.songs[0].path != q.albums[0].songs[0].path }!
             check(q.album(of: [hidden.songs[0].url.deletingLastPathComponent()]) == q.albums[0].id, "a drop of the copy's folder opens it")
             q.show(hidden.id); check(q.opened == q.albums[0].id, "and so does its ID")
+            q.opened = nil; check(q.show(song: hidden.songs[1].path) && q.opened == q.albums[0].id && q.albums[0].songs.contains { $0.path == q.sought && $0.title == hidden.songs[1].title }, "and a song of it that plays: the one that stands for it is looked for")
+            q.show(q.albums[0].id); check(q.sought == nil, "only that song is looked for in the list")
             do {   // the index as 2.0.1 wrote it, opened while music plays: nothing is double from the start, and one read does for both
                 let was = index.appendingPathExtension("same2"); defer { try? fm.removeItem(at: was) }
                 var had = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]; had["small"] = nil; had["whole"] = nil
@@ -266,6 +287,7 @@ import ImageIO
             func a(_ id: String, _ title: String, _ hue: Double, songs: [String] = ["One", "Two"], genre: String = "Jazz", year: Int = 1959) -> Album {
                 Album(id: id, songs: songs.enumerated().map { i, t in var s = LibrarySong(path: "/\(id)/\(i).flac", changed: 0); s.title = t; s.album = title; s.artist = "X"; s.genre = genre; s.year = year; return s }, look: Look(hue: hue, light: 0.5))
             }
+            check(a("9", "Old Index", 0, year: 90).year == nil, "a year that isn't one, kept by an older version")
             let all = [a("1", "Kind of Blue", 0), a("2", "Sky", 7.5 / 12, year: 1974), a("3", "Fire", 0, songs: ["Blue Flame", "Ash"], genre: "Hip Hop"), a("4", "Fire Too", 0)]
             for q in ["blue", "color:blue"] {
                 let f = Search(q).found(in: all)
@@ -356,6 +378,15 @@ import ImageIO
         check(Order.date.sort(shop).map(\.id) == ["b", "g", "a", "f", "c", "d", "e"] && Strip(Order.date.sort(shop), .date).shelves == [0..<4, 4..<6, 6..<7], "by release, to the day")
         let genres = Order.genre.sort([genred("a", "Rock", 0.6), genred("b", "Jazz", nil), genred("c", "Jazz", 0.3), genred("d", "Rock", 0.1), genred("e", "Jazz", 0)])
         check(genres.map(\.id) == ["e", "c", "b", "d", "a"] && Strip(genres, .genre).shelves == [0..<3, 3..<5], "in each genre by colour, black last")
+        // The names of the sections along the bar.
+        let line = Strip(Order.date.sort(shop), .date)
+        check(line.names == [.init(text: "1960s", albums: 0..<4), .init(text: "1990s", albums: 4..<6), .init(text: "No date", albums: 6..<7)] && Strip(Order.artist.sort(shop), .artist).names.map(\.text) == ["#", "A", "B", "No artist"], "by date the decades, never single years; by artist the letters")
+        func shown(_ s: Strip, _ width: Double, _ length: Double, _ here: Int) -> [String] { s.labels(s.names.map { _ in width }, along: length, here: here).sorted { $0.x < $1.x }.map { s.names[$0.i].text } }
+        check(shown(line, 40, 700, 0) == ["1960s", "1990s", "No date"] && shown(line, 40, 100, 0) == ["1960s", "1990s"] && shown(line, 40, 100, 6) == ["1960s", "No date"], "what has room, and always the one you are in")
+        let spelled = Strip(g, .genre)
+        check(spelled.names.map(\.text) == ["Électro", "hip hop", "House", "Jazz", "Rock", "演歌", "No genre"] && Strip(mix, .both).names.map(\.text) == ["Jazz", "Rock", "No genre"] && Strip(k, .tempo).names.isEmpty && Strip([], .genre).names.isEmpty, "a genre has one name, however it is spelled")
+        check((0..<8).allSatisfy { i in shown(spelled, 90, 300, i).contains(spelled.names[spelled.shelves.firstIndex { $0.contains(i) }!].text) }, "the one you are in always shows")
+        check(Order(rawValue: "Genre + Format") == .both && Order(rawValue: "Tempo") == .tempo && Order(rawValue: "Date") == .date && Order.date.label == "Decade", "the setting reads as before")
         for o in [Order.tempo, .key, .colour] {
             let row = o.sort(slow + fast), strip = Strip(row, o)
             check(zip(strip.at, strip.at.dropFirst()).allSatisfy { abs($1 - $0 - 1 / 33) < 1e-9 }, "the same share for each album by \(o.rawValue), however far apart they are")
@@ -388,6 +419,9 @@ import ImageIO
         check(dropped("Box") == "Box" && dropped("Blue/01.flac") == "Blue One" && dropped("Box", "Blue") == nil && dropped("") == nil && dropped("Blue", "New") == nil
               && l.album(of: [music.deletingLastPathComponent()]) == nil && l.opened == ids[5], "one album that is here already opens when dropped; several or new ones don't")
         l.query = "blue"; check(l.opened == ids[5], "an open album stays while you search")
+        check(!l.show(song: "/not/here.flac") && l.query == "blue" && l.opened == ids[5] && l.album(with: "/not/here.flac") == nil, "a song that isn't in the library leads nowhere")
+        l.chosen = [ids[0]]; check(l.show(song: row[2].songs[0].path) && l.query.isEmpty && l.chosen.isEmpty && l.opened == ids[2] && l.picked == ids[2], "the song that plays opens its album, whatever was searched for or selected")
+        l.show(ids[5])
         l.query = ""; l.drag(0...1, of: row, middle: 0)
         check(!l.show(artist: "Box") && !l.show(artist: "") && l.opened == ids[5] && l.query.isEmpty, "part of an artist's name, or nobody, leads nowhere")
         check(l.show(artist: "the box") && l.opened == nil && l.chosen.isEmpty && Search(l.query).matches(in: l.albums).map(\.album.title) == ["Box"] && Search.shown(l.query) == "artist:\"the box\"", "an artist's name shows only their albums: \(l.query)")
@@ -548,6 +582,19 @@ import ImageIO
         for n in Array(0..<300) + [1000, 5000] { try flac.prefix(n).write(to: cut); _ = SongTags(cut, picture: true) }
         for i in 0..<400 { var d = flac.prefix(9000); d[4 + i] = 255; try d.write(to: cut); _ = SongTags(cut, picture: true) }
         check(true, "damaged FLAC files do no harm")
+
+        do {
+            // A cover that comes and goes while it is read, as when one is saved or a network drive drops out.
+            let song = many.appending(path: "1.wav"), art = many.appending(path: "cover.png"), gone = many.appending(path: "away.png"), tags = SongTags(music.appending(path: "Blue/01.flac"))
+            let paper = CGContext(data: nil, width: 60, height: 60, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            let png = CGImageDestinationCreateWithURL(art as CFURL, "public.png" as CFString, 1, nil)!; CGImageDestinationAddImage(png, paper.makeImage()!, nil); check(CGImageDestinationFinalize(png), "a cover")
+            let cover = MusicLibrary(file: many.appending(path: "l.json"), wait: .zero).look
+            Things.only([]); defer { Things.only(nil) }   // no recognition: it is about the file
+            let end = Date() + 1.5, moves = Task.detached { while Date() < end { rename(art.path, gone.path); usleep(50); rename(gone.path, art.path); usleep(50) } }
+            let seen = await Task.detached { var n = (with: 0, none: 0); while Date() < end { if cover(song, tags) == nil { n.none += 1 } else { n.with += 1 }; _ = SongTags.chosen(song) }; return n }.value
+            await moves.value
+            check(seen.with > 0 && seen.none > 0, "a cover that comes and goes does no harm: \(seen)")
+        }
         if failed { exit(1) }
     }
 }

@@ -77,7 +77,8 @@ extension LibrarySong {
 }
 
 extension Look {
-    static func of(_ i: CGImage, _ song: URL? = nil) -> Look {
+    /// 24 by 24, four bytes each, red first.
+    static func pixels(_ i: CGImage) -> [UInt8] {
         let n = 24
         var px = [UInt8](repeating: 0, count: n * n * 4)
         px.withUnsafeMutableBytes {
@@ -85,8 +86,12 @@ extension Look {
             c?.interpolationQuality = .high
             c?.draw(i, in: CGRect(x: 0, y: 0, width: n, height: n))
         }
+        return px
+    }
+
+    static func of(_ i: CGImage, _ song: URL? = nil) -> Look {
         var seen = eta_seen()
-        eta_look(px, 0, &seen)
+        eta_look(pixels(i), 0, &seen)
         return Look(hue: seen.hue < 0 ? nil : seen.hue, light: seen.light, things: Things.may(song) ? Things.on(i) : nil, small: withUnsafeBytes(of: seen.small) { Data($0) })
     }
 }
@@ -178,7 +183,30 @@ private final class First<T>: @unchecked Sendable {
     @Published var chosen: Set<Album.ID> = []   // the albums selected on the strip; none: all of them show
 
     /// Opens this album; a new one goes to the middle of the covers, as soon as it is read.
-    func show(_ id: Album.ID) { let id = home[id] ?? id; query = ""; chosen = []; picked = id; opened = albums.contains { $0.id == id } ? id : nil; asked += 1 }
+    func show(_ id: Album.ID) { let id = home[id] ?? id; query = ""; chosen = []; picked = id; opened = albums.contains { $0.id == id } ? id : nil; asked += 1; sought = nil }
+
+    /// The song that plays, by its path: the lists and the covers mark it.
+    struct Now: Equatable { var path: String, paused: Bool }
+    @Published var now: Now?
+    var sought: String?   // the song to bring into view once its album is open
+
+    /// The album this song is in; nil if it isn't in the library. Asks no disk.
+    func album(with song: String) -> Album.ID? {
+        guard let s = kept.songs[song], kept.folders.contains(where: { Self.inside(song, $0) }) else { return nil }
+        return home[s.albumID]   // nil while it is still being read
+    }
+    /// The song in this album's list that this one is: itself, or the one that stands for a copy put together with it (SameCover.swift).
+    func listed(_ song: String, in a: Album) -> String? {
+        if a.songs.contains(where: { $0.path == song }) { return song }
+        guard album(with: song) == a.id, let s = kept.songs[song] else { return nil }
+        return a.twin(of: s)?.path
+    }
+    /// Opens the album this song is in, with the song in view. False, and nothing happens, if it isn't in the library.
+    func show(song: String) -> Bool {
+        guard let id = album(with: song) else { return false }
+        show(id); sought = albums.first { $0.id == id }.flatMap { listed(song, in: $0) }
+        return true
+    }
 
     /// Shows only this artist's albums, as a search that can be cleared. False, and nothing happens, if there are none.
     func show(artist: String) -> Bool {
@@ -322,6 +350,12 @@ private final class First<T>: @unchecked Sendable {
         work = Task { await before?.value; if !Task.isCancelled { await look() } }
     }
 
+    /// Songs in these folders were written to. That need not change a folder's date, so they are read anyhow.
+    func scan(in some: [String]) {
+        for d in (kept.dates ?? [:]).keys where some.contains(where: { d == $0 || Self.inside(d, $0) }) { kept.dates?[d] = -1 }
+        scan()
+    }
+
     func done() async { while let w = work { await w.value; if w == work { break } }; while let n = filling { await n.value; if n == filling { return } } }
 
     /// The songs in the player's queue while it plays, else nil. The neural engine leaves the covers of other albums for later then.
@@ -358,7 +392,7 @@ private final class First<T>: @unchecked Sendable {
                     return (new.map { u in let t = u == first && h != nil ? h : SongTags(u); return (u.path, t?.format ?? SoundFormat.read(u), t?.year, t?.day ?? 0) }, first.map { u in look(u, h) ?? (FileManager.default.isReadableFile(atPath: u.path) ? Look(light: -1, things: []) : nil) })
                 } }
                 guard let (formats, l) = got else { away += kept.folders.filter { Self.inside(a.songs[0].path, $0) }; continue }   // it hung: the others in its folder at the next start
-                for case let (p, f?, y, d) in formats { if var s = kept.songs[p] { s.format = s.format ?? f; s.year = s.year ?? y; s.day = d; kept.songs[p] = s; some = true } }
+                for case let (p, f?, y, d) in formats { if var s = kept.songs[p] { s.format = s.format ?? f; s.year = y ?? s.year; s.day = d;   /* the original date, too */ kept.songs[p] = s; some = true } }
                 if var l = l ?? nil, let old = kept.looks[id] {   // all of it: if it isn't the cover that was there, its colour is another too
                     if l.light < 0 { kept.looks[id]?.things = []; kept.looks[id]?.small = Data() } else {
                         l.things = l.things ?? old.things; kept.looks[id] = l
@@ -577,9 +611,12 @@ private struct Read: Sendable {
         guard let h = read ?? SongTags(url, picture: true) else {
             return wait { await Cover.large(url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map { Look.of($0, url) }   // not `of`: that may have the old one
         }
-        if let d = h.picture, let i = small(CGImageSourceCreateWithData(d as CFData, nil)) { return Look.of(i, url) }
+        if let d = h.picture, !SongTags.chosen(url), let i = small(CGImageSourceCreateWithData(d as CFData, nil)) { return Look.of(i, url) }
         let dir = url.deletingLastPathComponent()   // the same names as in Cover.swift
-        return ["cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg"].lazy.compactMap { small(CGImageSourceCreateWithURL(dir.appendingPathComponent($0) as CFURL, nil)) }.first.map { Look.of($0, url) }
+        for n in ["cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg"] {   // not lazy…first: that opens the file twice, and stops the app if it is gone by then
+            if let i = small(CGImageSourceCreateWithURL(dir.appendingPathComponent(n) as CFURL, nil)) { return Look.of(i, url) }
+        }
+        return nil
     }
 
     /// Nil for more than 50 million pixels: some pictures of a few MB need gigabytes to open.

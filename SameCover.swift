@@ -1,7 +1,20 @@
 // Albums with the same cover are one album. SPDX-License-Identifier: MIT
 import Foundation
 
+extension LibrarySong {
+    var plainName: String { Search.plain(title) + "\n" + Search.plain(artist) }
+    /// The same type, sample rate and bits, and as long.
+    func alike(_ s: LibrarySong) -> Bool { format == s.format && format?.kind.isEmpty == false && abs(seconds - s.seconds) <= 2 }
+    func same(as s: LibrarySong) -> Bool { alike(s) && plainName == s.plainName }
+}
+
 extension Album {
+    /// The song here that a copy of it stands behind. Each disc may have an "Intro": the one with the same disc and number first.
+    func twin(of s: LibrarySong) -> LibrarySong? {
+        let same = songs.filter { $0.same(as: s) }
+        return same.first { $0.track == s.track && eta_disc_number($0.album) == eta_disc_number(s.album) } ?? same.first
+    }
+
     /// These songs and those of the same version: an album in DSD and in FLAC has two, and plays one of them.
     func version(of i: Int) -> Range<Int> { (versions.last { $0 <= i } ?? 0)..<(versions.first { $0 > i } ?? songs.count) }
 
@@ -40,13 +53,12 @@ extension Album {
     private static func one(_ parts: [Album], _ away: (Album) -> Bool) -> Album {
         // What can be played now and is best comes first, then the most songs: "Deluxe" before the plain one.
         let parts = parts.map { (away: away($0) ? 1 : 0, a: $0) }.sorted { ($0.away, -$0.a.worth, -$0.a.songs.count, $0.a.id) < ($1.away, -$1.a.worth, -$1.a.songs.count, $1.a.id) }.map(\.a)
-        func name(_ s: LibrarySong) -> String { Search.plain(s.title) + "\n" + Search.plain(s.artist) }
         // Songs that are there already in the same type, sample rate and bits stay out; the files aren't touched.
         var there: [String: [(song: LibrarySong, album: String)]] = [:], versions: [(names: Set<String>, parts: [(disc: Int32, songs: [LibrarySong])])] = []
         for p in parts {
             let album = Search.plain(p.title), disc = eta_disc_number(p.title)
-            let new = p.songs.map { (name($0), $0) }.filter { n, s in !(there[n] ?? []).contains { o, title in
-                o.format == s.format && s.format?.kind.isEmpty == false && abs(o.seconds - s.seconds) <= 2 && (eta_begins(title, album) || eta_begins(album, title))   // not "(Mono)" and "(Stereo)"
+            let new = p.songs.map { ($0.plainName, $0) }.filter { n, s in !(there[n] ?? []).contains { o, title in
+                o.alike(s) && (eta_begins(title, album) || eta_begins(album, title))   // not "(Mono)" and "(Stereo)"
             } }
             if new.isEmpty { continue }
             for (n, s) in new { there[n, default: []].append((s, album)) }

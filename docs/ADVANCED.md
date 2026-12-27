@@ -2,7 +2,7 @@
 
 [Back to the simple page](../README.md)
 
-The music library for ETA's players: your albums as a row of covers to flick through, sorted by color, by tempo, by key, by genre or by format, with a
+The music library for ETA's players: your albums as a row of covers to flick through, sorted by color, by tempo, by key, by genre, by format, by artist or by decade, with a
 search that looks through every tag.
 
 **Status (2026-12-25):** new. Part of [ETA Player](https://github.com/etaaudio/ETA) on the Mac from its next version on; also runs as a small app of its own.
@@ -29,12 +29,14 @@ This app plays through macOS, so not bit-perfect.
     (FLAC, ALAC, WAV, AIFF), then by bits, then by artist and year. MP3 and the like come after that. `format:hi-res` finds lossless above 48 kHz or 16 bits, `format:cd` 44.1 or 48 kHz with 16 bits. An album counts as the format most of its songs have.
 *   **Genre + Format** (double-click Genre or Format): A to Z, and within each genre by format as above.
 *   **Artist**: A to Z, "The Beatles" under B, and each artist's albums from the first to the last.
-*   **Date** (double-click Artist): by release, the oldest first, to the day where the tags have it. The year is the one in the file's date tag, so a new edition with a new year stands there.
-    January 1 counts as the year alone, as many programs write it so. Albums without a year come last. The bar shows ten years at a time, and by artist one letter.
+*   **Decade**: by when an album first came out, the oldest first, to the day where the tags have it. An original date in the tags (`ORIGINALDATE` or `ORIGINALYEAR`, in ID3 `TDOR` or `TORY`) wins over the file's date,
+    so a 2004 remaster of an album from 1977 stands in the 1970s, shows 1977 and is found by `year:1977`. Of several years in an album the earliest counts.
+    January 1 counts as the year alone, as many programs write it so. Albums without a year come last. Its sections are decades, "1970s", and by artist letters.
 
 The glass bar below the covers is the whole library. By color it runs round the color wheel, then from white to black; by tempo from slow to fast, by key round the Camelot wheel. By genre and by format one stands after the other. Each album has the same share, so the bar is always full, and a color, a genre or a sample rate is as long as the part of your albums that have it. The bubble is where you are: drag it or scroll on the bar, and the covers follow.
 Click the bar to go there. Drag beside the bubble to show only those albums: it stretches over them. Drag beside it again, or click ✕, to show all of them.
-In the Tempo, Key, Genre and Format orders, the 10 BPM, key, genre or format you are in is lit, and the bubble is as long as it: drag it to go through them. By tempo and by key, each album has the color of its key on the Camelot wheel, grey without one; by genre, the covers of each genre run through their colors; by format, also within genres, each part has the color of its sample rate.
+By genre, format, artist and decade, the section you are in stands large above the covers, and the names of the sections stand along the bar: click one to go to its first album. Where there isn't room for all, the largest sections keep theirs, and the one you are in always shows.
+In every order but Color, the 10 BPM, key, genre, format, letter or decade you are in is lit, and the bubble is as long as it: drag it to go through them. By tempo and by key, each album has the color of its key on the Camelot wheel, grey without one; by genre, the covers of each genre run through their colors; by format, also within genres, each part has the color of its sample rate.
 Below a cover, one drop is the color of its sample rate and the other that of the cover: 44.1 kHz red, 48 orange, 88.2 yellow, 96 green, 176.4 light blue, 192 blue, 352.8 magenta, 384 purple, 705.6 and 768 pale pink, DSD white. MP3 and the like have none. By tempo and by key there is also one for the key, with its Camelot number.
 Scrolling over the covers goes faster once you have passed 20 albums in one go, up to ten times. Rest for half a second or turn back, and it goes album by album again.
 The bar keeps its colors while you scroll. The window takes the color of a cover once you stop there.

@@ -112,6 +112,7 @@ static void test_tags(void)
     char d[24];
     assert(eta_date("1959-08-17") == 19590817 && eta_date("1959-08-17T07:00:00Z") == 19590817 && eta_date("19590817") == 19590817 && eta_date("1959/08") == 19590800 && eta_date("1959") == 19590000);
     assert(eta_date("1959-13-01") == 19590000 && eta_date("1959-08-32") == 19590800 && eta_date("1959-01-01") == 19590000 && eta_date("1959-01-02") == 19590102 && eta_date("") == 0 && eta_date("x") == 0 && eta_date("0000") == 0);
+    assert(eta_date("90") == 0 && eta_date("0193") == 0 && eta_date("999") == 0 && eta_date("1000") == 10000000);   /* no year at all, so not the 90s */
     eta_date_name(1959, 817, d); assert(!strcmp(d, "Aug 17, 1959")); eta_date_name(1959, 800, d); assert(!strcmp(d, "Aug 1959")); eta_date_name(1959, 0, d); assert(!strcmp(d, "1959"));
     t = (eta_tags){ .year = 1959, .others = { 19600101, 19590817 } }; dates(&t); assert(t.year == 1959 && t.day == 817);
     t = (eta_tags){ .others = { 19590817, 19970325 } }; dates(&t); assert(t.year == 1959 && t.day == 817);
@@ -122,6 +123,29 @@ static void test_tags(void)
     f = dsf_file(); assert(read_it(&f, "dsf", false, &t) && !strcmp(t.title, "\xC3\x89t\xC3\xA9") && t.bpm == 98 && t.seconds == 10);
     eta_sound_label(t.f, l, sizeof l); assert(!strcmp(l, "DSD256")); eta_tags_free(&t);
     f = wav_file(); assert(read_it(&f, "wav", false, &t) && !strcmp(t.title, "Tone") && t.seconds == 3 && t.f.bits == 16); eta_tags_free(&t);
+    static const struct { const char *date, *first; int year, out; } D[] = { { "2004-03-02", "1977-05-01", 2004, 19770501 }, { "2004-03-02", "1977", 2004, 19770000 }, { NULL, "1977", 1977, 19770000 }, { "1977-05-01", "1977", 1977, 19770501 },
+        { "2004-03-02", NULL, 2004, 20040302 }, { "2004", "77", 2004, 20040000 }, { "2004", "unknown", 2004, 20040000 }, { "2004", "0000", 2004, 20040000 }, { "2004", "", 2004, 20040000 } };
+    static const char *const N[][2] = { { "DATE", "originaldate" }, { "DATE", "ORIGINALYEAR" }, { "TDRC", "TDOR" }, { "TYER", "TORY" }, { "TYE", "TOR" }, { "TYER", "TORY" }, { "TYER", "TORY" } };
+    for (size_t i = 0; i < sizeof D / sizeof *D; i++) for (int how = 0; how < 7; how++) {   /* a later edition, and when it first came out: in FLAC under two names, in ID3v2.4, 2.3 and 2.2, and in 2.3 of a DSF and a WAV */
+        buf c = { 0 }, o = how < 2 ? flac_file() : how == 5 ? dsf_file() : how == 6 ? wav_file() : (buf){ 0 };
+        const char *v[] = { D[i].date, D[i].first };
+        for (int k = 0; k < 2; k++) if (v[k]) {
+            const char *id = N[how][k];
+            size_t l = strlen(v[k]), m = strlen(id);
+            if (how < 2) { put_le(&c, m + 1 + l, 4); put_raw(&c, id, m); put_raw(&c, "=", 1); } else { put_raw(&c, id, m); put_be(&c, l + 1, (int)m); put_be(&c, 0, how == 4 ? 1 : 3); }
+            put_raw(&c, v[k], l);
+        }
+        if (how < 2) { o.n = 42; put_be(&o, 0x84, 1); put_be(&o, c.n + 8, 3); put_be(&o, 0, 4); put_le(&o, (uint64_t)!!v[0] + !!v[1], 4); put_raw(&o, c.b, c.n); }
+        else {
+            if (how == 5) o.n = 92;   /* in the place of its own tag */
+            if (how == 6) { o.n -= 16; put_raw(&o, "id3 ", 4); put_le(&o, c.n + 10, 4); }
+            put_raw(&o, "ID3", 3); put_be(&o, how == 2 ? 4 : how == 4 ? 2 : 3, 1); put_be(&o, 0, 2); put_be(&o, 0, 2); put_be(&o, c.n >> 7, 1); put_be(&o, c.n & 127, 1); put_raw(&o, c.b, c.n);
+            if (how < 5) { put_be(&o, 0xFFFB9064, 4); put_be(&o, 0, 413); }
+        }
+        read_it(&o, how < 2 ? "flac" : how == 5 ? "dsf" : how == 6 ? "wav" : "mp3", false, &t);
+        if (t.year != D[i].year || eta_first_out(&t) != D[i].out) { printf("dates %zu, way %d: %d %d\n", i, how, t.year, eta_first_out(&t)); abort(); }
+        eta_tags_free(&t);
+    }
     f = m4a_file(); assert(read_it(&f, "m4a", false, &t) && !strcmp(t.title, "Hello") && t.seconds == 61.5 && t.f.bits == 24 && t.f.rate == 192000 && !strcmp(t.f.kind, "ALAC")); eta_tags_free(&t);
     buf all[] = { flac_file(), dsf_file(), wav_file(), m4a_file() };
     static const char *const EXT[] = { "flac", "dsf", "wav", "m4a", "mp3", "dff", "aiff" };
@@ -150,6 +174,36 @@ static void test_tags(void)
     printf("LibraryCore: tags of FLAC, DSF, WAV and M4A, and damaged files\n");
 }
 
+typedef struct { int x0, y0, x1, y1; unsigned colour; } patch;
+static bool tone(const float c[3], unsigned want) { for (int i = 0; i < 3; i++) if (fabs(c[i] * 255 - (double)(want >> (16 - 8 * i) & 255)) > 1.5) return false; return true; }
+static void test_glow(void)
+{
+    enum { NONE = 1 << 24 };
+    static uint8_t px[240 * 240 * 4];
+    const struct { patch p[3]; double main, then; unsigned want; } C[] = {
+        { { { 0, 0, 24, 24, 0xC02020 }, { 4, 4, 12, 12, 0x2040C0 } }, 0, 0, 0x2244CC }, { { { 0, 0, 24, 24, 0xC02020 }, { 4, 4, 12, 12, 0x2040C0 } }, 2, 0, 0x2244CC },
+        { { { 0, 0, 24, 24, 0xC02020 }, { 4, 4, 12, 12, 0xC06020 } }, 0, 0, NONE },
+        { { { 0, 0, 24, 24, 0x2040C0 }, { 0, 0, 12, 8, 0xD0C030 }, { 12, 12, 18, 18, 0x30B040 } }, 0.6333, 0.6333, 0xD0C030 },
+        { { { 0, 0, 24, 24, 0xFFFFFF }, { 4, 11, 20, 12, 0xE02010 } }, -1, -1, 0xE02010 }, { { { 0, 0, 24, 24, 0xFFFFFF }, { 4, 11, 20, 12, 0xE02010 } }, 2, -1, 0xE02010 },
+        { { { 0, 0, 24, 24, 0xFFFFFF }, { 4, 11, 7, 12, 0xE02010 } }, -1, -1, NONE }, { { { 0, 0, 24, 24, 0x808080 }, { 4, 4, 12, 12, 0x303030 } }, 2, -1, NONE },
+        { { { 0, 0, 24, 24, 0x604830 }, { 2, 2, 12, 12, 0x203860 } }, 0.0833, 0.0833, 0x4477CC } };
+    for (size_t k = 0; k < sizeof C / sizeof *C; k++) for (int f = 1; f <= 10; f += f == 1 ? 1 : 8) for (int red = 0; red < 3; red += 2) {
+        int side = 24 * f;
+        for (int i = 0; i < 3; i++) for (int y = C[k].p[i].y0 * f; y < C[k].p[i].y1 * f; y++) for (int x = C[k].p[i].x0 * f; x < C[k].p[i].x1 * f; x++) for (int c = 0; c < 3; c++) px[(y * side + x) * 4 + (c == 1 ? 1 : c ? 2 - red : red)] = (uint8_t)(C[k].p[i].colour >> (16 - 8 * c));
+        double main = C[k].main;
+        float out[3];
+        bool got = eta_glow_second(px, side, side * 4, red, &main, out);
+        assert(got == (C[k].want != NONE) && (!got || tone(out, C[k].want)) && fabs(main - C[k].then) < 0.01);
+    }
+    const struct { double main; unsigned second, back; bool dark; unsigned want; } G[] = {
+        { 0, 0x3355CC, 0x421111, true, 0x4060CF }, { 0, 0x3355CC, 0xEB9B9B, false, 0x3355CC }, { 0.6333, 0xCC4433, 0x421111, true, 0xE0D196 }, { -1, 0xF0D040, 0xEBEBEB, false, 0x9A8629 }, { 0, NONE, 0x421111, true, 0x26BEBE },
+        { 0, NONE, 0xEB9B9B, false, 0x156969 }, { 0.1667, NONE, 0x111142, true, 0xFFFFFF }, { 0.6667, NONE, 0xEBEB9B, false, 0 }, { -1, NONE, 0x292929, true, 0xFFFFFF }, { -1, NONE, 0xEBEBEB, false, 0 }, { 0, 0xCCAA33, 0x421111, true, 0x6DB583 } };
+    for (size_t k = 0; k < sizeof G / sizeof *G; k++) {
+        float s[3], b[3], out[3];
+        for (int i = 0; i < 3; i++) { s[i] = (float)(G[k].second >> (16 - 8 * i) & 255) / 255; b[i] = (float)(G[k].back >> (16 - 8 * i) & 255) / 255; }
+        eta_glow_colour(G[k].main, G[k].second == NONE ? NULL : s, b, G[k].dark, out); assert(tone(out, G[k].want));
+    }
+}
 int main(void)
 {
     test_tags();
@@ -239,10 +293,42 @@ int main(void)
 #define L(i, j) (eta_compare(o, &x[i], &x[j]) < 0)
             assert(L(0, 1) != L(1, 0) && !eta_compare(o, x, x) && !(L(0, 1) && L(1, 2) && L(2, 0)) && !(L(1, 0) && L(2, 1) && L(0, 2)));
         }
+        {   /* which names of the sections stay on the bar */
+            eta_label l[] = { { .start = 0, .end = 100, .width = 200 }, { .start = 100, .end = 110, .width = 50 }, { .start = 110, .end = 400, .width = 60 }, { .start = 400, .end = 490, .width = 40 }, { .start = 490, .end = 500, .width = 60 } };
+            eta_labels(l, 5, 500, -1);   /* the first is cut short before the longest, the second has no room, nor has the last, which would end past the bar */
+            assert(l[0].x == 0 && l[0].shown == 96 && !l[1].shown && l[2].x == 110 && l[2].shown == 60 && l[3].x == 400 && l[3].shown == 40 && !l[4].shown);
+            eta_labels(l, 5, 500, 0); assert(l[0].shown == 200 && !l[2].shown && l[3].shown == 40);   /* where you are: whole, and what was in its way is gone */
+            eta_labels(l, 5, 500, 4); assert(l[4].x == 440 && l[4].shown == 60 && !l[3].shown && l[2].shown == 60);
+            eta_label c[] = { { .start = 0, .end = 200, .width = 230 }, { .start = 200, .end = 290, .width = 60 }, { .start = 290, .end = 300, .width = 50 } };
+            eta_labels(c, 3, 400, -1); assert(c[0].shown == 230 && c[1].x == 244 && c[1].shown == 60 && !c[2].shown);   /* a little on, but not past the middle of its section */
+            eta_labels(c, 3, 400, 2); assert(c[2].x == 290 && c[2].shown == 50 && c[0].shown == 230 && !c[1].shown);
+            eta_label d[] = { { .start = 0, .end = 200, .width = 300 }, { .start = 200, .end = 290, .width = 60 } };
+            eta_labels(d, 2, 400, 1); assert(d[1].x == 200 && d[1].shown == 60 && d[0].shown == 186);   /* cut short before where you are */
+            for (int k = 0; k < 20000; k++) {
+                eta_label r[30];
+                int n = (int)any(31), at = 0, here = (int)any(32) - 1;
+                double length = 200 + any(1000);
+                for (int i = 0; i < n; i++) { int e = at + (int)any(60); r[i] = (eta_label){ .start = at, .end = e, .width = 20 + any(300) }; at = e; }
+                for (int i = 0; i < n; i++) { r[i].start *= length / (at + 1); r[i].end *= length / (at + 1); }
+                eta_labels(r, n, length, here);
+                if (here >= 0 && here < n) assert(r[here].shown == fmin(r[here].width, length));
+                for (int i = 0; i < n; i++) {
+                    assert(r[i].shown >= 0 && (!r[i].shown || (r[i].x >= 0 && r[i].x + r[i].shown <= length + 1e-6 && (r[i].shown >= 60 || r[i].shown == r[i].width))));
+                    for (int j = 0; j < i; j++) assert(!r[i].shown || !r[j].shown || r[i].x + r[i].shown + 14 <= r[j].x + 1e-6 || r[j].x + r[j].shown + 14 <= r[i].x + 1e-6);
+                }
+            }
+        }
     }
     assert(eta_name_fit(S("bee gees"), S("bee gees")) == 0 && eta_name_fit(S("bee gees"), S("bee g")) == 1 && eta_name_fit(S("bee gees"), S("gee")) == 2 && eta_name_fit(S("bee gees"), S("ees")) == 3);
     assert(eta_name_fit(S("miles davis"), S("mles davis")) == 4 && eta_name_fit(S("bee gees"), S("beegees")) >= 4 && eta_name_fit(S("bee gees"), S("bgees")) >= 4 && eta_name_fit(S("miles davis"), S("mdav")) == 5);
     assert(eta_name_fit(S("u2"), S("u2")) == 0 && eta_name_fit(S("u2 live"), S("u2")) == -1 && eta_name_fit(S("miles davis"), S("mls")) == -1 && eta_name_fit(S("abc"), S("")) == -1 && eta_name_fit(S("bee gees"), S("   ")) == -1);
+    {   /* a cover that was chosen says so at its start, and nothing is read behind what is there */
+        uint8_t j[22] = "\xFF\xD8\xFF\xFE\0\x12", p[65] = "\x89PNG";
+        memcpy(j + 6, "ETA chosen cover", 16); memcpy(p + 37, "tEXtComment\0ETA chosen cover", 28);
+        assert(eta_chosen_cover(j, 22) && eta_chosen_cover(p, 65) && !eta_chosen_cover(j, 21) && !eta_chosen_cover(p, 64) && !eta_chosen_cover(p, 0));
+        j[21] = 'x'; p[0] = 0; assert(!eta_chosen_cover(j, 22) && !eta_chosen_cover(p, 65));
+    }
+    test_glow();
     puts("LibraryCore: ok");
     return 0;
 }

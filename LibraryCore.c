@@ -201,6 +201,33 @@ int eta_compare(int order, const eta_sortable *a, const eta_sortable *b)
     return c ? c : strcmp(a->id, b->id);
 }
 
+enum { GAP = 14, LEAST = 60 };   /* between two names, and what one is cut down to at most */
+void eta_labels(eta_label *all, int n, double length, int here)
+{
+    for (int i = 0; i < n; i++) all[i].shown = -1;   /* not looked at yet */
+    for (;;) {
+        eta_label *a = NULL;
+        for (int i = 0; i < n; i++) {
+            eta_label *b = &all[i];
+            if (b->shown < 0 && (!a || b->end - b->start > a->end - a->start + 1e-6)) a = b;
+        }
+        if (!a) break;
+        double whole = fmin(a->width, length), from = fmax(fmin(a->start, length - whole), 0), x = from, w;
+        for (int i = 0; i < n; i++) if (all[i].shown > 0 && all[i].x <= x && all[i].x + all[i].shown + GAP > x + 1e-6) { x = all[i].x + all[i].shown + GAP; i = -1; }   /* a little to the right of one that reaches in here */
+        w = x > fmax(from, (a->start + a->end) / 2) ? 0 : fmin(whole, length - x);
+        for (int i = 0; i < n; i++) if (all[i].shown > 0 && all[i].x > x) w = fmin(w, all[i].x - GAP - x);
+        a->x = x; a->shown = w >= whole || w >= LEAST ? w : 0;
+    }
+    if (here < 0 || here >= n) return;
+    eta_label *a = &all[here];
+    if (a->shown >= fmin(a->width, length)) return;
+    a->shown = fmin(a->width, length); a->x = fmax(fmin(a->start, length - a->shown), 0);
+    for (int i = 0; i < n; i++) if (i != here && all[i].x < a->x + a->shown + GAP && a->x < all[i].x + all[i].shown + GAP) {
+        double left = a->x - GAP - all[i].x;
+        all[i].shown = left >= LEAST ? left : 0;
+    }
+}
+
 double eta_scroll(eta_momentum *m, double d, double now)
 {
     if (now - m->last > 0.5 || d * m->gone < 0) m->gone = 0;
