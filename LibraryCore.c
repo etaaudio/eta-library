@@ -168,8 +168,18 @@ const char *eta_colour(double hue, double light)
 double eta_place(double hue, double light) { return hue >= 0 ? fmod(hue + 1.0 / 24, 1) : 2 - light; }
 int eta_key_place(int k) { return ((k % 12 + (k < 12 ? 0 : 3)) * 7 + 7) % 12 * 2 + (k < 12); }
 
+const char *eta_filed(const char *a) { return !strncmp(a, "the ", 4) && a[4] ? a + 4 : a; }
+void eta_initial(const char *a, char *out)
+{
+    size_t n = 1;
+    if ((uint8_t)*a < 0x80) out[0] = !*a ? 0 : *a >= 'a' && *a <= 'z' ? (char)(*a - 32) : '#';
+    else for (out[0] = *a; n < 4 && ((uint8_t)a[n] & 0xC0) == 0x80; n++) out[n] = a[n];
+    out[n] = 0;
+}
+
 static int cmp(double x, double y) { return (x > y) - (x < y); }
 static int by_genre(const eta_sortable *a, const eta_sortable *b) { int c = !a->genre[0] - !b->genre[0]; return c ? c : strcmp(a->genre, b->genre); }
+static int by_date(const eta_sortable *a, const eta_sortable *b) { return cmp(a->year ? a->year * 1e4 + a->day : INFINITY, b->year ? b->year * 1e4 + b->day : INFINITY); }
 int eta_compare(int order, const eta_sortable *a, const eta_sortable *b)
 {
     double ta = a->bpm > 0 ? a->bpm : INFINITY, tb = b->bpm > 0 ? b->bpm : INFINITY;
@@ -181,9 +191,12 @@ int eta_compare(int order, const eta_sortable *a, const eta_sortable *b)
     case ETA_GENRE: if (!(c = by_genre(a, b))) c = cmp(round(a->place * 1e4), round(b->place * 1e4)); break;   /* nearly the same colour: by artist */
     case ETA_BOTH: if ((c = by_genre(a, b))) break; order = ETA_FORMAT;   /* fall through */
     case ETA_FORMAT: c = cmp(b->worth, a->worth); break;
+    case ETA_BY_ARTIST: if (!(c = !a->filed[0] - !b->filed[0])) c = strcmp(a->filed, b->filed); break;
+    case ETA_BY_DATE: c = by_date(a, b); break;
     }
     if (!c) c = strcmp(a->artist, b->artist);
     if (!c && order == ETA_FORMAT) c = cmp(a->year ? a->year : 99999, b->year ? b->year : 99999);
+    if (!c && order == ETA_BY_ARTIST) c = by_date(a, b);
     if (!c) c = strcmp(a->title, b->title);
     return c ? c : strcmp(a->id, b->id);
 }

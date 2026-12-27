@@ -109,6 +109,16 @@ static void test_tags(void)
     assert(t.f.rate == 96000 && t.f.bits == 24 && t.f.channels == 2 && t.npic == 4 && t.front && !memcmp(t.pic, "\211PNG", 4));
     eta_sound_label(t.f, l, sizeof l); assert(!strcmp(l, "96 kHz / 24-bit"));
     eta_tags_free(&t);
+    char d[24];
+    assert(eta_date("1959-08-17") == 19590817 && eta_date("1959-08-17T07:00:00Z") == 19590817 && eta_date("19590817") == 19590817 && eta_date("1959/08") == 19590800 && eta_date("1959") == 19590000);
+    assert(eta_date("1959-13-01") == 19590000 && eta_date("1959-08-32") == 19590800 && eta_date("1959-01-01") == 19590000 && eta_date("1959-01-02") == 19590102 && eta_date("") == 0 && eta_date("x") == 0 && eta_date("0000") == 0);
+    eta_date_name(1959, 817, d); assert(!strcmp(d, "Aug 17, 1959")); eta_date_name(1959, 800, d); assert(!strcmp(d, "Aug 1959")); eta_date_name(1959, 0, d); assert(!strcmp(d, "1959"));
+    t = (eta_tags){ .year = 1959, .others = { 19600101, 19590817 } }; dates(&t); assert(t.year == 1959 && t.day == 817);
+    t = (eta_tags){ .others = { 19590817, 19970325 } }; dates(&t); assert(t.year == 1959 && t.day == 817);
+    t = (eta_tags){ .year = 1997, .others = { 19590817, 0, 325 } }; dates(&t); assert(t.year == 1997 && t.day == 325);
+    memset(&t, 0, sizeof t); comment(&t, "ORIGINALDATE=1959-08-17", 23); comment(&t, "date=1959", 9); dates(&t); assert(t.year == 1959 && t.day == 817);
+    memset(&t, 0, sizeof t); frame(&t, "TYER", (const uint8_t *)"\0" "1959", 5, false); frame(&t, "TDAT", (const uint8_t *)"\0" "1708", 5, false); dates(&t); assert(t.year == 1959 && t.day == 817);
+    eta_initial(eta_filed("the beatles"), d); assert(!strcmp(d, "B")); eta_initial(eta_filed("the the"), d); assert(!strcmp(d, "T")); eta_initial("2pac", d); assert(!strcmp(d, "#")); eta_initial("\xE6\xBC\x94\xE6\xAD\x8C", d); assert(!strcmp(d, "\xE6\xBC\x94")); eta_initial("", d); assert(!*d);
     f = dsf_file(); assert(read_it(&f, "dsf", false, &t) && !strcmp(t.title, "\xC3\x89t\xC3\xA9") && t.bpm == 98 && t.seconds == 10);
     eta_sound_label(t.f, l, sizeof l); assert(!strcmp(l, "DSD256")); eta_tags_free(&t);
     f = wav_file(); assert(read_it(&f, "wav", false, &t) && !strcmp(t.title, "Tone") && t.seconds == 3 && t.f.bits == 16); eta_tags_free(&t);
@@ -223,9 +233,9 @@ int main(void)
         assert(far == 20 && eta_scroll(&m, 10, 2) == 20 && eta_scroll(&m, -1, 2.1) == -1 && eta_scroll(&m, 200, 2.2) == 2000 && eta_scroll(&m, 1, 9) == 1);
         /* the order is one: never a before b and b before a, and what is smaller than the smaller one is the smallest */
         static const char *const W[] = { "", "a", "b", "c" };
-        for (int o = 0; o <= ETA_KEY; o++) for (int k = 0; k < 40000; k++) {
+        for (int o = 0; o <= ETA_BY_DATE; o++) for (int k = 0; k < 40000; k++) {
             eta_sortable x[3];
-            for (int i = 0; i < 3; i++) x[i] = (eta_sortable){ W[any(3)], W[any(3)], W[1 + i], W[any(3)], any(3) * 63, any(3), any(4) ? any(5) / 9.0 : INFINITY, (int)any(5) - 1, any(3) ? 1950 + (int)any(3) : 0 };
+            for (int i = 0; i < 3; i++) x[i] = (eta_sortable){ W[any(3)], W[any(3)], W[1 + i], W[any(3)], any(3) * 63, any(3), any(4) ? any(5) / 9.0 : INFINITY, (int)any(5) - 1, any(3) ? 1950 + (int)any(3) : 0, (int)any(3) * 101, W[any(3)] };
 #define L(i, j) (eta_compare(o, &x[i], &x[j]) < 0)
             assert(L(0, 1) != L(1, 0) && !eta_compare(o, x, x) && !(L(0, 1) && L(1, 2) && L(2, 0)) && !(L(1, 0) && L(2, 1) && L(0, 2)));
         }
