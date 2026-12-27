@@ -105,7 +105,7 @@ extension LibrarySong {
 // MARK: - Search
 
 /// "miles blue": albums with a song that has every word somewhere in its tags or file name.
-/// Also `artist:"miles davis"`, `title:`, `album:`, `genre:`, `composer:`, `year:1959` or `1950-1960`, `bpm:120`, `118-126`, `>140`, `color:blue`, `format:dsd`, and `cover:hat` for what is on the cover.
+/// Also `artist:"miles davis"`, `title:`, `album:`, `genre:`, `composer:`, `year:1959` or `1950-1960`, `bpm:120`, `118-126`, `>140`, `color:blue`, `format:dsd` or `format:44.1`, and `cover:hat` for what is on the cover.
 /// A colour, with `color:` or without, is that of the cover or a word like any other: "blue" finds blue covers first, then "Kind of Blue".
 struct Search {
     enum Term { case word(String), thing(String), format(String), field(KeyPath<LibrarySong, String>, String), artist(String), bpm(ClosedRange<Double>), year(ClosedRange<Double>), colour(String, word: String?) }
@@ -269,7 +269,7 @@ extension Search {
         ("Color", "color:", "paintpalette", "Blue covers first, then blue in names"), ("Cover", "cover:", "photo", "Things on it, such as a hat"),
         ("Genre", "genre:", "guitars", "Jazz, electronic and others you have"),
         ("Year", "year:", "calendar", "A decade, or a year such as 1959"), ("Tempo", "bpm:", "metronome", "Slow to fast, or beats a minute"),
-        ("Artist", "artist:", "music.mic", "Albums by an artist"), ("Format", "format:", "waveform", "DSD256, hi-res, CD or a type such as FLAC"), ("Composer", "composer:", "pianokeys", "Albums with a composer's music"),
+        ("Artist", "artist:", "music.mic", "Albums by an artist"), ("Format", "format:", "waveform", "DSD256, hi-res, CD, 44.1 kHz or a type such as FLAC"), ("Composer", "composer:", "pianokeys", "Albums with a composer's music"),
         ("Album", "album:", "square.stack", "Only in album names"), ("Title", "title:", "music.note", "Only in song titles"),
     ]
 
@@ -329,7 +329,11 @@ extension Search {
     /// For what is being typed, the last word: "col" suggests `color:`, and `color:` the colours in the library, those with the most albums first.
     /// With nothing typed yet, the filters.
     static func hints(_ q: String, _ all: [Album], words list: WordList? = nil) -> [Hint] {
-        let words = cut(q), open = words.last.flatMap { $0.last?.isWhitespace == true ? nil : String($0) } ?? "", head = String(q.dropLast(open.count))
+        let words = cut(q)
+        var open = words.last.flatMap { $0.last?.isWhitespace == true ? nil : String($0) } ?? "", head = String(q.dropLast(open.count))
+        if !open.isEmpty, "khz".hasPrefix(plain(open)), let n = words.dropLast().last, n.first?.isNumber == true, Double(n.trimmingCharacters(in: .whitespaces)) != nil {   // "44.1 kHz" is one word
+            head = String(head.dropLast(n.count)); open = n.trimmingCharacters(in: .whitespaces) + open
+        }
         let p = plain(open).split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map { $0.filter { !"\"“”".contains($0) } }
         guard p.count == 2 else {
             let t = p.first ?? ""
@@ -337,7 +341,7 @@ extension Search {
             let who = artists(q, all, words: list)
             // "hat" finds names; the covers with a hat are a click away.
             let seen: [Hint] = t.count < 3 ? [] : hints(head + "cover:" + t, all, words: list).prefix(2).map { h in var h = h; h.label += " on the cover"; return h }
-            let formats: [Hint] = t.count < 3 && t != "cd" ? [] : hints(head + "format:" + t, all, words: list).prefix(5).map { h in var h = h; h.note = "Format"; return h }
+            let formats: [Hint] = !eta_sound_typed(t) ? [] : hints(head + "format:" + t, all, words: list).prefix(5).map { h in var h = h; h.note = "Format"; return h }
             return who + some.map { Hint(label: $0.0, query: head + $0.1, icon: $0.2, note: $0.3, look: nil) } + formats + seen
         }
         let albums = Search(head).matches(in: all, words: list).map(\.album), v = p[1]
@@ -362,7 +366,7 @@ extension Search {
                 .map { h in var h = h; h.look = Look.names.firstIndex(of: h.label.lowercased()).map { Look.samples[$0] }; return h }
         case "cover": return count { a in (a.look?.things ?? []).filter { (" " + $0).contains(" " + v) }.map { ($0, $0.prefix(1).uppercased() + $0.dropFirst(), $0) } }
         case "format":
-            return count { a in Set(a.songs.compactMap(\.format).flatMap { [$0.quality, $0.kind] }).filter { SoundFormat.rank($0) < .infinity && (v.isEmpty || SoundFormat(kind: $0).fits(v)) }.map { ($0, $0, $0.lowercased()) } }.sorted { SoundFormat.rank($0.label) < SoundFormat.rank($1.label) }
+            return count { a in Set(Set(a.songs.compactMap(\.format)).flatMap { [$0.quality, $0.khz, $0.kind] }).filter { SoundFormat.rank($0) < .infinity && eta_sound_suggests($0, v) }.map { ($0, $0, $0.lowercased().replacingOccurrences(of: " khz", with: "")) } }.sorted { SoundFormat.rank($0.label) < SoundFormat.rank($1.label) }
         case "genre": return count { a in v.isEmpty || plain(a.genre).contains(v) ? [(a.genreID, a.genre, a.genre)] : [] }
         case "artist": return names { [$0.artist] + $0.songs.map(\.artist) }
         case "composer": return names { $0.songs.map(\.composer) }

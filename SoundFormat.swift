@@ -26,16 +26,19 @@ struct SoundFormat: Codable, Hashable {
     /// What `format:` calls it: "DSD256" and the like, "Hi-Res" for lossless above 48 kHz or 16 bits, "CD", "Other"; empty: not known.
     var quality: String { text(eta_sound_quality) }
 
+    /// "44.1 kHz", also of MP3 and the like; empty for DSD, and when it isn't known.
+    var khz: String { text(eta_sound_rate) }
+
     /// The colour of a section's sample rate, red, green and blue, as on some DACs. Nil for MP3 and the like, and for other rates.
     static func tint(_ section: String) -> SIMD3<Double>? { eta_sound_tint(section).map { [Double($0[0]), Double($0[1]), Double($0[2])] } }
 
     /// Higher comes first: DSD above everything, then lossless, then MP3 and the like. In each by sample rate, then by type, and by bits last.
     var worth: Double { eta_sound_worth(c) }
 
-    /// Does `format:` with this find it? The start of its quality or its type: "dsd", "hires", "flac".
+    /// Does `format:` with this find it? The start of its quality or its type, or exactly its rate: "dsd", "hires", "flac", "44.1".
     func fits(_ v: String) -> Bool { eta_sound_fits(c, v) }
 
-    /// What `format:` lists, high to low: DSD by its rate, then these.
+    /// What `format:` lists, high to low: DSD by its rate, Hi-Res, CD, the sample rates, the types.
     static func rank(_ name: String) -> Double { eta_sound_rank(name) }
 
     /// As macOS sees the file.

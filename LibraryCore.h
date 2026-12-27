@@ -64,7 +64,10 @@ void eta_sound_label(eta_sound f, char *out, size_t cap);     /* "DSD256", "96 k
 void eta_sound_section(eta_sound f, char *out, size_t cap);   /* where it stands in the library: "DSD256", "96 kHz", "Other" for MP3 and the like, "" for not known */
 void eta_sound_quality(eta_sound f, char *out, size_t cap);   /* what format: calls it: "DSD256", "Hi-Res" for lossless above 48 kHz or 16 bits, "CD", "Other" */
 double eta_sound_worth(eta_sound f);                          /* higher comes first: DSD, then lossless, then MP3 and the like; in each by sample rate, then type, bits last */
-bool eta_sound_fits(eta_sound f, const char *value);          /* does format: with this find it? The start of its quality or its type */
+bool eta_sound_fits(eta_sound f, const char *value);          /* does format: with this find it? The start of its quality or its type, or exactly its rate: "44.1", "44.1khz", also "44" */
+void eta_sound_rate(eta_sound f, char *out, size_t cap);      /* "44.1 kHz", also of MP3 and the like; "" for DSD, which has its own names, and for not known */
+bool eta_sound_suggests(const char *name, const char *typed); /* format: lists a quality, a rate or a type; does it still, with this typed after it? "4": "44.1 kHz" and "48 kHz" */
+bool eta_sound_typed(const char *word);                       /* is a word without a field enough to suggest formats? From 3 letters; also "cd", "44", "48", "88" and "96" */
 double eta_sound_rank(const char *name);                      /* the order of what format: lists; INFINITY: not one of them */
 const float *_Nullable eta_sound_tint(const char *section);   /* red, green and blue for its sample rate, as on some DACs; NULL for MP3 and the like */
 const char *eta_key_name(int key, char *out);                 /* "8A", room for 4 */

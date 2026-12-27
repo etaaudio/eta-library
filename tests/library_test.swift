@@ -211,8 +211,10 @@ import ImageIO
             func find(_ q: String) -> [String] { Search(q).albums(in: row, by: .format).map(\.format) }
             check(find("format:dsd").count == 5 && find("format:dsd256") == ["DSD256"] && find("format:hi-res").count == 5 && find("format:cd") == ["48 kHz / 16-bit", "44.1 kHz / 16-bit"] && find("format:flac").count == 7 && find("format:").count == 15, "format: finds Hi-Res, CD, DSD and file types")
             func lists(_ q: String) -> [String] { Search.hints(q, row).map(\.label) }
-            check(lists("format:") == ["DSD1024", "DSD512", "DSD256", "DSD128", "DSD64", "Hi-Res", "CD", "FLAC"] && Search.hints("format:h", row).map(\.query) == ["format:hi-res "] && Search.hints("format:", row).map(\.count) == [1, 1, 1, 1, 1, 5, 2, 7], "and lists what is there, high to low: \(lists("format:"))")
+            check(lists("format:") == ["DSD1024", "DSD512", "DSD256", "DSD128", "DSD64", "Hi-Res", "CD", "384 kHz", "192 kHz", "96 kHz", "48 kHz", "44.1 kHz", "FLAC"] && Search.hints("format:h", row).map(\.query) == ["format:hi-res "] && Search.hints("format:", row).map(\.count) == [1, 1, 1, 1, 1, 5, 2, 1, 1, 1, 2, 3, 7], "and lists what is there, high to low: \(lists("format:"))")
             check(lists("form") == ["Format"] && lists("dsd").count == 5 && lists("dsd256") == ["DSD256"] && lists("flac") == ["FLAC"] && lists("alac") == [], "which suggest themselves")
+            check(["44.1", "44.1k", "44.1KHz", "44.1 kHz", "44", "44."].allSatisfy { q in Search.hints("miles " + q, row).isEmpty && Search.hints(q, row).map { [$0.label, $0.query, "\($0.count)"] } == [["44.1 kHz", "format:44.1 ", "3"]] }, "a sample rate suggests itself, among the albums with the other words")
+            check(find("format:48") == ["48 kHz / 24-bit", "48 kHz / 16-bit"] && find("format:44.1") == ["44.1 kHz / 24-bit", "44.1 kHz / 16-bit", "AAC 44.1 kHz"] && find("format:\"44.1 kHz\"").count == 3 && find("format:384").count == 1 && find("format:38").isEmpty, "and is exact")
         }
         for n in [140_000, 700_001, 1_323_000] {   // 6 s, half a minute, a minute
             let x = (0..<n).map { Float(sin(Double($0) * 0.07) * exp(-Double($0 % 9_000) / 900)) + Float.random(in: -0.02...0.02) }

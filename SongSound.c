@@ -44,9 +44,27 @@ const float *eta_sound_tint(const char *n)
     return NULL;
 }
 static void bare(const char *s, char *out, size_t cap) { size_t n = 0; for (; *s && n + 1 < cap; s++) if (isalnum((unsigned char)*s) || (*s & 0x80)) out[n++] = (char)tolower((unsigned char)*s); out[n] = 0; }
+/* The number in "44.1", "44.1k", "44.1 kHz", or in "44." while it is typed. False: something else, such as "3gp" */
+static bool rated(const char *v, char out[8])
+{
+    size_t n = strspn(v, "0123456789.");
+    const char *k = v + n;
+    if (!digit(*v) || n > 7) return false;
+    memcpy(out, v, n); out[n] = 0;
+    if (out[n - 1] == '.') out[n - 1] = 0;
+    while (*k == ' ') k++;
+    for (const char *u = "khz"; *k && *u && tolower((unsigned char)*k) == *u; u++) k++;
+    return !*k;
+}
+void eta_sound_rate(eta_sound f, char *out, size_t cap) { if (f.bits == 1 || !f.kind[0] || f.rate <= 0) out[0] = 0; else khz(f.rate, out, cap); }
 bool eta_sound_fits(eta_sound f, const char *v)
 {
-    char q[40], b[40], w[100];
+    char q[40], b[40], w[100], r[8];
+    if (rated(v, r)) {   /* a rate is exact: 48 isn't 384. Without its fraction too, as people say it: 44, 88, 176 */
+        size_t n = strlen(r);
+        eta_sound_rate(f, q, sizeof q);
+        if (q[0] && (fabs(atof(r) * 1000 - f.rate) < 1 || (!strncmp(q, r, n) && (q[n] == ' ' || q[n] == '.')))) return true;
+    }
     bare(v, w, sizeof w);
     eta_sound_quality(f, q, sizeof q); bare(q, b, sizeof b);
     if (!strncmp(b, w, strlen(w))) return true;
@@ -54,8 +72,23 @@ bool eta_sound_fits(eta_sound f, const char *v)
     return !strncmp(b, w, strlen(w));
 }
 
+bool eta_sound_suggests(const char *name, const char *typed)
+{
+    char a[40], b[100], r[8];
+    if (digit(*name) && *typed) return rated(typed, r) && !strncmp(name, r, strlen(r));
+    bare(name, a, sizeof a); bare(typed, b, sizeof b);
+    return !strncmp(a, b, strlen(b));
+}
+bool eta_sound_typed(const char *w)
+{
+    static const char *const SHORT[] = { "cd", "44", "48", "88", "96" };
+    for (size_t i = 0; i < MANY(SHORT); i++) if (!strcmp(SHORT[i], w)) return true;
+    return strlen(w) >= 3;
+}
+
 double eta_sound_rank(const char *n)   /* what format: lists, high to low */
 {
+    if (digit(*n) && strstr(n, " kHz")) return 2 - atof(n) / 1e7;   /* rates after CD */
     static const char *const R[] = { "Hi-Res", "CD", "FLAC", "ALAC", "WAV", "AIFF", "CAF" };
     for (size_t i = 0; i < MANY(R); i++) if (!strcmp(R[i], n)) return (double)i;
     return strncmp(n, "DSD", 3) ? INFINITY : -(atof(n + 3) > 0 ? atof(n + 3) : 1);

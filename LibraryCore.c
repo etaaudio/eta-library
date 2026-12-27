@@ -244,6 +244,7 @@ int eta_terms(const char *q, eta_term *out)
         eta_term *t = &out[n];
         memset(t, 0, sizeof *t);
         const char *v = w;
+        if (n && out[n - 1].kind == ETA_SOUND && digit(out[n - 1].word[0]) && !strcmp(w, "khz")) continue;   /* format:44.1 kHz */
         for (size_t i = 0; i < sizeof F / sizeof *F && !t->kind; i++) if (!strncmp(w, F[i].name, strlen(F[i].name))) { t->kind = F[i].kind; v = w + strlen(F[i].name); }
         if (t->kind && !*v) continue;   /* a field that isn't finished yet ("bpm:") finds everything */
         copy(t->word, v);

@@ -190,6 +190,14 @@ int main(void)
         assert(eta_begins("kind of blue (legacy)", "kind of blue") && eta_begins("a", "a") && !eta_begins("volume 10", "volume 1") && !eta_begins("a", "ab"));
         assert(eta_disc_number("The Wall (Disc 1)") == 1 && eta_disc_number("Quadrophenia (Disc Two)") == 2 && eta_disc_number("Box [CD 12 of 14]") == 12 && eta_disc_number("Mwandishi Disc 2of2") == 2 && !eta_disc_number("Discovery") && !eta_disc_number("1999") && !eta_disc_number(""));
         assert(eta_without_disc("Mwandishi Disc 2of2") == 9 && eta_without_disc("The Wall (Disc 1)") == 8 && eta_without_disc("The Wall, CD two of 3") == 8 && eta_without_disc("Disc 1") == 6 && eta_without_disc("ABCD 1") == 6 && eta_without_disc("Discovery") == 9);
+        eta_sound flac = { "FLAC", 44100, 16, 2 }, low = { "MP3", 22050, 0, 2 }, dsd = { "DSF", 2822400, 1, 2 }, high = { "WAV", 384000, 32, 2 };
+        assert(eta_sound_fits(flac, "44.1") && eta_sound_fits(flac, "44.1k") && eta_sound_fits(flac, "44.1 kHz") && eta_sound_fits(flac, "44") && eta_sound_fits(flac, "cd"));
+        assert(!eta_sound_fits(flac, "4") && !eta_sound_fits(flac, "441") && !eta_sound_fits(flac, "44.2") && !eta_sound_fits(flac, "44.1x") && !eta_sound_fits(flac, "48") && !eta_sound_fits(high, "48") && !eta_sound_fits(high, "38") && eta_sound_fits(high, "384"));
+        assert(eta_sound_fits(low, "22.05") && eta_sound_fits(low, "22") && !eta_sound_fits(dsd, "2822.4") && eta_sound_fits(dsd, "dsd64") && !eta_sound_fits((eta_sound){ "", 0, 0, 0 }, "0"));
+        assert(eta_sound_suggests("48 kHz", "") && eta_sound_suggests("48 kHz", "4") && !eta_sound_suggests("384 kHz", "48") && !eta_sound_suggests("192 kHz", "19.2") && eta_sound_suggests("Hi-Res", "hires"));
+        assert(eta_sound_typed("44") && eta_sound_typed("cd") && !eta_sound_typed("19") && !eta_sound_typed("4") && !eta_sound_typed(""));
+        assert(eta_sound_rank("CD") < eta_sound_rank("768 kHz") && eta_sound_rank("48 kHz") < eta_sound_rank("44.1 kHz") && eta_sound_rank("8 kHz") < eta_sound_rank("FLAC") && eta_sound_rank("3GP") == INFINITY);
+        assert(eta_terms("format:44.1 khz khz", q) == 1 && eta_terms("khz format:cd khz", q) == 3);
         for (int k = 0, was = 0; k < 24; k++) { was |= 1 << eta_key_place(k); assert(k < 23 || was == (1 << 24) - 1); }
         for (int k = 0; k < 200000; k++) {   /* anything typed: never past its end, and no more terms than fit */
             char w[600];
@@ -197,6 +205,7 @@ int main(void)
             for (size_t i = 0; i < n; i++) w[i] = "\"\"  ::<>-0129abcdeilmoprtuy\xE2\x80\x9C\xC2\xA0"[any(33)];
             char *b = malloc(n + 1); memcpy(b, w, n); b[n] = 0;
             assert(eta_terms(b, q) <= ETA_TERMS && eta_without_disc(b) <= n && eta_disc_number(b) >= 0);
+            eta_sound_fits(flac, b); eta_sound_suggests("44.1 kHz", b);
             free(b);
         }
         {   /* covers: the same in another size with a longer title; one that differs a little; a copy without its picture; one whose picture is gone */
