@@ -8,6 +8,10 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#ifndef __clang__
+#define _Nullable
+#define _Nonnull
+#endif
 
 /* n bytes of text in small letters to `out`, which has room for them. False: not ASCII, and `out` is of no use. */
 bool eta_fold(const uint8_t *_Nullable text, size_t n, uint8_t *_Nullable out);

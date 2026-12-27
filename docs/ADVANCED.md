@@ -122,21 +122,21 @@ The player hears of it with `LibraryView(library:play:removed:)`, and can take t
 
 ## Not yet
 
-DSD files have no tempo, key or length here: macOS can't decode them, and their BPM tags aren't read.
+DSD files have a tempo here only if a tag says so, and no key: macOS can't decode them.
 
 ## For programmers
 
-`Library.swift` (reading and keeping the index), `Albums.swift` (songs, albums, search and order: reads no files, needs no Mac), `SameCover.swift` (which albums are one), `LibraryCore.c` (its innermost loops, in C), `FolderScan.swift` (many files at once), `FLACHeader.swift` (tags and cover), `SoundFormat.swift` (sample rate and bit depth), `Tempo.swift` (listening) `CoverFlow.swift` (the view) and `SearchBubble.swift` (the search in a bar), to compile into the player:
+`Library.swift` (reading and keeping the index), `Albums.swift` (songs, albums, search and order: reads no files, needs no Mac), `SameCover.swift` (which albums are one), `LibraryCore.c` with `SongTags.c` and `SongSound.c` (in C, for ETA Player on Windows too: tags, formats, tempo, key, the orders, a search's terms, which covers are the same), `FolderScan.swift` (many files at once), `SongTags.swift` (what a file says, from the C), `SoundFormat.swift` (sample rate and bit depth), `Tempo.swift` (listening) `CoverFlow.swift` (the view) and `SearchBubble.swift` (the search in a bar), to compile into the player:
 
 ```swift
 @StateObject var library = MusicLibrary()
 LibraryView(library: library) { urls, first in /* play urls, starting with number first */ }
 ```
 
-Compile `LibraryCore.c` with any C compiler and link it, and give Swift its header: `swiftc -import-objc-header LibraryCore.h` (in Xcode,
+Compile `LibraryCore.c`, which takes in the other two, with any C compiler and link it, and give Swift its header: `swiftc -import-objc-header LibraryCore.h` (in Xcode,
 include it in the bridging header). The `Makefile` here does both.
 
-They need ETA Player's `Cover.swift`, `CoverHue.swift` and `DSDTags.swift`. `from-eta/` has unchanged copies from ETA `5b5de83` for this
+They need ETA Player's `Cover.swift` and `CoverHue.swift`. `from-eta/` has copies of them for this
 repo's own app and tests; a player that has them leaves these out. `make test` needs ffmpeg; `make core-test` tests the C alone, on Linux too.
 `make index-bench` times opening and saving the index, only reading yours.
 `python3 tests/many_albums.py <new folder>` makes 1,000 albums to flick through.
