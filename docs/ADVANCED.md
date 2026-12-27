@@ -57,6 +57,8 @@ Fields narrow it down: `artist:"miles davis"` `title:` `album:` `genre:` `compos
 
 A color, with `color:` or without, finds blue covers first, then albums with "blue" in any tag or file name.
 
+`color:` alone shows a color wheel: drag the drop, and the albums below follow. Let go, and it rests on the nearest color your covers have. White, grey and black stand below it. Click the color's name to keep it and search on.
+
 `SearchBubble.swift` is the same search for a player's bar. It suggests filters while you type and lists what your library has for each,
 the most albums first, and adds what it finds to a playlist. An album is one line; a song stands alone when no other song of its album fits.
 
