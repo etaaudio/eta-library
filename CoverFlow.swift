@@ -158,7 +158,7 @@ struct LibraryView: View {
     }
 
     private func line(_ a: Album) -> String {
-        let all = [a.genre.isEmpty ? order == .genre || order == .both ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, a.songs.compactMap(\.year).min().map(String.init)]
+        let all = [a.genre.isEmpty ? order == .genre || order == .both ? "No genre" : nil : a.genre, a.bpm.map { bpm($0, a.heard) } ?? "No tempo", a.look?.name, order == .date ? a.released ?? "No date" : a.year.map(String.init)]
         return all.compactMap { $0 }.joined(separator: " · ")
     }
 

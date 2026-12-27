@@ -204,7 +204,7 @@ struct Shelves: View {
 
 private extension Order { var half: Bool { self == .genre || self == .format } }   // of the order by both
 
-/// The library's orders on a glass slider, for the bar of a player, too: click one, or drag the glass. Another click on Tempo changes between tempo and key. A double-click on Genre or Format sorts by both, with the glass over the two.
+/// The library's orders on a glass slider, for the bar of a player, too: click one, or drag the glass. Another click on Tempo changes between tempo and key. A double-click on Genre or Format sorts by both, with the glass over the two; one on Artist by the date of release.
 struct OrderSlider: View {
     @AppStorage("libraryOrder") private var order = Order.tempo
     @AppStorage("libraryByKey") private var byKey = false   // which half of Tempo was used last
@@ -214,16 +214,17 @@ struct OrderSlider: View {
     @Environment(\.accessibilityReduceTransparency) private var plain
     var h: CGFloat = 28
     @State private var last = Date.distantPast
-    private let all: [Order] = [.colour, .tempo, .genre, .format], w: CGFloat = 68
+    var w: CGFloat = 68
+    private let all: [Order] = [.colour, .tempo, .genre, .format, .artist]
 
     var body: some View {
-        let start = CGFloat(all.firstIndex(of: order == .key ? .tempo : order == .both ? .genre : order) ?? 0) * w, place = { (by: CGFloat) in min(max(start + by, 0), CGFloat(all.count - 1) * w) }
+        let start = CGFloat(all.firstIndex(of: order == .key ? .tempo : order == .both ? .genre : order == .date ? .artist : order) ?? 0) * w, place = { (by: CGFloat) in min(max(start + by, 0), CGFloat(all.count - 1) * w) }
         ZStack(alignment: .leading) {
             glass.frame(width: order == .both && moved == nil ? 2 * w : w, height: h).scaleEffect(moved == nil ? 1 : 1.06).offset(x: place(moved ?? 0))
             HStack(spacing: 0) {
                 ForEach(all) { o in
-                    Button { if o == .tempo && order.keyed { byKey.toggle() }; pick(o.half && twice ? .both : o); last = .now } label: { Text(o == .tempo && byKey ? Order.key.rawValue : o.rawValue).fontWeight(on(o) ? .semibold : .regular).frame(width: w, height: h).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).accessibilityAddTraits(on(o) ? .isSelected : []).help(o.half ? "Double-click for genre and format" : o == .tempo && order.keyed ? "Click for \(byKey ? "tempo" : "key")" : "")
+                    Button { if o == .tempo && order.keyed { byKey.toggle() }; pick(twice ? o.half ? .both : o == .artist ? .date : o : o); last = .now } label: { Text(o == .tempo && byKey ? Order.key.rawValue : o == .artist && order == .date ? Order.date.rawValue : o.rawValue).fontWeight(on(o) ? .semibold : .regular).frame(width: w, height: h).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).accessibilityAddTraits(on(o) ? .isSelected : []).help(o.half ? "Double-click for genre and format" : o == .artist ? "Double-click for the date of release" : o == .tempo && order.keyed ? "Click for \(byKey ? "tempo" : "key")" : "")
                 }
             }
         }
@@ -232,11 +233,11 @@ struct OrderSlider: View {
             .onEnded { v in pick(all[Int((place(v.translation.width) / w).rounded())]) })
         .animation(still ? nil : .spring(duration: 0.35, bounce: 0.25), value: order).animation(still ? nil : .spring(duration: 0.3), value: moved == nil)
         .padding(3).background(.primary.opacity(0.09), in: Capsule()).fixedSize()
-        .accessibilityElement(children: .contain).accessibilityLabel("Sort by").accessibilityAction(named: "Genre and Format") { order = .both }
+        .accessibilityElement(children: .contain).accessibilityLabel("Sort by").accessibilityAction(named: "Genre and Format") { order = .both }.accessibilityAction(named: "Date of release") { order = .date }
     }
 
     private func pick(_ o: Order) { order = o == .tempo && byKey ? .key : o }
-    private func on(_ o: Order) -> Bool { o == order || o == .tempo && order == .key || order == .both && o.half }
+    private func on(_ o: Order) -> Bool { o == order || o == .tempo && order == .key || order == .both && o.half || o == .artist && order == .date }
     #if os(macOS)
     private var twice: Bool { NSApp.currentEvent.map { [.leftMouseDown, .leftMouseUp].contains($0.type) && $0.clickCount == 2 } ?? false }
     #else

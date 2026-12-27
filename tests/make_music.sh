@@ -8,7 +8,7 @@ click() { # bpm file [ffmpeg output options]: 40 s of short noisy beats
 	ffmpeg -v error -y -f lavfi -i "aevalsrc='(random(0)-0.5)*exp(-40*mod(t,60/$b))+0.2*sin(220*2*PI*t)*exp(-8*mod(t,60/$b))':s=44100:d=40:c=stereo" "$@" "$f"
 }
 cover() { ffmpeg -v error -y -f lavfi -i "color=$1:s=300x300:d=1" -frames:v 1 "$2/cover.jpg"; }
-click 124 Blue/01.flac -metadata title="First" -metadata artist="Björk" -metadata album="Blue One" -metadata date=1997 -metadata genre=Electronic
+click 124 Blue/01.flac -metadata title="First" -metadata artist="Björk" -metadata album="Blue One" -metadata date=1997-09-22 -metadata genre=Electronic
 click 124 Blue/02.flac -metadata title="Second" -metadata artist="Björk" -metadata album="Blue One" -metadata date=1997
 cover 0x2040d0 Blue
 click 90 Red/01.wav; cover 0xd02020 Red
