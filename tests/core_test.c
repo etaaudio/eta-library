@@ -93,6 +93,19 @@ int main(void)
             assert(eta_terms(b, q) <= ETA_TERMS && eta_without_disc(b) <= n);
             free(b);
         }
+        {   /* covers: the same in another size with a longer title; one that differs a little; a copy without its picture; one whose picture is gone */
+            uint8_t p[4][ETA_SPOTS];
+            for (int i = 0; i < ETA_SPOTS; i++) { p[0][i] = (uint8_t)any(200); p[1][i] = p[0][i] + 25; p[2][i] = p[0][i] + (i == 7) * 9; p[3][i] = (uint8_t)any(200); }
+            eta_cover c[] = { { "blue", "miles", "a", p[0], -1, .5, true, false }, { "blue (deluxe)", "miles", "b", p[1], -1, .5, true, false }, { "green", "miles", "c", p[2], -1, .5, true, false }, { "blue", "miles", "d", NULL, 0, 0, false, false },
+                              { "blue", "miles", "e", NULL, -1, .5, true, true }, { "blue", "", "f", p[3], -1, .5, true, false }, { "red", "", "g", p[0], -1, .5, true, false } };
+            int r[7];
+            assert(eta_together(c, 7, r) && r[1] == r[0] && r[3] == r[0]);
+            for (int i = 0; i < 7; i++) for (int k = 0; k < i; k++) assert((r[i] == r[k]) == ((i == 1 && k == 0) || (i == 3 && k < 2)));
+        }
+        eta_momentum m = { 0 };
+        double far = 0;
+        for (int i = 0; i < 20; i++) far += eta_scroll(&m, 1, i * 0.1);
+        assert(far == 20 && eta_scroll(&m, 10, 2) == 20 && eta_scroll(&m, -1, 2.1) == -1 && eta_scroll(&m, 200, 2.2) == 2000 && eta_scroll(&m, 1, 9) == 1);
         /* the order is one: never a before b and b before a, and what is smaller than the smaller one is the smallest */
         static const char *const W[] = { "", "a", "b", "c" };
         for (int o = 0; o <= ETA_KEY; o++) for (int k = 0; k < 40000; k++) {

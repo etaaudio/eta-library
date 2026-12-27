@@ -127,6 +127,11 @@ int eta_disc(const uint8_t *name, size_t n)
 static bool digit(char c) { return c >= '0' && c <= '9'; }
 static bool letter(char c) { return (small((uint8_t)c) >= 'a' && small((uint8_t)c) <= 'z') || digit(c); }
 
+const char *eta_colour(double hue, double light)
+{
+    static const char *const N[] = { "Red", "Orange", "Yellow", "Green", "Green", "Green", "Cyan", "Blue", "Blue", "Purple", "Pink", "Pink" };
+    return hue < 0 ? light > 0.7 ? "White" : light < 0.25 ? "Black" : "Grey" : N[(int)((hue + 1.0 / 24) * 12) % 12];
+}
 double eta_place(double hue, double light) { return hue >= 0 ? fmod(hue + 1.0 / 24, 1) : 2 - light; }
 int eta_key_place(int k) { return ((k % 12 + (k < 12 ? 0 : 3)) * 7 + 7) % 12 * 2 + (k < 12); }
 
@@ -148,6 +153,13 @@ int eta_compare(int order, const eta_sortable *a, const eta_sortable *b)
     if (!c && order == ETA_FORMAT) c = cmp(a->year ? a->year : 99999, b->year ? b->year : 99999);
     if (!c) c = strcmp(a->title, b->title);
     return c ? c : strcmp(a->id, b->id);
+}
+
+double eta_scroll(eta_momentum *m, double d, double now)
+{
+    if (now - m->last > 0.5 || d * m->gone < 0) m->gone = 0;
+    m->gone += d; m->last = now;
+    return d * fmin(fmax(1 + (fabs(m->gone) - 20) / 10, 1), 10);
 }
 
 /* A quote's length at p, straight or curly, or a space's, also the wide one and the one that doesn't break; 0: none. */
@@ -255,6 +267,7 @@ size_t eta_without_disc(const char *t)
 static bool alike(const eta_cover *a, const eta_cover *b)
 {
     if (!a->seen || !b->seen) return a->artist[0] && !strcmp(a->title, b->title) && !strcmp(a->artist, b->artist);   /* a copy without its picture */
+    if ((a->small || a->gone) && (b->small || b->gone) && !(a->small && b->small)) return false;
     if (!a->small || !b->small) return a->hue == b->hue && a->light == b->light;   /* to the last digit: the same picture */
     int limit = eta_begins(b->title, a->title) ? 32 : 3;
     for (int i = 0; i < ETA_SPOTS; i++) if (abs(a->small[i] - b->small[i]) > limit) return false;

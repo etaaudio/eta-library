@@ -84,6 +84,7 @@ typedef struct {
 } eta_sortable;
 int eta_compare(int order, const eta_sortable *a, const eta_sortable *b);   /* below 0: a comes first. 0 only for the same id */
 
+const char *eta_colour(double hue, double light);   /* "Red" to "Pink", "White", "Grey" or "Black"; hue below 0: without colour */
 double eta_place(double hue, double light);   /* a cover's: red first, round the colour wheel; then those without colour (hue below 0), light to dark */
 int eta_key_place(int key);                   /* on the Camelot wheel: 0 is 1A, 1 is 1B, 23 is 12B. Keys: 0 is C major, 11 B major, 12 C minor, 23 B minor */
 
@@ -105,8 +106,13 @@ typedef struct {
     const uint8_t *_Nullable small;      /* 12 x 12 spots of red, green and blue; NULL: not known */
     double hue, light;
     bool seen;                           /* there is a cover */
+    bool gone;                           /* there was one, but its picture isn't there any more: small stays NULL */
 } eta_cover;
 bool eta_together(const eta_cover *all, int n, int *root);
+
+/* Scrolling far goes faster: the first 20 albums as the fingers go, then more and more, up to ten times as fast. A rest of half a second or turning back starts anew. */
+typedef struct { double gone, last; } eta_momentum;   /* all 0 to begin with */
+double eta_scroll(eta_momentum *m, double albums, double now);   /* how far to go for a scroll of so many albums, `now` in seconds */
 
 /* "kind of blue (legacy edition)" begins with "kind of blue", but "volume 10" not with "volume 1". Both plain. */
 bool eta_begins(const char *longer, const char *shorter);
