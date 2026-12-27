@@ -234,32 +234,40 @@ bool eta_begins(const char *l, const char *s)
     return (*c == 0xC2 && c[1] == 0xA0) || (*c == 0xE2 && c[1] == 0x80) || (*c == 0xE3 && c[1] == 0x80) || (*c == 0xEF && c[1] == 0xBC && c[2] < 0x90);   /* a space, a dash or a quote; a bracket as in Japanese */
 }
 
-/* The end of [\s,:-]*[(\[]?\b(cd|dis[ck])[ _-]*(\d+|one|two|three|four)( of \d+)?[)\]]?$ */
-static bool disc_ends(const char *p)
+/* The end of [\s,:-]*[(\[]?\b(cd|dis[ck])[ _-]*(\d+|one|two|three|four)( *of *\d+)?[)\]]?$: its number, or -1 */
+static int disc_ends(const char *p)
 {
     static const char *const N[] = { "one", "two", "three", "four" };
     char w[40];
     size_t n = strlen(p), i, k;
-    if (n >= sizeof w) return false;
+    int disc;
+    if (n >= sizeof w) return -1;
     for (i = 0; i <= n; i++) w[i] = (char)small((uint8_t)p[i]);
-    if (!strncmp(w, "cd", 2)) i = 2; else if (!strncmp(w, "disc", 4) || !strncmp(w, "disk", 4)) i = 4; else return false;
+    if (!strncmp(w, "cd", 2)) i = 2; else if (!strncmp(w, "disc", 4) || !strncmp(w, "disk", 4)) i = 4; else return -1;
     i += strspn(w + i, " _-");
-    if ((k = strspn(w + i, "0123456789"))) i += k;
-    else { for (k = 0; k < 4 && strncmp(w + i, N[k], strlen(N[k])); k++) {} if (k == 4) return false; i += strlen(N[k]); }
-    if (!strncmp(w + i, " of ", 4) && (k = strspn(w + i + 4, "0123456789"))) i += 4 + k;
+    if ((k = strspn(w + i, "0123456789"))) { disc = k < 6 ? atoi(w + i) : 0; i += k; }   /* longer: a number, but no disc's */
+    else { for (k = 0; k < 4 && strncmp(w + i, N[k], strlen(N[k])); k++) {} if (k == 4) return -1; i += strlen(N[k]); disc = (int)k + 1; }
+    const char *of = w + i + strspn(w + i, " ");
+    if (!strncmp(of, "of", 2)) { of += 2 + strspn(of + 2, " "); if ((k = strspn(of, "0123456789"))) i = (size_t)(of - w) + k; }
     if (w[i] == ')' || w[i] == ']') i++;
-    return !w[i];
+    return w[i] ? -1 : disc;
 }
-size_t eta_without_disc(const char *t)
+static size_t disc_at(const char *t, int *disc)   /* where it begins in a title */
 {
     size_t n = strlen(t);
-    for (size_t i = 0; i < n; i++) {
-        if ((i && (letter(t[i - 1]) || t[i - 1] == '_' || (t[i - 1] & 0x80))) || !disc_ends(t + i)) continue;
-        if (i && (t[i - 1] == '(' || t[i - 1] == '[')) i--;
-        while (i && strchr(" \t,:-", t[i - 1])) i--;
-        return i ? i : n;
-    }
+    for (size_t i = 0; i < n; i++) if (!(i && (letter(t[i - 1]) || t[i - 1] == '_' || (t[i - 1] & 0x80))) && (*disc = disc_ends(t + i)) >= 0) return i;
+    *disc = 0;
     return n;
+}
+int eta_disc_number(const char *t) { int d; disc_at(t, &d); return d; }
+size_t eta_without_disc(const char *t)
+{
+    int d;
+    size_t n = strlen(t), i = disc_at(t, &d);
+    if (i == n) return n;
+    if (i && (t[i - 1] == '(' || t[i - 1] == '[')) i--;
+    while (i && strchr(" \t,:-", t[i - 1])) i--;
+    return i ? i : n;
 }
 
 /* The same cover in another size or quality stays within 30 in every spot, different covers are above 130; but those with only a few small words changed can be

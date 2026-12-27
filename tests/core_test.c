@@ -188,14 +188,15 @@ int main(void)
         assert(eta_terms("bpm: year:nan bpm:<nan bpm:x year:1950-1960 bpm:120 tempo:>140 bpm:118- x:y", q) == 5);
         assert(q[0].lo == 1950 && q[0].hi == 1960 && q[1].lo == 118 && q[1].hi == 122 && q[2].lo > 140 && q[2].hi == INFINITY && q[3].lo == 118 && q[3].hi == 118 && !strcmp(q[4].word, "x:y"));
         assert(eta_begins("kind of blue (legacy)", "kind of blue") && eta_begins("a", "a") && !eta_begins("volume 10", "volume 1") && !eta_begins("a", "ab"));
-        assert(eta_without_disc("The Wall (Disc 1)") == 8 && eta_without_disc("The Wall, CD two of 3") == 8 && eta_without_disc("Disc 1") == 6 && eta_without_disc("ABCD 1") == 6 && eta_without_disc("Discovery") == 9);
+        assert(eta_disc_number("The Wall (Disc 1)") == 1 && eta_disc_number("Quadrophenia (Disc Two)") == 2 && eta_disc_number("Box [CD 12 of 14]") == 12 && eta_disc_number("Mwandishi Disc 2of2") == 2 && !eta_disc_number("Discovery") && !eta_disc_number("1999") && !eta_disc_number(""));
+        assert(eta_without_disc("Mwandishi Disc 2of2") == 9 && eta_without_disc("The Wall (Disc 1)") == 8 && eta_without_disc("The Wall, CD two of 3") == 8 && eta_without_disc("Disc 1") == 6 && eta_without_disc("ABCD 1") == 6 && eta_without_disc("Discovery") == 9);
         for (int k = 0, was = 0; k < 24; k++) { was |= 1 << eta_key_place(k); assert(k < 23 || was == (1 << 24) - 1); }
         for (int k = 0; k < 200000; k++) {   /* anything typed: never past its end, and no more terms than fit */
             char w[600];
             size_t n = any(sizeof w);
             for (size_t i = 0; i < n; i++) w[i] = "\"\"  ::<>-0129abcdeilmoprtuy\xE2\x80\x9C\xC2\xA0"[any(33)];
             char *b = malloc(n + 1); memcpy(b, w, n); b[n] = 0;
-            assert(eta_terms(b, q) <= ETA_TERMS && eta_without_disc(b) <= n);
+            assert(eta_terms(b, q) <= ETA_TERMS && eta_without_disc(b) <= n && eta_disc_number(b) >= 0);
             free(b);
         }
         {   /* covers: the same in another size with a longer title; one that differs a little; a copy without its picture; one whose picture is gone */
