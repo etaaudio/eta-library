@@ -13,16 +13,19 @@ struct SearchBubble: View {
     @State private var hints: [Search.Hint] = []
     @State private var tint: Look?   // the leading colour, on the bubble's glass
     @State private var tall: CGFloat = 0
+    @State private var hue: Search.Hint?   // the colour the drop on the wheel is at; in the search once it is kept
     @FocusState private var typing: Bool
     @Environment(\.accessibilityReduceMotion) private var still
     /// How tall the results are: a lazy list only knows it for what it has shown.
     private var lines: CGFloat { let s = [found.covers, found.albums, found.songs].filter { !$0.isEmpty }; return CGFloat(s.map(\.count).reduce(0, +) * 50 + s.count * 30) }
-    private var picking: Bool { hints.contains { $0.note.isEmpty } }   // a value of a filter
+    private var picking: Bool { hue == nil && hints.contains { $0.note.isEmpty } }   // a value of a filter
+    /// "color:" with nothing after it: the wheel, not a list.
+    private var wheel: Bool { let (b, t) = Search.boxes(library.query); return t.isEmpty && ["color:", "colour:"].contains(b.last?.lowercased()) && !hints.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             field
-            if !hints.isEmpty {
+            if wheel { ColourWheel(colours: hints, at: $hue, keep: keep) } else if !hints.isEmpty {
                 ScrollView { VStack(spacing: 0) { ForEach(hints, id: \.query) { hint($0) } }.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 } }.frame(height: min(tall, 380))
             }
             if picking { EmptyView() } else if !found.isEmpty {
@@ -33,6 +36,7 @@ struct SearchBubble: View {
                         section("Songs", found.songs)
                     }
                 }.frame(height: min(lines, hints.isEmpty ? 380 : 240))
+                footer
             } else if library.folders.isEmpty { Text("Add your music folder in the Library first.").foregroundStyle(.secondary) } else if hints.isEmpty, !library.query.isEmpty {
                 Text("Nothing found").foregroundStyle(.secondary).padding(.horizontal, 14)
             }
@@ -40,11 +44,30 @@ struct SearchBubble: View {
         .buttonStyle(.plain).padding(16).frame(width: 420)
         .background { (tint?.ink ?? .clear).opacity(0.35).ignoresSafeArea().animation(still ? nil : .easeInOut(duration: 0.3), value: tint) }   // its arrow too
         .onAppear { look(); typing = true }
-        .onChange(of: library.query) { look() }
+        .onChange(of: library.query) { hue = nil; look() }
+        .onChange(of: hue) { look() }
         .onChange(of: library.albums) { look() }
     }
 
-    private func look() { found = Search(library.query).found(in: library.albums, words: library.words); hints = Search.hints(library.query, library.albums, words: library.words); tint = Search.tint(library.query, hints) }
+    private func look() {
+        found = Search(hue?.query ?? library.query).found(in: library.albums, words: library.words)
+        hints = Search.hints(library.query, library.albums, words: library.words); tint = hue?.look ?? Search.tint(library.query, hints)
+        if let h = hue { hue = hints.first { $0.label == h.label } }   // its number, while the library grows
+    }
+    private func keep() { if let hue { library.query = hue.query; typing = true } }
+
+    /// How much was found, and all of it for the playlist.
+    private var footer: some View {
+        let songs = (found.covers + found.albums + found.songs).flatMap(\.songs).filter { !has($0) }, n = found.covers.count + found.albums.count, m = found.songs.count
+        return VStack(spacing: 10) {
+            Divider()
+            HStack {
+                Text([n == 0 ? "" : n == 1 ? "1 album" : "\(n.formatted()) albums", m == 0 ? "" : m == 1 ? "1 song" : "\(m.formatted()) songs"].filter { !$0.isEmpty }.joined(separator: ", ")).foregroundStyle(.secondary)
+                Spacer()
+                Button(songs.isEmpty ? "All Added" : "Add All") { add(songs.map(\.url)) }.fontWeight(.semibold).disabled(songs.isEmpty)
+            }.padding(.horizontal, 10)
+        }
+    }
 
     /// The magnifying glass, the filters in boxes, and the rest to type in.
     private var field: some View {
@@ -53,10 +76,12 @@ struct SearchBubble: View {
             Image(systemName: "magnifyingglass").font(.title2.weight(.semibold))
             ForEach(Array(boxes.enumerated()), id: \.offset) { i, b in
                 Button { library.query = boxes.enumerated().filter { $0.offset != i }.map(\.element).joined() + text; typing = true } label: {
-                    Text(Search.shown(b)).lineLimit(1).padding(.horizontal, 8).frame(height: 26).background(.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+                    HStack(spacing: 6) {
+                        if let c = Look.names.firstIndex(where: { ["color:\($0)", "colour:\($0)"].contains(Search.shown(b).lowercased()) }) { Circle().fill(Look.samples[c].ink).frame(width: 12, height: 12); Text(Look.samples[c].name) } else { Text(Search.shown(b)) }
+                    }.lineLimit(1).padding(.horizontal, 8).frame(height: 26).background(.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
                 }.help("Remove").accessibilityLabel("Remove \(b)")
             }
-            TextField("Search", text: Binding { text } set: { library.query = head + $0 }, prompt: Text(boxes.isEmpty ? "Songs, artists, colors…" : "")).textFieldStyle(.plain).font(.title3).focused($typing)
+            TextField("Search", text: Binding { text } set: { library.query = head + $0 }, prompt: Text(boxes.isEmpty ? "Songs, artists, colors…" : "")).textFieldStyle(.plain).font(.title3).focused($typing).onSubmit(keep)
                 .onKeyPress(characters: ["\u{7f}", "\u{8}"]) { _ in if !text.isEmpty || boxes.isEmpty { return .ignored }; library.query = boxes.dropLast().joined(); return .handled }
             if !library.query.isEmpty {
                 Button { library.query = ""; typing = true } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(.secondary).accessibilityLabel("Clear Search")
@@ -102,6 +127,71 @@ struct SearchBubble: View {
             Button { add(songs.map(\.url)) } label: { Image(systemName: there ? "checkmark" : "plus").font(.body.weight(.semibold)).frame(width: 30, height: 30).background(.primary.opacity(there ? 0 : 0.1), in: Circle()).contentShape(Circle()) }
                 .disabled(there).help(there ? "On the playlist" : "Add to the playlist").accessibilityLabel(there ? "\(name) is on the playlist" : "Add \(name) to the playlist")
         }.padding(.vertical, 4)
+    }
+}
+
+/// Drag the drop over the wheel, and what is below follows; let go, and it rests on the nearest colour the library has. White, grey and black stand below.
+private struct ColourWheel: View {
+    let colours: [Search.Hint]   // those there are
+    @Binding var at: Search.Hint?
+    let keep: () -> Void
+    @State private var spot = (angle: 0.0, far: 0.0)   // from the top, clockwise; far: 0 in the middle, 1 at the edge
+    @Environment(\.accessibilityReduceMotion) private var still
+    private static let side = 236.0
+    private static let spots: [String: Double] = ["Green": 20, "Cyan": 52, "Blue": 88, "Purple": 132, "Pink": 166, "Red": 205, "Orange": 262, "Yellow": 312]
+    private static let glass = Gradient(stops: [(0xb9e27c, 0), (0x45cd9c, 20), (0x43c0c4, 50), (0x2f8cff, 82), (0x5a66ee, 112), (0x7d4fc4, 138), (0xff2f9c, 168), (0xff3030, 204), (0xff7a2a, 248), (0xffb02e, 280), (0xffe92e, 314), (0xb9e27c, 360)]
+        .map { (c: Int, a: Double) in .init(color: Color(red: Double(c >> 16) / 255, green: Double(c >> 8 & 255) / 255, blue: Double(c & 255) / 255), location: a / 360) })
+    private static let light = Gradient(stops: [(1, 0), (0.82, 0.09), (0.42, 0.34), (0.08, 0.64), (0, 0.82), (0.28, 1)].map { .init(color: .white.opacity($0.0), location: $0.1) })
+
+    /// Round the wheel.
+    private var live: [Search.Hint] { colours.filter { Self.spots[$0.label] != nil }.sorted { Self.spots[$0.label]! < Self.spots[$1.label]! } }
+    private var plain: [Search.Hint] { ["White", "Grey", "Black"].compactMap { n in colours.first { $0.label == n } } }
+    private var says: String { at.map { "\($0.label), \($0.count == 1 ? "1 cover" : "\($0.count.formatted()) covers")" } ?? "Any color" }
+
+    private func rest(_ h: Search.Hint) { at = h; withAnimation(still ? nil : .spring(duration: 0.3)) { spot = Self.spots[h.label].map { ($0, 0.78) } ?? (0, 0) } }
+
+    var body: some View {
+        let r = Self.side / 2, a = spot.angle * .pi / 180
+        VStack(spacing: 12) {
+            Circle().fill(AngularGradient(gradient: Self.glass, center: .center, angle: .degrees(-90)).shadow(.drop(color: .black.opacity(0.28), radius: 13, y: 8)))
+                .overlay { Circle().fill(RadialGradient(gradient: Self.light, center: .center, startRadius: 0, endRadius: r)) }
+                .overlay { drop.offset(x: sin(a) * r * spot.far, y: -cos(a) * r * spot.far) }
+                .frame(width: Self.side, height: Self.side).contentShape(Circle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                    let x = g.location.x - r, y = g.location.y - r, angle = (atan2(x, -y) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+                    func off(_ h: Search.Hint) -> Double { let d = abs(Self.spots[h.label]! - angle); return min(d, 360 - d) }
+                    guard let near = live.min(by: { off($0) < off($1) }) else { return }
+                    spot = (angle, min(hypot(x, y) / r, 0.9))
+                    if at != near { at = near }
+                }.onEnded { _ in if let at { rest(at) } })
+                .accessibilityElement().accessibilityLabel("Cover color").accessibilityValue(says)
+                .accessibilityAdjustableAction { d in
+                    let l = live, i = at.flatMap { l.firstIndex(of: $0) }
+                    if !l.isEmpty { rest(l[d == .increment ? ((i ?? -1) + 1) % l.count : ((i ?? 0) + l.count - 1) % l.count]) }
+                }
+            HStack {
+                if !plain.isEmpty {
+                    HStack(spacing: 16) {
+                        ForEach(plain, id: \.label) { h in
+                            Button { rest(h) } label: { bead(h, 24).overlay { if at == h { Circle().strokeBorder(.primary, lineWidth: 2).padding(-4) } }.contentShape(Circle()) }
+                                .help(h.label).accessibilityLabel("\(h.label), \(h.count) albums").accessibilityAddTraits(at == h ? .isSelected : [])
+                        }
+                    }.padding(.horizontal, 14).frame(height: 40).background(.primary.opacity(0.08), in: Capsule())
+                }
+                Spacer()
+                Button(action: keep) { HStack(spacing: 9) { if let at { bead(at, 14) }; Text(says).fontWeight(.semibold).monospacedDigit() }.padding(.horizontal, 16).frame(height: 40).background(.primary.opacity(0.08), in: Capsule()).contentShape(Capsule()) }
+                    .disabled(at == nil).help("Keep this color, and search on")
+            }
+        }
+    }
+
+    private func bead(_ h: Search.Hint, _ side: CGFloat) -> some View {
+        Circle().fill(h.look?.ink ?? .gray).overlay { Circle().fill(LinearGradient(colors: [.white.opacity(0.38), .clear], startPoint: .top, endPoint: .center)) }.overlay { Circle().strokeBorder(.gray.opacity(0.6)) }.frame(width: side, height: side)
+    }
+
+    private var drop: some View {
+        Circle().fill(RadialGradient(stops: [.init(color: .white.opacity(0.65), location: 0), .init(color: .white.opacity(0.08), location: 0.46), .init(color: .white.opacity(0.22), location: 1)], center: UnitPoint(x: 0.32, y: 0.26), startRadius: 0, endRadius: 28))
+            .overlay { Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1.5).shadow(color: .black.opacity(0.35), radius: 3, y: 1.5) }.frame(width: 34, height: 34)   // the shadow of its rim: of all of it, it would show through
     }
 }
 
