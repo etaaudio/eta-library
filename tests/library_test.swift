@@ -31,6 +31,7 @@ import ImageIO
     }
 
     @MainActor static func main() async throws {
+        Cover.samples = FileManager.default.temporaryDirectory.appending(path: "library-samples-\(getpid())"); defer { try? FileManager.default.removeItem(at: Cover.samples) }
         try answers()
         let music = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL, index = FileManager.default.temporaryDirectory.appending(path: "library-test-\(getpid()).json")
         defer { try? FileManager.default.removeItem(at: index) }
