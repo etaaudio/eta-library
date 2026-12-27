@@ -350,6 +350,12 @@ private final class First<T>: @unchecked Sendable {
         work = Task { await before?.value; if !Task.isCancelled { await look() } }
     }
 
+    /// Songs in these folders were written to. That need not change a folder's date, so they are read anyhow.
+    func scan(in some: [String]) {
+        for d in (kept.dates ?? [:]).keys where some.contains(where: { d == $0 || Self.inside(d, $0) }) { kept.dates?[d] = -1 }
+        scan()
+    }
+
     func done() async { while let w = work { await w.value; if w == work { break } }; while let n = filling { await n.value; if n == filling { return } } }
 
     /// The songs in the player's queue while it plays, else nil. The neural engine leaves the covers of other albums for later then.
