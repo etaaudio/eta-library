@@ -42,23 +42,25 @@ extension Album {
         let parts = parts.map { (away: away($0) ? 1 : 0, a: $0) }.sorted { ($0.away, -$0.a.worth, -$0.a.songs.count, $0.a.id) < ($1.away, -$1.a.worth, -$1.a.songs.count, $1.a.id) }.map(\.a)
         func name(_ s: LibrarySong) -> String { Search.plain(s.title) + "\n" + Search.plain(s.artist) }
         // Songs that are there already in the same type, sample rate and bits stay out; the files aren't touched.
-        var there: [String: [(song: LibrarySong, album: String)]] = [:], versions: [(names: Set<String>, parts: [[LibrarySong]])] = []
+        var there: [String: [(song: LibrarySong, album: String)]] = [:], versions: [(names: Set<String>, parts: [(disc: Int32, songs: [LibrarySong])])] = []
         for p in parts {
-            let album = Search.plain(p.title)
+            let album = Search.plain(p.title), disc = eta_disc_number(p.title)
             let new = p.songs.map { (name($0), $0) }.filter { n, s in !(there[n] ?? []).contains { o, title in
                 o.format == s.format && s.format?.kind.isEmpty == false && abs(o.seconds - s.seconds) <= 2 && (eta_begins(title, album) || eta_begins(album, title))   // not "(Mono)" and "(Stereo)"
             } }
             if new.isEmpty { continue }
             for (n, s) in new { there[n, default: []].append((s, album)) }
             // The same songs in another format are another version; other songs belong to the first: a compilation kept in a folder for each artist, or disc 2.
-            if let i = versions.firstIndex(where: { v in new.filter { v.names.contains($0.0) }.count * 2 < new.count }) { versions[i].names.formUnion(new.map(\.0)); versions[i].parts.append(new.map(\.1)) }
-            else { versions.append((Set(new.map(\.0)), [new.map(\.1)])) }
+            if let i = versions.firstIndex(where: { v in new.filter { v.names.contains($0.0) }.count * 2 < new.count }) { versions[i].names.formUnion(new.map(\.0)); versions[i].parts.append((disc, new.map(\.1))) }
+            else { versions.append((Set(new.map(\.0)), [(disc, new.map(\.1))])) }
         }
         var songs: [LibrarySong] = [], starts: [Int] = []
         for v in versions {
             starts.append(songs.count)
-            let all = v.parts.flatMap { $0 }, tracks = Set(all.compactMap(\.track))
-            songs += v.parts.count > 1 && tracks.count == all.count ? all.sorted { $0.track! < $1.track! } : v.parts.sorted { $0[0].path.localizedStandardCompare($1[0].path) == .orderedAscending }.flatMap { $0 }
+            for (_, parts) in Dictionary(grouping: v.parts, by: \.disc).sorted(by: { $0.key < $1.key }) {   // disc 1 first; without a number before them
+                let all = parts.flatMap(\.songs), tracks = Set(all.compactMap(\.track))
+                songs += parts.count > 1 && tracks.count == all.count ? all.sorted { $0.track! < $1.track! } : parts.sorted { $0.songs[0].path.localizedStandardCompare($1.songs[0].path) == .orderedAscending }.flatMap(\.songs)
+            }
         }
         var a = Album(id: parts[0].id, songs: songs, look: parts[0].look, sorted: true)
         if a.look == nil, let p = parts.first(where: { $0.look != nil }) { a.look = p.look; a.face = p.songs[0].url }

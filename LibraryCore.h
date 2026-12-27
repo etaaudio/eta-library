@@ -123,6 +123,7 @@ bool eta_begins(const char *longer, const char *shorter);
 
 /* How many bytes of "The Wall (Disc 1)" are left without the disc: 8. All of them if there is none, or nothing else. */
 size_t eta_without_disc(const char *title);
+int eta_disc_number(const char *title);   /* of "The Wall (Disc 1)" 1, of "Quadrophenia, disc two" 2; 0: none */
 
 #ifdef __clang__
 #pragma clang assume_nonnull end
