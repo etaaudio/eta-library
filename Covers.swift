@@ -209,7 +209,7 @@ struct OrderSlider: View {
     @Environment(\.accessibilityReduceTransparency) private var plain
     var h: CGFloat = 28
     @State private var last = Date.distantPast
-    var w: CGFloat = 68
+    var w: CGFloat = 58
     private let all: [Order] = [.colour, .tempo, .genre, .format, .artist]
 
     var body: some View {
@@ -219,7 +219,7 @@ struct OrderSlider: View {
             HStack(spacing: 0) {
                 ForEach(all) { o in
                     Button { if o == .tempo && order.keyed { byKey.toggle() }; pick(twice ? o.half ? .both : o == .artist ? .date : o : o); last = .now } label: { Text(o == .tempo && byKey ? Order.key.rawValue : o == .artist && order == .date ? Order.date.rawValue : o.rawValue).fontWeight(on(o) ? .semibold : .regular).frame(width: w, height: h).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).accessibilityAddTraits(on(o) ? .isSelected : []).help(o.half ? "Double-click for genre and format" : o == .artist ? "Double-click for the date of release" : o == .tempo && order.keyed ? "Click for \(byKey ? "tempo" : "key")" : "")
+                        .buttonStyle(.plain).accessibilityAddTraits(on(o) ? .isSelected : []).help(o.half ? "Double-click to sort by genre and format" : o == .artist ? "Double-click to sort by release date" : o == .tempo && order.keyed ? "Click for \(byKey ? "tempo" : "key")" : "")
                 }
             }
         }
@@ -228,7 +228,7 @@ struct OrderSlider: View {
             .onEnded { v in pick(all[Int((place(v.translation.width) / w).rounded())]) })
         .animation(still ? nil : .spring(duration: 0.35, bounce: 0.25), value: order).animation(still ? nil : .spring(duration: 0.3), value: moved == nil)
         .padding(3).background(.primary.opacity(0.09), in: Capsule()).fixedSize()
-        .accessibilityElement(children: .contain).accessibilityLabel("Sort by").accessibilityAction(named: "Genre and Format") { order = .both }.accessibilityAction(named: "Date of release") { order = .date }
+        .accessibilityElement(children: .contain).accessibilityLabel("Sort by").accessibilityAction(named: "Genre and Format") { order = .both }.accessibilityAction(named: "Release Date") { order = .date }
     }
 
     private func pick(_ o: Order) { order = o == .tempo && byKey ? .key : o }

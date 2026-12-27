@@ -98,7 +98,7 @@ import ImageIO
             let first = album("Red").id; q.near = [first]; await q.done()
             check(Set(q.albums) == Set(l.albums) && heard == l.albums.map { min($0.songs.count, 3) }.reduce(0, +) && looks.count == l.albums.filter { $0.look != nil }.count, "fills in what it lacks, and only that: \(looks.count) covers, \(heard) keys")
             check(looks.first == album("Red").songs[0].path, "what is on screen first")
-            check(said.contains("Updating library, 1 of 6") && said.allSatisfy { $0.hasPrefix("Updating library, ") || $0.hasPrefix("Listening for keys, ") } && q.doing == nil, "and says so: \(said)")
+            check(said.contains("Updating library, 1 of 6") && said.allSatisfy { $0.hasPrefix("Updating library, ") || $0.hasPrefix("Finding musical keys, ") } && q.doing == nil, "and says so: \(said)")
             check(old == "1.2.6" ? (try? Data(contentsOf: copy)) == nil && (try? Data(contentsOf: dir.appending(path: "index.json"))) == bytes : (try? Data(contentsOf: copy)) == bytes, "the old file is beside it")
             let now = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any], saved = try Data(contentsOf: file)
             check(now["whole"] as? Bool == true && now["version"] as? Int == 1, "and it is marked as whole")
