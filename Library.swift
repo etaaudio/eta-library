@@ -169,7 +169,30 @@ private final class First<T>: @unchecked Sendable {
     @Published var chosen: Set<Album.ID> = []   // the albums selected on the strip; none: all of them show
 
     /// Opens this album; a new one goes to the middle of the covers, as soon as it is read.
-    func show(_ id: Album.ID) { let id = home[id] ?? id; query = ""; chosen = []; picked = id; opened = albums.contains { $0.id == id } ? id : nil; asked += 1 }
+    func show(_ id: Album.ID) { let id = home[id] ?? id; query = ""; chosen = []; picked = id; opened = albums.contains { $0.id == id } ? id : nil; asked += 1; sought = nil }
+
+    /// The song that plays, by its path: the lists and the covers mark it.
+    struct Now: Equatable { var path: String, paused: Bool }
+    @Published var now: Now?
+    var sought: String?   // the song to bring into view once its album is open
+
+    /// The album this song is in; nil if it isn't in the library. Asks no disk.
+    func album(with song: String) -> Album.ID? {
+        guard let s = kept.songs[song], kept.folders.contains(where: { Self.inside(song, $0) }) else { return nil }
+        return home[s.albumID]   // nil while it is still being read
+    }
+    /// The song in this album's list that this one is: itself, or the one that stands for a copy put together with it (SameCover.swift).
+    func listed(_ song: String, in a: Album) -> String? {
+        if a.songs.contains(where: { $0.path == song }) { return song }
+        guard album(with: song) == a.id, let s = kept.songs[song] else { return nil }
+        return a.twin(of: s)?.path
+    }
+    /// Opens the album this song is in, with the song in view. False, and nothing happens, if it isn't in the library.
+    func show(song: String) -> Bool {
+        guard let id = album(with: song) else { return false }
+        show(id); sought = albums.first { $0.id == id }.flatMap { listed(song, in: $0) }
+        return true
+    }
 
     /// Shows only this artist's albums, as a search that can be cleared. False, and nothing happens, if there are none.
     func show(artist: String) -> Bool {

@@ -165,6 +165,12 @@ import ImageIO
             check(g.count == 1 && titles(g[0]) == ["A", "B", "C"] && g[0].artist == "Various Artists" && g[0].versions == [0], "a compilation in a folder for each artist is one, in its order")
             g = one([on("cd2", "Box", ["C", "D"], cd), on("cd1", "Box", ["A", "B"], cd)]); check(titles(g[0]) == ["A", "B", "C", "D"], "discs stay one after the other")
             g = one([plain, on("b", "Blue", ["So What", "Freddie"], cd)], away: "/m/a"); check(g[0].songs.allSatisfy { $0.path.hasPrefix("/m/b") }, "of two the one that can be read now")
+            do {
+                let f = cd
+                func intro(_ d: String, _ disc: Int, _ n: Int) -> LibrarySong { LibrarySong(path: "/m/\(d)\(disc)/\(n).flac", changed: 0, title: "Intro", artist: "X", album: "Box (Disc \(disc))", track: n, seconds: 60, format: f) }
+                let box = Album(id: "box", songs: [intro("a", 1, 1), intro("a", 1, 9), intro("a", 2, 1)], look: nil, sorted: true)
+                check([intro("b", 2, 1), intro("b", 1, 9), intro("b", 1, 5)].map { box.twin(of: $0)?.path } == ["/m/a2/1.flac", "/m/a1/9.flac", "/m/a1/1.flac"], "each disc's Intro is its own")
+            }
             let back = Album.together([plain, on("b", "Blue", ["X"], cd)]); check(Set(back.home.values) == [back.albums[0].id] && back.home.count == 2, "each is found in the one it is in")
             var many = (0..<10_000).map { on("\($0)", "T\($0)", ["A"], cd, artist: "Same", pic: pic($0 + 3)) }; many.append(plain)
             let t = Date(); _ = Album.together(many); check(-t.timeIntervalSinceNow < 3, "10,000 albums of one artist in \(Int(-t.timeIntervalSinceNow * 1000)) ms")
@@ -178,6 +184,8 @@ import ImageIO
             let hidden = q.parts.first { p in p.songs[0].path != q.albums[0].songs[0].path }!
             check(q.album(of: [hidden.songs[0].url.deletingLastPathComponent()]) == q.albums[0].id, "a drop of the copy's folder opens it")
             q.show(hidden.id); check(q.opened == q.albums[0].id, "and so does its ID")
+            q.opened = nil; check(q.show(song: hidden.songs[1].path) && q.opened == q.albums[0].id && q.albums[0].songs.contains { $0.path == q.sought && $0.title == hidden.songs[1].title }, "and a song of it that plays: the one that stands for it is looked for")
+            q.show(q.albums[0].id); check(q.sought == nil, "only that song is looked for in the list")
             do {   // the index as 2.0.1 wrote it, opened while music plays: nothing is double from the start, and one read does for both
                 let was = index.appendingPathExtension("same2"); defer { try? fm.removeItem(at: was) }
                 var had = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]; had["small"] = nil; had["whole"] = nil
@@ -383,6 +391,9 @@ import ImageIO
         check(dropped("Box") == "Box" && dropped("Blue/01.flac") == "Blue One" && dropped("Box", "Blue") == nil && dropped("") == nil && dropped("Blue", "New") == nil
               && l.album(of: [music.deletingLastPathComponent()]) == nil && l.opened == ids[5], "one album that is here already opens when dropped; several or new ones don't")
         l.query = "blue"; check(l.opened == ids[5], "an open album stays while you search")
+        check(!l.show(song: "/not/here.flac") && l.query == "blue" && l.opened == ids[5] && l.album(with: "/not/here.flac") == nil, "a song that isn't in the library leads nowhere")
+        l.chosen = [ids[0]]; check(l.show(song: row[2].songs[0].path) && l.query.isEmpty && l.chosen.isEmpty && l.opened == ids[2] && l.picked == ids[2], "the song that plays opens its album, whatever was searched for or selected")
+        l.show(ids[5])
         l.query = ""; l.drag(0...1, of: row, middle: 0)
         check(!l.show(artist: "Box") && !l.show(artist: "") && l.opened == ids[5] && l.query.isEmpty, "part of an artist's name, or nobody, leads nowhere")
         check(l.show(artist: "the box") && l.opened == nil && l.chosen.isEmpty && Search(l.query).matches(in: l.albums).map(\.album.title) == ["Box"] && Search.shown(l.query) == "artist:\"the box\"", "an artist's name shows only their albums: \(l.query)")

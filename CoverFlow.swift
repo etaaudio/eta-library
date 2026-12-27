@@ -129,11 +129,16 @@ struct LibraryView: View {
 
     private func about(_ a: Album) -> some View {
         VStack(spacing: 2) {
-            Text(a.title).font(.title2.bold())
+            HStack(spacing: 8) {
+                if let n = library.now, library.album(with: n.path) == a.id { sign(n).font(.body) }
+                Text(a.title).font(.title2.bold())
+            }
             artist(a).font(.title3)
             facts(a).font(.callout)
         }.lineLimit(1).padding(.horizontal, 28)
     }
+
+    private func sign(_ n: MusicLibrary.Now) -> some View { Image(systemName: n.paused ? "pause.fill" : "speaker.wave.2.fill").accessibilityLabel(n.paused ? "Paused" : "Playing") }
 
     /// By tempo or key its key, then its sample rate and its cover, each with its colour; then genre, tempo and year.
     private func facts(_ a: Album) -> some View {
@@ -193,16 +198,18 @@ struct LibraryView: View {
 
     private func songs(_ a: Album, large: Bool = false) -> some View {
         let fit = Set(Search(query).matches(in: [a]).first?.songs.map(\.id) ?? [])
-        return List(selection: $picks) {
+        let playing = library.now.flatMap { library.listed($0.path, in: a) }
+        return ScrollViewReader { to in List(selection: $picks) {
             if large { header(a).listRowSeparator(.hidden).selectionDisabled().listRowInsets(EdgeInsets()) }
             ForEach(Array(a.songs.enumerated()), id: \.element.id) { i, s in
                 if a.versions.count > 1, a.versions.contains(i) {   // the same songs in several formats
                     Text(a.heading(i)).font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(.top, i == 0 ? 0 : 14)
                         .listRowSeparator(.hidden).selectionDisabled().listRowInsets(large ? EdgeInsets(top: 0, leading: 28, bottom: 0, trailing: 28) : nil)
                 }
+                let now = playing == s.path
                 HStack(spacing: 14) {
-                    Text("\(s.track ?? i + 1)").foregroundStyle(.secondary).frame(width: 26, alignment: .trailing)
-                    Text(s.title).frame(maxWidth: .infinity, alignment: .leading)
+                    Group { if now, let n = library.now { sign(n) } else { Text("\(s.track ?? i + 1)").foregroundStyle(.secondary) } }.frame(width: 26, alignment: .trailing)
+                    Text(s.title).fontWeight(now ? .semibold : .regular).frame(maxWidth: .infinity, alignment: .leading)
                     if s.artist != a.artist { Text(s.artist).foregroundStyle(.secondary).frame(maxWidth: 220, alignment: .leading) }
                     Text(s.bpm.map { bpm($0, s.heard) } ?? "").foregroundStyle(.secondary).frame(width: 80, alignment: .trailing)
                     Text(s.seconds > 0 ? Duration.seconds(s.seconds).formatted(.time(pattern: .minuteSecond)) : "").foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
@@ -216,6 +223,16 @@ struct LibraryView: View {
         }
         .listStyle(.inset).scrollContentBackground(.hidden)
         .contextMenu(forSelectionType: LibrarySong.ID.self) { ids in if !ids.isEmpty { Button("Play") { playSong(a, ids) } } } primaryAction: { playSong(a, $0) }
+        .onAppear { if large { seek(to) } }
+        .onChange(of: library.asked) { if large { seek(to) } }
+        }
+    }
+
+    /// To the song that was asked for, once the list is there.
+    private func seek(_ to: ScrollViewProxy) {
+        guard let s = library.sought else { return }
+        library.sought = nil
+        Task { to.scrollTo(s, anchor: .center) }   // not just to the edge: the player floats over it
     }
 
     @ViewBuilder private var empty: some View {
