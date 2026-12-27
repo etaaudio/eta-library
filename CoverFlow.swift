@@ -9,8 +9,10 @@ struct LibraryView: View {
     var drop: (([URL]) -> Void)?
     /// Told of a folder that was removed from the library, such as to take its songs off a playlist.
     var removed: ((String) -> Void)?
-    /// False for a player with a SearchBubble in its bar: with LibraryFolders and OrderSlider there too, the covers have the whole height, and what is searched for floats over them.
+    /// False for a player with a SearchBubble in its bar: with LibraryFolders and OrderSlider there too, the covers have the whole height, and the bubble's field floats over them while something is searched for.
     var field = true
+    /// Opens that bubble, from the field over the covers; nil while it is open and has the field itself.
+    var search: (() -> Void)?
 
     @AppStorage("libraryOrder") private var order = Order.tempo
     @State private var found: [Album] = []   // the whole row: what the search finds, in order
@@ -51,7 +53,7 @@ struct LibraryView: View {
                 songs(album).padding(.horizontal, 14).padding(.top, 8).frame(minHeight: 70, idealHeight: 170, maxHeight: 190)
             } else { empty.frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
-        .overlay(alignment: .topLeading) { if !field, opened == nil, !query.isEmpty { top.fixedSize().background(.regularMaterial, in: Capsule()).padding(.leading, 28).padding(.top, 4) } }
+        .overlay(alignment: .topTrailing) { if let search, !query.isEmpty { SearchField(library: library, open: search).padding(.trailing, 28).padding(.top, 4) } }
         .background { floor.ignoresSafeArea() }
         .task(id: album?.look) {
             if ground != nil { try? await Task.sleep(for: .seconds(0.3)) }   // the next cover starts this anew
@@ -83,19 +85,19 @@ struct LibraryView: View {
 
     private var top: some View {
         HStack(spacing: 12) {
-            if field || !query.isEmpty { HStack(spacing: 6) {
+            HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").fontWeight(.semibold)
-                if !field { Text(Search.shown(query)).lineLimit(1) } else { TextField("Search", text: $library.query, prompt: Text("Search, or bpm:118-126  color:blue  year:1970-1979")).textFieldStyle(.plain).onExitCommand { library.query = "" } }
+                TextField("Search", text: $library.query, prompt: Text("Search, or bpm:118-126  color:blue  year:1970-1979")).textFieldStyle(.plain).onExitCommand { library.query = "" }
                 if !query.isEmpty {
                     Button { library.query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear Search")
                 }
             }
-            .padding(.horizontal, 10).frame(maxWidth: field ? 420 : 260, minHeight: 30).fixedSize(horizontal: !field, vertical: false).background(.primary.opacity(0.08), in: Capsule())
-            .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color: format:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959") }
-            if field { OrderSlider() }
-            if field { LibraryFolders(library: library, removed: removed).menuStyle(.borderlessButton).fixedSize() }
-            if field { Spacer(minLength: 0) }
-        }.padding(.horizontal, field ? 28 : 6).padding(.vertical, field ? 12 : 3)
+            .padding(.horizontal, 10).frame(maxWidth: 420, minHeight: 30).background(.primary.opacity(0.08), in: Capsule())
+            .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color: format:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959")
+            OrderSlider()
+            LibraryFolders(library: library, removed: removed).menuStyle(.borderlessButton).fixedSize()
+            Spacer(minLength: 0)
+        }.padding(.horizontal, 28).padding(.vertical, 12)
     }
 
     private func row(side: CGFloat) -> some View {

@@ -274,6 +274,13 @@ import ImageIO
             check(Search("color:blue sky").albums(in: all, by: .tempo).map(\.id) == ["2"], "every word still counts")
             func hints(_ q: String) -> [String] { Search.hints(q, all).map(\.query) }
             check(hints("") == ["color:", "cover:", "genre:", "year:", "bpm:", "artist:"] && hints("miles ") == [] && hints("c") == [], "filters to start with")
+            do {   // an artist, however it is typed
+                func by(_ artist: String, _ n: Int) -> Album { var s = LibrarySong(path: "/\(artist)/\(n)", changed: 0); s.artist = artist; s.album = "\(artist) \(n)"; return Album(id: s.album, songs: [s], look: nil) }
+                let some = [by("Bee Gees", 1), by("Bee Gees", 2), by("Miles Davis", 1), by("Air", 1)]
+                for q in ["bee g", "Bee Gees", "beegees", "bgees", "be gees", "gees", "bee gees "] { let h = Search.hints(q, some).first; check(h?.query == "artist:\"Bee Gees\" " && h?.label == "artist:\"Bee Gees\"" && h?.count == 2, "\(q) suggests the artist: \(h?.query ?? "")") }
+                check(Search.hints("bee gees stayin", some).first?.query == "artist:\"Bee Gees\" stayin" && Search.hints("format:flac air", some).isEmpty && Search.hints("air", some).first?.query == "artist:Air ", "and goes on doing so")
+                check(!Search.hints("artist:Air mil", some).contains { $0.query.contains("Miles") } && !Search.hints("stayin", some).contains { $0.query.contains("artist:") }, "but only one, and only when it is one")
+            }
             check(hints("miles col") == ["miles color:"] && hints("co") == ["color:", "cover:", "composer:"], "a filter suggests itself")
             check(hints("jazz color:") == ["jazz color:red ", "jazz color:blue "] && hints("color:b") == ["color:blue "] && hints("color:blue ") == [], "the colours of the library, most albums first")
             check(Search.hints("color:", all).map(\.count) == [3, 1] && Search.hints("hop color:", all).map(\.count) == [1] && Search.hints("artist:", all).map(\.count) == [4], "albums are counted, not songs, and only those that fit the rest")

@@ -74,13 +74,7 @@ struct SearchBubble: View {
         let (boxes, text) = Search.boxes(library.query), head = String(library.query.dropLast(text.count))
         return HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.title2.weight(.semibold))
-            ForEach(Array(boxes.enumerated()), id: \.offset) { i, b in
-                Button { library.query = boxes.enumerated().filter { $0.offset != i }.map(\.element).joined() + text; typing = true } label: {
-                    HStack(spacing: 6) {
-                        if let c = Look.names.firstIndex(where: { ["color:\($0)", "colour:\($0)"].contains(Search.shown(b).lowercased()) }) { Circle().fill(Look.samples[c].ink).frame(width: 12, height: 12); Text(Look.samples[c].name) } else { Text(Search.shown(b)) }
-                    }.lineLimit(1).padding(.horizontal, 8).frame(height: 26).background(.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
-                }.help("Remove").accessibilityLabel("Remove \(b)")
-            }
+            SearchBoxes(library: library) { typing = true }
             TextField("Search", text: Binding { text } set: { library.query = head + $0 }, prompt: Text(boxes.isEmpty ? "Songs, artists, colors…" : "")).textFieldStyle(.plain).font(.title3).focused($typing).onSubmit(keep)
                 .onKeyPress(characters: ["\u{7f}", "\u{8}"]) { _ in if !text.isEmpty || boxes.isEmpty { return .ignored }; library.query = boxes.dropLast().joined(); return .handled }
             if !library.query.isEmpty {
@@ -130,6 +124,40 @@ struct SearchBubble: View {
     }
 }
 
+/// The filters of the search in boxes; a click takes one away.
+private struct SearchBoxes: View {
+    @ObservedObject var library: MusicLibrary
+    var then: () -> Void = {}
+
+    var body: some View {
+        let (boxes, text) = Search.boxes(library.query)
+        ForEach(Array(boxes.enumerated()), id: \.offset) { i, b in
+            Button { library.query = boxes.enumerated().filter { $0.offset != i }.map(\.element).joined() + text; then() } label: {
+                HStack(spacing: 6) {
+                    if let c = Look.names.firstIndex(where: { ["color:\($0)", "colour:\($0)"].contains(Search.shown(b).lowercased()) }) { Circle().fill(Look.samples[c].ink).frame(width: 12, height: 12); Text(Look.samples[c].name) } else { Text(Search.shown(b)) }
+                }.lineLimit(1).padding(.horizontal, 8).frame(height: 26).background(.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+            }.help("Remove").accessibilityLabel("Remove \(b)")
+        }
+    }
+}
+
+/// The bubble's field, which stays over the covers while something is searched for. A click goes on with the search in the bubble.
+struct SearchField: View {
+    @ObservedObject var library: MusicLibrary
+    let open: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.title2.weight(.semibold)).accessibilityHidden(true)
+            SearchBoxes(library: library)
+            Button(action: open) { Text(Search.boxes(library.query).text).font(.title3).lineLimit(1).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle()) }
+                .help("Search your music (⌘F)").accessibilityLabel("Search: \(Search.shown(library.query))")
+            Button { library.query = "" } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(.secondary).help("Clear Search").accessibilityLabel("Clear Search")
+        }
+        .buttonStyle(.plain).padding(.horizontal, 14).frame(width: 388, height: 40).background(.regularMaterial, in: Capsule())
+    }
+}
+
 /// Drag the drop over the wheel, and what is below follows; let go, and it rests on the nearest colour the library has. White, grey and black stand below.
 private struct ColourWheel: View {
     let colours: [Search.Hint]   // those there are
@@ -150,39 +178,48 @@ private struct ColourWheel: View {
 
     private func rest(_ h: Search.Hint) { at = h; withAnimation(still ? nil : .spring(duration: 0.3)) { spot = Self.spots[h.label].map { ($0, 0.78) } ?? (0, 0) } }
 
-    var body: some View {
+    var body: some View { VStack(spacing: 12) { disc; foot } }
+
+    private var disc: some View {   // in parts: an older Swift can't tell the types of all of it at once
         let r = Self.side / 2, a = spot.angle * .pi / 180
-        VStack(spacing: 12) {
-            Circle().fill(AngularGradient(gradient: Self.glass, center: .center, angle: .degrees(-90)).shadow(.drop(color: .black.opacity(0.28), radius: 13, y: 8)))
-                .overlay { Circle().fill(RadialGradient(gradient: Self.light, center: .center, startRadius: 0, endRadius: r)) }
-                .overlay { drop.offset(x: sin(a) * r * spot.far, y: -cos(a) * r * spot.far) }
-                .frame(width: Self.side, height: Self.side).contentShape(Circle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-                    let x = g.location.x - r, y = g.location.y - r, angle = (atan2(x, -y) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
-                    func off(_ h: Search.Hint) -> Double { let d = abs(Self.spots[h.label]! - angle); return min(d, 360 - d) }
-                    guard let near = live.min(by: { off($0) < off($1) }) else { return }
-                    spot = (angle, min(hypot(x, y) / r, 0.9))
-                    if at != near { at = near }
-                }.onEnded { _ in if let at { rest(at) } })
-                .accessibilityElement().accessibilityLabel("Cover color").accessibilityValue(says)
-                .accessibilityAdjustableAction { d in
-                    let l = live, i = at.flatMap { l.firstIndex(of: $0) }
-                    if !l.isEmpty { rest(l[d == .increment ? ((i ?? -1) + 1) % l.count : ((i ?? 0) + l.count - 1) % l.count]) }
-                }
-            HStack {
-                if !plain.isEmpty {
-                    HStack(spacing: 16) {
-                        ForEach(plain, id: \.label) { h in
-                            Button { rest(h) } label: { bead(h, 24).overlay { if at == h { Circle().strokeBorder(.primary, lineWidth: 2).padding(-4) } }.contentShape(Circle()) }
-                                .help(h.label).accessibilityLabel("\(h.label), \(h.count) albums").accessibilityAddTraits(at == h ? .isSelected : [])
-                        }
-                    }.padding(.horizontal, 14).frame(height: 40).background(.primary.opacity(0.08), in: Capsule())
-                }
-                Spacer()
-                Button(action: keep) { HStack(spacing: 9) { if let at { bead(at, 14) }; Text(says).fontWeight(.semibold).monospacedDigit() }.padding(.horizontal, 16).frame(height: 40).background(.primary.opacity(0.08), in: Capsule()).contentShape(Capsule()) }
-                    .disabled(at == nil).help("Keep this color, and search on")
-            }
+        let x: Double = sin(a) * r * spot.far, y: Double = -cos(a) * r * spot.far
+        return Circle().fill(AngularGradient(gradient: Self.glass, center: .center, angle: .degrees(-90)).shadow(.drop(color: .black.opacity(0.28), radius: 13, y: 8)))
+            .overlay { Circle().fill(RadialGradient(gradient: Self.light, center: .center, startRadius: 0, endRadius: r)) }
+            .overlay { drop.offset(x: x, y: y) }
+            .frame(width: Self.side, height: Self.side).contentShape(Circle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag(to: $0.location) }.onEnded { _ in if let at { rest(at) } })
+            .accessibilityElement().accessibilityLabel("Cover color").accessibilityValue(says)
+            .accessibilityAdjustableAction { turn($0 == .increment) }
+    }
+
+    private func drag(to p: CGPoint) {
+        let r = Self.side / 2, x = p.x - r, y = p.y - r
+        let angle: Double = (atan2(x, -y) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+        func off(_ h: Search.Hint) -> Double { let d = abs(Self.spots[h.label]! - angle); return min(d, 360 - d) }
+        guard let near = live.min(by: { off($0) < off($1) }) else { return }
+        spot = (angle, min(hypot(x, y) / r, 0.9))
+        if at != near { at = near }
+    }
+
+    private func turn(_ on: Bool) {
+        let l = live, i = at.flatMap { l.firstIndex(of: $0) }
+        if l.isEmpty { return }
+        rest(on ? l[((i ?? -1) + 1) % l.count] : l[((i ?? 0) + l.count - 1) % l.count])
+    }
+
+    /// The colours that aren't on the wheel, and the name of the one it is at.
+    private var foot: some View {
+        HStack {
+            if !plain.isEmpty { HStack(spacing: 16) { ForEach(plain, id: \.label) { pick($0) } }.padding(.horizontal, 14).frame(height: 40).background(.primary.opacity(0.08), in: Capsule()) }
+            Spacer()
+            Button(action: keep) { HStack(spacing: 9) { if let at { bead(at, 14) }; Text(says).fontWeight(.semibold).monospacedDigit() }.padding(.horizontal, 16).frame(height: 40).background(.primary.opacity(0.08), in: Capsule()).contentShape(Capsule()) }
+                .disabled(at == nil).help("Keep this color, and search on")
         }
+    }
+
+    private func pick(_ h: Search.Hint) -> some View {
+        Button { rest(h) } label: { bead(h, 24).overlay { if at == h { Circle().strokeBorder(.primary, lineWidth: 2).padding(-4) } }.contentShape(Circle()) }
+            .help(h.label).accessibilityLabel("\(h.label), \(h.count) albums").accessibilityAddTraits(at == h ? .isSelected : [])
     }
 
     private func bead(_ h: Search.Hint, _ side: CGFloat) -> some View {

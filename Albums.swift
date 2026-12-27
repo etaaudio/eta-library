@@ -295,6 +295,37 @@ extension Search {
         return (Array(words[...last]), words[(last + 1)...].joined())
     }
 
+    /// The artists meant by what is typed after the filters, up to three: "bgees" and "be gees" suggest artist:"Bee Gees". Once the whole name is there it
+    /// stays suggested while more is typed, which is kept: "bee gees stayin" is artist:"Bee Gees" stayin.
+    private static func artists(_ q: String, _ all: [Album], words list: WordList?) -> [Hint] {
+        let tail = boxes(q).text, head = String(q.dropLast(tail.count)), parts = cut(tail)
+        guard !parts.isEmpty, !plain(head).contains("artist:") else { return [] }
+        let typed = (1...min(parts.count, 8)).map { n in
+            (text: plain(parts[..<n].joined().filter { !"\"“”".contains($0) }).trimmingCharacters(in: .whitespaces), rest: parts[n...].joined(), whole: n == parts.count)
+        }
+        func fit(_ name: String, _ t: String) -> Int {
+            var name = name, t = t
+            return name.withUTF8 { a in t.withUTF8 { Int(eta_name_fit(a.baseAddress, a.count, $0.baseAddress, $0.count)) } }
+        }
+        var known: [String: (name: String, words: Int, rank: Int, count: Int)] = [:], not = Set([""])
+        for a in Search(head).matches(in: all, words: list).map(\.album) {
+            var seen = Set<String>()
+            for name in Set([a.artist] + a.songs.map(\.artist)) where !not.contains(name) && !name.contains("\"") {
+                let p = plain(name)
+                if known[p] == nil {
+                    guard let n = typed.indices.last(where: { let r = fit(p, typed[$0].text); return r == 0 || r > 0 && typed[$0].whole }) else { not.insert(name); continue }
+                    known[p] = (name, n, fit(p, typed[n].text), 0)
+                }
+                if seen.insert(p).inserted { known[p]!.count += 1 }
+            }
+        }
+        guard let most = known.values.map(\.words).max() else { return [] }
+        return known.values.filter { $0.words == most }.sorted { ($0.rank, $1.count, $0.name) < ($1.rank, $0.count, $1.name) }.prefix(3).map { k in
+            let filter = "artist:" + (k.name.contains(" ") ? "\"\(k.name)\"" : k.name)
+            return Hint(label: filter, query: "\(head)\(filter) \(typed[most].rest)", icon: "music.mic", note: "Albums by this artist", look: nil, count: k.count)
+        }
+    }
+
     /// For what is being typed, the last word: "col" suggests `color:`, and `color:` the colours in the library, those with the most albums first.
     /// With nothing typed yet, the filters.
     static func hints(_ q: String, _ all: [Album], words list: WordList? = nil) -> [Hint] {
@@ -303,10 +334,11 @@ extension Search {
         guard p.count == 2 else {
             let t = p.first ?? ""
             let some = t.isEmpty ? head.isEmpty ? Array(fields.prefix(6)) : [] : t.count < 2 ? [] : fields.filter { $0.0.lowercased().hasPrefix(t) || $0.1.hasPrefix(t) }
+            let who = artists(q, all, words: list)
             // "hat" finds names; the covers with a hat are a click away.
             let seen: [Hint] = t.count < 3 ? [] : hints(head + "cover:" + t, all, words: list).prefix(2).map { h in var h = h; h.label += " on the cover"; return h }
             let formats: [Hint] = t.count < 3 && t != "cd" ? [] : hints(head + "format:" + t, all, words: list).prefix(5).map { h in var h = h; h.note = "Format"; return h }
-            return some.map { Hint(label: $0.0, query: head + $0.1, icon: $0.2, note: $0.3, look: nil) } + formats + seen
+            return who + some.map { Hint(label: $0.0, query: head + $0.1, icon: $0.2, note: $0.3, look: nil) } + formats + seen
         }
         let albums = Search(head).matches(in: all, words: list).map(\.album), v = p[1]
         guard let icon = fields.first(where: { $0.1 == (["colour": "color", "tempo": "bpm"][p[0]] ?? p[0]) + ":" })?.2 else { return [] }
