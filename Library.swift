@@ -382,7 +382,7 @@ private final class First<T>: @unchecked Sendable {
     }
 
     /// The real path, not a link's: the songs are found under it, and are looked for there while the folder is away.
-    nonisolated static func real(_ u: URL) -> String { realpath(u.path, nil).map { defer { free($0) }; return String(cString: $0) } ?? u.path }
+    nonisolated static func real(_ u: URL) -> String { realpath(u.path, nil).map { p in defer { free(p) }; return String(cString: p) } ?? u.path }
     nonisolated static func inside(_ path: String, _ folder: String) -> Bool { path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/") }
 
     private func look() async {

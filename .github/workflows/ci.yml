@@ -23,7 +23,7 @@ jobs:
     needs: tested
     if: ${{ !cancelled() && needs.tested.outputs.same != 'true' }}
     name: Mac
-    runs-on: macos-15
+    runs-on: macos-26   # the glass needs its tools
     steps:
       - uses: actions/checkout@v5
       - run: brew install ffmpeg
