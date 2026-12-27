@@ -302,6 +302,7 @@ struct LibraryView: View {
 /// The library's folders, to add, read again and remove: for the bar of a player with a SearchBubble, too. A wheel beside it says that the library is busy, the menu with what.
 struct LibraryFolders: View {
     @ObservedObject var library: MusicLibrary
+    var more: AnyView?   // the app's own part of the menu, below the folders
     var removed: ((String) -> Void)?
 
     var body: some View {
@@ -318,6 +319,7 @@ struct LibraryFolders: View {
             Button("Look for Changed Files") { library.scan(everyFile: true) }.disabled(library.folders.isEmpty)
             Button("Read Everything Again") { library.scan(again: true) }.disabled(library.folders.isEmpty)
             if !library.folders.isEmpty { Section("Remove from Library") { ForEach(library.folders, id: \.self) { f in Button(f) { library.remove(f); removed?(f) } } } }
+            if let more { more }
         } label: { Label("Folders", systemImage: "folder") }.labelStyle(.iconOnly)   // no warning when a NAS is off: its albums still show
             .help(library.missing.isEmpty ? "Music folders" : "Can't be read completely now: \(library.missing.joined(separator: ", ")). What was found there before still shows.")
     }
