@@ -77,7 +77,8 @@ extension LibrarySong {
 }
 
 extension Look {
-    static func of(_ i: CGImage, _ song: URL? = nil) -> Look {
+    /// 24 by 24, four bytes each, red first.
+    static func pixels(_ i: CGImage) -> [UInt8] {
         let n = 24
         var px = [UInt8](repeating: 0, count: n * n * 4)
         px.withUnsafeMutableBytes {
@@ -85,8 +86,12 @@ extension Look {
             c?.interpolationQuality = .high
             c?.draw(i, in: CGRect(x: 0, y: 0, width: n, height: n))
         }
+        return px
+    }
+
+    static func of(_ i: CGImage, _ song: URL? = nil) -> Look {
         var seen = eta_seen()
-        eta_look(px, 0, &seen)
+        eta_look(pixels(i), 0, &seen)
         return Look(hue: seen.hue < 0 ? nil : seen.hue, light: seen.light, things: Things.may(song) ? Things.on(i) : nil, small: withUnsafeBytes(of: seen.small) { Data($0) })
     }
 }

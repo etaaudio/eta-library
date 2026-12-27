@@ -29,6 +29,7 @@ struct LibraryView: View {
     @State private var over = false
     @State private var bar = false         // the pointer is over the bar
     @State private var roll: Double?       // while scrolling on the bar: where the bubble is on it, 0 to 1
+    @State private var glow: Glow?         // of the album that plays, once its cover is read
     @State private var ground: Look?       // the window's colour: that of the cover you stopped at, so that nothing flashes while you scroll
     @FocusState private var keys: Bool     // the covers have the arrow keys
     @Environment(\.colorScheme) private var scheme
@@ -62,6 +63,14 @@ struct LibraryView: View {
             if ground != nil { try? await Task.sleep(for: .seconds(0.3)) }   // the next cover starts this anew
             if !Task.isCancelled, let look = album?.look { withAnimation(still || ground == nil ? nil : .easeInOut(duration: 0.8)) { ground = look } }
         }
+        .task(id: playing) {
+            guard let id = playing, id != glow?.of, let a = library.albums.first(where: { $0.id == id }) else { return }
+            let i = await Cover.of(a.cover)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            if Task.isCancelled { return }
+            var main = a.look.map { $0.hue ?? -1 } ?? 2, c: [Float] = [0, 0, 0]
+            let has = i.map { eta_glow_second(Look.pixels($0), 24, 24 * 4, 0, &main, &c) } ?? false; if i == nil { main = -1 }
+            withAnimation(still ? nil : .easeOut(duration: 0.25)) { glow = Glow(of: id, main: main, second: has ? c : nil) }
+        }
         .onAppear { sort(); wheel = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown]) { ($0.type == .scrollWheel ? scrolled($0) : twice($0)) ? nil : $0 } }
         .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil }
         .onChange(of: library.albums) { sort() }
@@ -84,6 +93,16 @@ struct LibraryView: View {
         return Color(hue: hue ?? 0, saturation: hue == nil ? 0 : dark ? 0.75 : 0.34, brightness: dark ? (hue == nil ? 0.16 : 0.26) : 0.92)
     }
 
+    private struct Glow { let of: Album.ID, main: Double, second: [Float]? }
+    private var playing: Album.ID? { library.now.flatMap { library.album(with: $0.path) } }
+
+    /// The light around the cover that plays: its other colour, or one that stands out from the window's (LibraryCore.h). Unseen until the cover is read.
+    private var light: Color.Resolved {
+        let back = floor.resolve(in: EnvironmentValues()); var c: [Float] = [0, 0, 0]
+        eta_glow_colour(glow?.main ?? -1, glow?.second, [back.red, back.green, back.blue], scheme == .dark, &c)
+        return Color.Resolved(red: c[0], green: c[1], blue: c[2], opacity: glow != nil && glow?.of == playing ? 0.6 : 0)
+    }
+
     // MARK: Parts
 
     private var top: some View {
@@ -104,8 +123,8 @@ struct LibraryView: View {
     }
 
     private func row(side: CGFloat) -> some View {
-        Covers(at: at, floor: floor.resolve(in: EnvironmentValues()), albums: shown, side: side, flat: still, lit: library.now.flatMap { library.album(with: $0.path) }) { i in clicked = shown[i]; if i == middle { open() } else { go(Double(i)) } }
-            .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).clipped()
+        Covers(at: at, floor: floor.resolve(in: EnvironmentValues()), glow: light, albums: shown, side: side, flat: still, lit: playing) { i in clicked = shown[i]; if i == middle { open() } else { go(Double(i)) } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).mask { Rectangle().padding(.top, -side * 0.15) }   // the shadows and the glow reach above the row
             .onHover { over = $0 }
             .gesture(DragGesture(minimumDistance: 4).onChanged {
                 let start = from ?? at

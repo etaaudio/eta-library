@@ -82,6 +82,11 @@ const float *eta_key_tint(int key);
 /* What a cover looks like, from 24 x 24 pixels of 4 bytes. red: where in them red is, 0 or 2. hue 0 to 1, below 0: black, white or grey. small: 12 x 12 spots, to know it again */
 typedef struct { double hue, light; uint8_t small[12 * 12 * 3]; } eta_seen;
 void eta_look(const uint8_t *pixels, int red, eta_seen *out);
+/* The glow around the cover that plays. First the cover's other colour: the most frequent one at least 60 degrees from its main hue; false: none. Pixels as for eta_look, or a larger square of `side`, `row`
+ * bytes a line, which is shrunk inside. main: the hue eta_look found, below 0 without one; 2: not known, then it is worked out as there. Then the glow's colour: that one (NULL: none), else the inverse of the
+ * main one, else white in dark and black in light mode, with a contrast of 3 to `back`, the colour the window goes to. Colours are 0 to 1. */
+bool eta_glow_second(const uint8_t *px, int side, int row, int red, double *main, float *out);
+void eta_glow_colour(double main, const float *_Nullable second, const float *back, bool dark, float *out);
 double eta_hue(const uint8_t *pixels, int n, int red);        /* the strongest hue of any n pixels, without judging whether there is enough of it; below 0: none at all */
 
 /* A minute of a song, mono at 22050 Hz. First how much louder each moment is than the one before, over all pitches: where notes start. A graphics chip may do that part. */

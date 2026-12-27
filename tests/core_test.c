@@ -174,6 +174,36 @@ static void test_tags(void)
     printf("LibraryCore: tags of FLAC, DSF, WAV and M4A, and damaged files\n");
 }
 
+typedef struct { int x0, y0, x1, y1; unsigned colour; } patch;
+static bool tone(const float c[3], unsigned want) { for (int i = 0; i < 3; i++) if (fabs(c[i] * 255 - (double)(want >> (16 - 8 * i) & 255)) > 1.5) return false; return true; }
+static void test_glow(void)
+{
+    enum { NONE = 1 << 24 };
+    static uint8_t px[240 * 240 * 4];
+    const struct { patch p[3]; double main, then; unsigned want; } C[] = {
+        { { { 0, 0, 24, 24, 0xC02020 }, { 4, 4, 12, 12, 0x2040C0 } }, 0, 0, 0x2244CC }, { { { 0, 0, 24, 24, 0xC02020 }, { 4, 4, 12, 12, 0x2040C0 } }, 2, 0, 0x2244CC },
+        { { { 0, 0, 24, 24, 0xC02020 }, { 4, 4, 12, 12, 0xC06020 } }, 0, 0, NONE },
+        { { { 0, 0, 24, 24, 0x2040C0 }, { 0, 0, 12, 8, 0xD0C030 }, { 12, 12, 18, 18, 0x30B040 } }, 0.6333, 0.6333, 0xD0C030 },
+        { { { 0, 0, 24, 24, 0xFFFFFF }, { 4, 11, 20, 12, 0xE02010 } }, -1, -1, 0xE02010 }, { { { 0, 0, 24, 24, 0xFFFFFF }, { 4, 11, 20, 12, 0xE02010 } }, 2, -1, 0xE02010 },
+        { { { 0, 0, 24, 24, 0xFFFFFF }, { 4, 11, 7, 12, 0xE02010 } }, -1, -1, NONE }, { { { 0, 0, 24, 24, 0x808080 }, { 4, 4, 12, 12, 0x303030 } }, 2, -1, NONE },
+        { { { 0, 0, 24, 24, 0x604830 }, { 2, 2, 12, 12, 0x203860 } }, 0.0833, 0.0833, 0x4477CC } };
+    for (size_t k = 0; k < sizeof C / sizeof *C; k++) for (int f = 1; f <= 10; f += f == 1 ? 1 : 8) for (int red = 0; red < 3; red += 2) {
+        int side = 24 * f;
+        for (int i = 0; i < 3; i++) for (int y = C[k].p[i].y0 * f; y < C[k].p[i].y1 * f; y++) for (int x = C[k].p[i].x0 * f; x < C[k].p[i].x1 * f; x++) for (int c = 0; c < 3; c++) px[(y * side + x) * 4 + (c == 1 ? 1 : c ? 2 - red : red)] = (uint8_t)(C[k].p[i].colour >> (16 - 8 * c));
+        double main = C[k].main;
+        float out[3];
+        bool got = eta_glow_second(px, side, side * 4, red, &main, out);
+        assert(got == (C[k].want != NONE) && (!got || tone(out, C[k].want)) && fabs(main - C[k].then) < 0.01);
+    }
+    const struct { double main; unsigned second, back; bool dark; unsigned want; } G[] = {
+        { 0, 0x3355CC, 0x421111, true, 0x4060CF }, { 0, 0x3355CC, 0xEB9B9B, false, 0x3355CC }, { 0.6333, 0xCC4433, 0x421111, true, 0xE0D196 }, { -1, 0xF0D040, 0xEBEBEB, false, 0x9A8629 }, { 0, NONE, 0x421111, true, 0x26BEBE },
+        { 0, NONE, 0xEB9B9B, false, 0x156969 }, { 0.1667, NONE, 0x111142, true, 0xFFFFFF }, { 0.6667, NONE, 0xEBEB9B, false, 0 }, { -1, NONE, 0x292929, true, 0xFFFFFF }, { -1, NONE, 0xEBEBEB, false, 0 }, { 0, 0xCCAA33, 0x421111, true, 0x6DB583 } };
+    for (size_t k = 0; k < sizeof G / sizeof *G; k++) {
+        float s[3], b[3], out[3];
+        for (int i = 0; i < 3; i++) { s[i] = (float)(G[k].second >> (16 - 8 * i) & 255) / 255; b[i] = (float)(G[k].back >> (16 - 8 * i) & 255) / 255; }
+        eta_glow_colour(G[k].main, G[k].second == NONE ? NULL : s, b, G[k].dark, out); assert(tone(out, G[k].want));
+    }
+}
 int main(void)
 {
     test_tags();
@@ -298,6 +328,7 @@ int main(void)
         assert(eta_chosen_cover(j, 22) && eta_chosen_cover(p, 65) && !eta_chosen_cover(j, 21) && !eta_chosen_cover(p, 64) && !eta_chosen_cover(p, 0));
         j[21] = 'x'; p[0] = 0; assert(!eta_chosen_cover(j, 22) && !eta_chosen_cover(p, 65));
     }
+    test_glow();
     puts("LibraryCore: ok");
     return 0;
 }
