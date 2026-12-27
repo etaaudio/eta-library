@@ -237,7 +237,6 @@ struct OrderSlider: View {
     @GestureState private var moved: CGFloat?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
-    @Environment(\.accessibilityReduceTransparency) private var plain
     var h: CGFloat = 28
     @State private var last = Date.distantPast
     var w: CGFloat = 60
@@ -270,11 +269,11 @@ struct OrderSlider: View {
     private var twice: Bool { last.timeIntervalSinceNow > -0.4 }   // the finger's click before this one
     #endif
 
-    private var glass: some View {
-        Group {
-            if #available(macOS 26, iOS 26, *), !plain { Color.white.opacity(scheme == .dark ? 0.1 : 0.35).clipShape(Capsule()).glassEffect(.clear.interactive(), in: Capsule()) } else { Capsule().fill(scheme == .dark ? Color(white: 0.4) : .white) }
+    @ViewBuilder private var glass: some View {
+        if #available(macOS 26, iOS 26, *) { Color.clear.glassEffect(.regular, in: Capsule()).allowsHitTesting(false) } else {
+            Capsule().fill(scheme == .dark ? Color(white: 0.4) : .white)
+                .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.7), .white.opacity(0.1)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
+                .shadow(color: .black.opacity(0.22), radius: 5, y: 2).allowsHitTesting(false)
         }
-        .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.7), .white.opacity(0.1)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
-        .shadow(color: .black.opacity(0.22), radius: 5, y: 2).allowsHitTesting(false)
     }
 }
