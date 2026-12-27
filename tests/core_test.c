@@ -87,8 +87,21 @@ static buf m4a_file(void)
     return o;
 }
 
+static void genre_is(const char *tag, const char *want)   /* old programs write a number */
+{
+    buf o = { 0 };
+    size_t n = strlen(tag) + 1;
+    eta_tags t = { 0 };
+    put_raw(&o, "ID3\3\0\0\0\0\0", 9); put_be(&o, 10 + n, 1);
+    put_raw(&o, "TCON", 4); put_be(&o, n, 4); put_be(&o, 0, 3); put_raw(&o, tag, n - 1);
+    put_be(&o, 0xFFFB9064, 4); put_be(&o, 0, 413);
+    read_it(&o, "mp3", false, &t);
+    assert(want ? t.genre && !strcmp(t.genre, want) : !t.genre || !*t.genre);
+    eta_tags_free(&t);
+}
 static void test_tags(void)
 {
+    genre_is("(17)", "Rock"); genre_is("(79)", "Hard Rock"); genre_is("(80)", "Folk"); genre_is("111", "Slow Jam"); genre_is("(191)", "Psybient"); genre_is("(80)Folk Songs", "Folk Songs"); genre_is("(192)", NULL);
     eta_tags t;
     char l[40];
     buf f = flac_file();
