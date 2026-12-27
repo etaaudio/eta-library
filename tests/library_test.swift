@@ -582,6 +582,19 @@ import ImageIO
         for n in Array(0..<300) + [1000, 5000] { try flac.prefix(n).write(to: cut); _ = SongTags(cut, picture: true) }
         for i in 0..<400 { var d = flac.prefix(9000); d[4 + i] = 255; try d.write(to: cut); _ = SongTags(cut, picture: true) }
         check(true, "damaged FLAC files do no harm")
+
+        do {
+            // A cover that comes and goes while it is read, as when one is saved or a network drive drops out.
+            let song = many.appending(path: "1.wav"), art = many.appending(path: "cover.png"), gone = many.appending(path: "away.png"), tags = SongTags(music.appending(path: "Blue/01.flac"))
+            let paper = CGContext(data: nil, width: 60, height: 60, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            let png = CGImageDestinationCreateWithURL(art as CFURL, "public.png" as CFString, 1, nil)!; CGImageDestinationAddImage(png, paper.makeImage()!, nil); check(CGImageDestinationFinalize(png), "a cover")
+            let cover = MusicLibrary(file: many.appending(path: "l.json"), wait: .zero).look
+            Things.only([]); defer { Things.only(nil) }   // no recognition: it is about the file
+            let end = Date() + 1.5, moves = Task.detached { while Date() < end { rename(art.path, gone.path); usleep(50); rename(gone.path, art.path); usleep(50) } }
+            let seen = await Task.detached { var n = (with: 0, none: 0); while Date() < end { if cover(song, tags) == nil { n.none += 1 } else { n.with += 1 }; _ = SongTags.chosen(song) }; return n }.value
+            await moves.value
+            check(seen.with > 0 && seen.none > 0, "a cover that comes and goes does no harm: \(seen)")
+        }
         if failed { exit(1) }
     }
 }

@@ -28,8 +28,10 @@ struct SongTags {
 
     /// Whether the cover in the song's folder goes before the picture in the song: one chosen in Album Art that couldn't be put into it.
     static func chosen(_ song: URL) -> Bool {
-        guard let f = ["cover.jpg", "cover.png"].lazy.compactMap({ try? FileHandle(forReadingFrom: song.deletingLastPathComponent().appending(path: $0)) }).first, let d = try? f.read(upToCount: 65) else { return false }
-        return eta_chosen_cover([UInt8](d), d.count)   // only of the one that would show
+        for n in ["cover.jpg", "cover.png"] {   // only the one that would show
+            if let f = try? FileHandle(forReadingFrom: song.deletingLastPathComponent().appending(path: n)) { let d = (try? f.read(upToCount: 65)) ?? Data(); return eta_chosen_cover([UInt8](d), d.count) }
+        }
+        return false
     }
 
     /// Title, artist and album from the names of the file and its folder, which is often all a DSD file has: "05 - Artist - Title (DSD256).dsf" in "Artist - Album [DSD64]".
