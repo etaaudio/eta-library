@@ -83,6 +83,7 @@ import ImageIO
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             var had = try JSONSerialization.jsonObject(with: Data(contentsOf: index)) as! [String: Any]
             for k in ["format", "formats", "version", "whole", "key", "day", "small"] + (old == "1.2.10" ? ["things"] : []) { had[k] = nil }
+            had["year"] = (had["year"] as! [Any]).map { $0 as? Int == 1997 ? 2017 : $0 }   // that of the edition, as they read it
             let date = (had["dated"] as! [String]).map { var st = stat(); stat($0, &st); return Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9 }
             had["date"] = date
             var bytes = try JSONSerialization.data(withJSONObject: had)
@@ -365,6 +366,15 @@ import ImageIO
         check(Order.date.sort(shop).map(\.id) == ["b", "g", "a", "f", "c", "d", "e"] && Strip(Order.date.sort(shop), .date).shelves == [0..<4, 4..<6, 6..<7], "by release, to the day")
         let genres = Order.genre.sort([genred("a", "Rock", 0.6), genred("b", "Jazz", nil), genred("c", "Jazz", 0.3), genred("d", "Rock", 0.1), genred("e", "Jazz", 0)])
         check(genres.map(\.id) == ["e", "c", "b", "d", "a"] && Strip(genres, .genre).shelves == [0..<3, 3..<5], "in each genre by colour, black last")
+        // The names of the sections along the bar.
+        let line = Strip(Order.date.sort(shop), .date)
+        check(line.names == [.init(text: "1960s", albums: 0..<4), .init(text: "1990s", albums: 4..<6), .init(text: "No date", albums: 6..<7)] && Strip(Order.artist.sort(shop), .artist).names.map(\.text) == ["#", "A", "B", "No artist"], "by date the decades, never single years; by artist the letters")
+        func shown(_ s: Strip, _ width: Double, _ length: Double, _ here: Int) -> [String] { s.labels(s.names.map { _ in width }, along: length, here: here).sorted { $0.x < $1.x }.map { s.names[$0.i].text } }
+        check(shown(line, 40, 700, 0) == ["1960s", "1990s", "No date"] && shown(line, 40, 100, 0) == ["1960s", "1990s"] && shown(line, 40, 100, 6) == ["1960s", "No date"], "what has room, and always the one you are in")
+        let spelled = Strip(g, .genre)
+        check(spelled.names.map(\.text) == ["Électro", "hip hop", "House", "Jazz", "Rock", "演歌", "No genre"] && Strip(mix, .both).names.map(\.text) == ["Jazz", "Rock", "No genre"] && Strip(k, .tempo).names.isEmpty && Strip([], .genre).names.isEmpty, "a genre has one name, however it is spelled")
+        check((0..<8).allSatisfy { i in shown(spelled, 90, 300, i).contains(spelled.names[spelled.shelves.firstIndex { $0.contains(i) }!].text) }, "the one you are in always shows")
+        check(Order(rawValue: "Genre + Format") == .both && Order(rawValue: "Tempo") == .tempo && Order(rawValue: "Date") == .date && Order.date.label == "Decade", "the setting reads as before")
         for o in [Order.tempo, .key, .colour] {
             let row = o.sort(slow + fast), strip = Strip(row, o)
             check(zip(strip.at, strip.at.dropFirst()).allSatisfy { abs($1 - $0 - 1 / 33) < 1e-9 }, "the same share for each album by \(o.rawValue), however far apart they are")

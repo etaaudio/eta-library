@@ -379,7 +379,7 @@ private final class First<T>: @unchecked Sendable {
                     return (new.map { u in let t = u == first && h != nil ? h : SongTags(u); return (u.path, t?.format ?? SoundFormat.read(u), t?.year, t?.day ?? 0) }, first.map { u in look(u, h) ?? (FileManager.default.isReadableFile(atPath: u.path) ? Look(light: -1, things: []) : nil) })
                 } }
                 guard let (formats, l) = got else { away += kept.folders.filter { Self.inside(a.songs[0].path, $0) }; continue }   // it hung: the others in its folder at the next start
-                for case let (p, f?, y, d) in formats { if var s = kept.songs[p] { s.format = s.format ?? f; s.year = s.year ?? y; s.day = d; kept.songs[p] = s; some = true } }
+                for case let (p, f?, y, d) in formats { if var s = kept.songs[p] { s.format = s.format ?? f; s.year = y ?? s.year; s.day = d;   /* the original date, too */ kept.songs[p] = s; some = true } }
                 if var l = l ?? nil, let old = kept.looks[id] {   // all of it: if it isn't the cover that was there, its colour is another too
                     if l.light < 0 { kept.looks[id]?.things = []; kept.looks[id]?.small = Data() } else {
                         l.things = l.things ?? old.things; kept.looks[id] = l

@@ -122,6 +122,29 @@ static void test_tags(void)
     f = dsf_file(); assert(read_it(&f, "dsf", false, &t) && !strcmp(t.title, "\xC3\x89t\xC3\xA9") && t.bpm == 98 && t.seconds == 10);
     eta_sound_label(t.f, l, sizeof l); assert(!strcmp(l, "DSD256")); eta_tags_free(&t);
     f = wav_file(); assert(read_it(&f, "wav", false, &t) && !strcmp(t.title, "Tone") && t.seconds == 3 && t.f.bits == 16); eta_tags_free(&t);
+    static const struct { const char *date, *first; int year, out; } D[] = { { "2004-03-02", "1977-05-01", 2004, 19770501 }, { "2004-03-02", "1977", 2004, 19770000 }, { NULL, "1977", 1977, 19770000 }, { "1977-05-01", "1977", 1977, 19770501 },
+        { "2004-03-02", NULL, 2004, 20040302 }, { "2004", "77", 2004, 20040000 }, { "2004", "unknown", 2004, 20040000 }, { "2004", "0000", 2004, 20040000 }, { "2004", "", 2004, 20040000 } };
+    static const char *const N[][2] = { { "DATE", "originaldate" }, { "DATE", "ORIGINALYEAR" }, { "TDRC", "TDOR" }, { "TYER", "TORY" }, { "TYE", "TOR" }, { "TYER", "TORY" }, { "TYER", "TORY" } };
+    for (size_t i = 0; i < sizeof D / sizeof *D; i++) for (int how = 0; how < 7; how++) {   /* a later edition, and when it first came out: in FLAC under two names, in ID3v2.4, 2.3 and 2.2, and in 2.3 of a DSF and a WAV */
+        buf c = { 0 }, o = how < 2 ? flac_file() : how == 5 ? dsf_file() : how == 6 ? wav_file() : (buf){ 0 };
+        const char *v[] = { D[i].date, D[i].first };
+        for (int k = 0; k < 2; k++) if (v[k]) {
+            const char *id = N[how][k];
+            size_t l = strlen(v[k]), m = strlen(id);
+            if (how < 2) { put_le(&c, m + 1 + l, 4); put_raw(&c, id, m); put_raw(&c, "=", 1); } else { put_raw(&c, id, m); put_be(&c, l + 1, (int)m); put_be(&c, 0, how == 4 ? 1 : 3); }
+            put_raw(&c, v[k], l);
+        }
+        if (how < 2) { o.n = 42; put_be(&o, 0x84, 1); put_be(&o, c.n + 8, 3); put_be(&o, 0, 4); put_le(&o, (uint64_t)!!v[0] + !!v[1], 4); put_raw(&o, c.b, c.n); }
+        else {
+            if (how == 5) o.n = 92;   /* in the place of its own tag */
+            if (how == 6) { o.n -= 16; put_raw(&o, "id3 ", 4); put_le(&o, c.n + 10, 4); }
+            put_raw(&o, "ID3", 3); put_be(&o, how == 2 ? 4 : how == 4 ? 2 : 3, 1); put_be(&o, 0, 2); put_be(&o, 0, 2); put_be(&o, c.n >> 7, 1); put_be(&o, c.n & 127, 1); put_raw(&o, c.b, c.n);
+            if (how < 5) { put_be(&o, 0xFFFB9064, 4); put_be(&o, 0, 413); }
+        }
+        read_it(&o, how < 2 ? "flac" : how == 5 ? "dsf" : how == 6 ? "wav" : "mp3", false, &t);
+        if (t.year != D[i].year || eta_first_out(&t) != D[i].out) { printf("dates %zu, way %d: %d %d\n", i, how, t.year, eta_first_out(&t)); abort(); }
+        eta_tags_free(&t);
+    }
     f = m4a_file(); assert(read_it(&f, "m4a", false, &t) && !strcmp(t.title, "Hello") && t.seconds == 61.5 && t.f.bits == 24 && t.f.rate == 192000 && !strcmp(t.f.kind, "ALAC")); eta_tags_free(&t);
     buf all[] = { flac_file(), dsf_file(), wav_file(), m4a_file() };
     static const char *const EXT[] = { "flac", "dsf", "wav", "m4a", "mp3", "dff", "aiff" };
@@ -238,6 +261,31 @@ int main(void)
             for (int i = 0; i < 3; i++) x[i] = (eta_sortable){ W[any(3)], W[any(3)], W[1 + i], W[any(3)], any(3) * 63, any(3), any(4) ? any(5) / 9.0 : INFINITY, (int)any(5) - 1, any(3) ? 1950 + (int)any(3) : 0, (int)any(3) * 101, W[any(3)] };
 #define L(i, j) (eta_compare(o, &x[i], &x[j]) < 0)
             assert(L(0, 1) != L(1, 0) && !eta_compare(o, x, x) && !(L(0, 1) && L(1, 2) && L(2, 0)) && !(L(1, 0) && L(2, 1) && L(0, 2)));
+        }
+        {   /* which names of the sections stay on the bar */
+            eta_label l[] = { { .start = 0, .end = 100, .width = 200 }, { .start = 100, .end = 110, .width = 50 }, { .start = 110, .end = 400, .width = 60 }, { .start = 400, .end = 490, .width = 40 }, { .start = 490, .end = 500, .width = 60 } };
+            eta_labels(l, 5, 500, -1);   /* the first is cut short before the longest, the second has no room, nor has the last, which would end past the bar */
+            assert(l[0].x == 0 && l[0].shown == 96 && !l[1].shown && l[2].x == 110 && l[2].shown == 60 && l[3].x == 400 && l[3].shown == 40 && !l[4].shown);
+            eta_labels(l, 5, 500, 0); assert(l[0].shown == 200 && !l[2].shown && l[3].shown == 40);   /* where you are: whole, and what was in its way is gone */
+            eta_labels(l, 5, 500, 4); assert(l[4].x == 440 && l[4].shown == 60 && !l[3].shown && l[2].shown == 60);
+            eta_label c[] = { { .start = 0, .end = 200, .width = 230 }, { .start = 200, .end = 290, .width = 60 }, { .start = 290, .end = 300, .width = 50 } };
+            eta_labels(c, 3, 400, -1); assert(c[0].shown == 230 && c[1].x == 244 && c[1].shown == 60 && !c[2].shown);   /* a little on, but not past the middle of its section */
+            eta_labels(c, 3, 400, 2); assert(c[2].x == 290 && c[2].shown == 50 && c[0].shown == 230 && !c[1].shown);
+            eta_label d[] = { { .start = 0, .end = 200, .width = 300 }, { .start = 200, .end = 290, .width = 60 } };
+            eta_labels(d, 2, 400, 1); assert(d[1].x == 200 && d[1].shown == 60 && d[0].shown == 186);   /* cut short before where you are */
+            for (int k = 0; k < 20000; k++) {
+                eta_label r[30];
+                int n = (int)any(31), at = 0, here = (int)any(32) - 1;
+                double length = 200 + any(1000);
+                for (int i = 0; i < n; i++) { int e = at + (int)any(60); r[i] = (eta_label){ .start = at, .end = e, .width = 20 + any(300) }; at = e; }
+                for (int i = 0; i < n; i++) { r[i].start *= length / (at + 1); r[i].end *= length / (at + 1); }
+                eta_labels(r, n, length, here);
+                if (here >= 0 && here < n) assert(r[here].shown == fmin(r[here].width, length));
+                for (int i = 0; i < n; i++) {
+                    assert(r[i].shown >= 0 && (!r[i].shown || (r[i].x >= 0 && r[i].x + r[i].shown <= length + 1e-6 && (r[i].shown >= 60 || r[i].shown == r[i].width))));
+                    for (int j = 0; j < i; j++) assert(!r[i].shown || !r[j].shown || r[i].x + r[i].shown + 14 <= r[j].x + 1e-6 || r[j].x + r[j].shown + 14 <= r[i].x + 1e-6);
+                }
+            }
         }
     }
     assert(eta_name_fit(S("bee gees"), S("bee gees")) == 0 && eta_name_fit(S("bee gees"), S("bee g")) == 1 && eta_name_fit(S("bee gees"), S("gee")) == 2 && eta_name_fit(S("bee gees"), S("ees")) == 3);

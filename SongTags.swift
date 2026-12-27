@@ -20,7 +20,8 @@ struct SongTags {
     private init(_ t: eta_tags) {
         func text(_ p: UnsafeMutablePointer<CChar>?) -> String { p.map { String(cString: $0) } ?? "" }
         title = text(t.title); artist = text(t.artist); album = text(t.album); albumArtist = text(t.album_artist); genre = text(t.genre); composer = text(t.composer)
-        year = t.year > 0 ? Int(t.year) : nil; day = Int(t.day); track = t.track > 0 ? Int(t.track) : nil; bpm = t.bpm > 0 ? t.bpm : nil; seconds = t.seconds
+        let out = withUnsafePointer(to: t) { Int(eta_first_out($0)) }   // of a later edition the original date
+        year = out > 0 ? out / 10000 : nil; day = out % 10000; track = t.track > 0 ? Int(t.track) : nil; bpm = t.bpm > 0 ? t.bpm : nil; seconds = t.seconds
         format = SoundFormat(kind: withUnsafeBytes(of: t.f.kind) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }, rate: Int(t.f.rate), bits: Int(t.f.bits)); channels = Int(t.f.channels)
         picture = t.pic.map { Data(bytes: $0, count: t.npic) }
     }

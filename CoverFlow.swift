@@ -1,4 +1,4 @@
-// The library as a row of covers to flick through, by colour, by tempo, by both, by genre or by format. SPDX-License-Identifier: MIT
+// The library as a row of covers to flick through, by colour, by tempo, by both, by genre, by format, by artist or by decade. SPDX-License-Identifier: MIT
 import SwiftUI
 
 struct LibraryView: View {
@@ -16,6 +16,8 @@ struct LibraryView: View {
 
     @AppStorage("libraryOrder") private var order = Order.tempo
     @State private var found: [Album] = []   // the whole row: what the search finds, in order
+    @State private var strip = Strip([], .colour)   // the sections of the whole row: worked out once for each order and library
+    @State private var widths: [Double] = []   // of their names
     @State private var shown: [Album] = []   // of these the selected ones, or all
     @State private var at = 0.0            // where the row is: 2.5 is between the third and the fourth cover
     @State private var from: Double?       // where a drag began
@@ -42,15 +44,16 @@ struct LibraryView: View {
         VStack(spacing: 0) {
             if field { top }
             if let opened { page(opened).id(opened.cover).transition(.opacity) } else if let album {
-                GeometryReader { g in row(side: min(g.size.height / 1.3, g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
+                if order.named { heading }
+                GeometryReader { g in row(side: min(g.size.height / (order.named ? 1.24 : 1.3), g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
                     .frame(minHeight: 150)
                 about(album).frame(maxWidth: .infinity).overlay(alignment: .bottomLeading) { if !library.chosen.isEmpty { selection } }
-                Shelves(albums: found, order: order, chosen: library.chosen, shelf: order.shelfID(album), middle: place, look: order == .colour ? album.look : ground, roll: roll) { i in
-                    let id = library.nearest(i, in: found)
-                    if let i = shown.firstIndex(where: { $0.id == id }) { go(Double(i), animated: false) }
-                } follow: { follow($0) } drag: { library.drag($0, of: found, middle: place) }
+                Shelves(albums: found, order: order, strip: strip, chosen: library.chosen, shelf: order.shelfID(album), middle: place, look: order == .colour ? album.look : ground, roll: roll, go: jump) { follow($0) } drag: { library.drag($0, of: found, middle: place) }
                     .frame(height: 34).onHover { bar = $0 }.padding(.horizontal, 28).padding(.top, 14)
-                songs(album).padding(.horizontal, 14).padding(.top, 8).frame(minHeight: 70, idealHeight: 170, maxHeight: 190)
+                VStack(spacing: 0) {   // the names and the heading take their room from the songs, not from the covers
+                    if order.named { ShelfNames(strip: strip, widths: widths, middle: place, go: jump).padding(.horizontal, 28) }
+                    songs(album).padding(.horizontal, 14).padding(.top, 8)
+                }.frame(minHeight: order.named ? 92 : 70, idealHeight: order.named ? 134 : 170, maxHeight: order.named ? 154 : 190)
             } else { empty.frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .overlay(alignment: .topTrailing) { if let search, !query.isEmpty { SearchField(library: library, open: search).padding(.trailing, 28).padding(.top, 4) } }
@@ -120,6 +123,13 @@ struct LibraryView: View {
             .accessibilityElement().accessibilityLabel("Albums").accessibilityValue(album.map { "\($0.title), \($0.artist), \(order.shelf($0)), \(middle + 1) of \(shown.count)" } ?? "")
             .accessibilityAdjustableAction { go((at + ($0 == .increment ? 1 : -1)).rounded()) }
             .accessibilityAction { open() }
+    }
+
+    /// The section you are in, large: the genre, the format, the artist's letter or the decade. Beside the search's field, if that floats here.
+    private var heading: some View {
+        let beside = search != nil && !query.isEmpty, name = strip.names.first { $0.albums.contains(place) }?.text ?? ""
+        return Text(name).font(.system(size: 28, weight: .semibold)).monospacedDigit().lineLimit(1).contentTransition(.opacity).animation(still ? nil : .easeOut(duration: 0.2), value: name)
+            .frame(maxWidth: .infinity, alignment: beside ? .leading : .center).frame(height: 38).padding(.leading, 28).padding(.trailing, beside ? 430 : 28).accessibilityAddTraits(.isHeader)
     }
 
     /// The name leads to all of the artist's albums.
@@ -251,6 +261,12 @@ struct LibraryView: View {
         library.picked = album?.id
     }
 
+    /// To this album of the whole row, or the nearest that shows.
+    private func jump(_ i: Int) {
+        let id = library.nearest(i, in: found)
+        if let i = shown.firstIndex(where: { $0.id == id }) { go(Double(i), animated: false) }
+    }
+
     /// To where the bubble is held, between two covers too.
     private func follow(_ x: Double) {
         if library.chosen.isEmpty { go(x, animated: false); return }
@@ -275,6 +291,7 @@ struct LibraryView: View {
 
     private func sort() {
         found = Search(query).albums(in: library.albums, words: library.words, by: order)
+        strip = Strip(found, order); widths = ShelfNames.widths(strip)
         shown = library.narrow(found)
         at = Double(shown.firstIndex { $0.id == library.picked } ?? 0)   // not found in this search: the first, and back to it afterwards
         if library.opened != nil, opened == nil { library.opened = nil }
@@ -289,7 +306,7 @@ struct LibraryView: View {
         guard over || bar, opened == nil, let first = shown.first, let last = shown.last else { return false }
         let across = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY), d = across ? e.scrollingDeltaX : e.scrollingDeltaY
         if bar {
-            let strip = Strip(found, order), ends = [first, last].map { a in strip.at[found.firstIndex { $0.id == a.id } ?? 0] }
+            let ends = [first, last].map { a in strip.at[found.firstIndex { $0.id == a.id } ?? 0] }
             let step = (across && e.isDirectionInvertedFromDevice ? d : -d) * (e.hasPreciseScrollingDeltas ? 1 : 8)   // sideways it goes with the fingers, down is on
             let x = min(max((roll ?? strip.at[place]) + step / max((e.window?.frame.width ?? 900) - 80, 1), ends[0]), ends[1])   // ponytail: as if the bar were as wide as the window, which it is in ETA Player
             roll = x; follow(strip.place(x))

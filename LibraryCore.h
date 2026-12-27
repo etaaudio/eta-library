@@ -55,11 +55,13 @@ typedef struct {
     uint8_t *_Nullable pic;          /* the cover's file (JPEG, PNG), when asked for */
     size_t npic;
     bool front;
+    int original;                    /* when it first came out, as eta_date, of a remaster or a later edition, whose own date is `year` and `day`; 0: not known */
 } eta_tags;
 bool eta_tags_read(FILE *file, const char *ext, bool picture, eta_tags *out);   /* just opened. ext: small letters, without the dot. False: it can't be understood; what was found until then is there all the same */
 void eta_tags_from_name(const char *path, eta_tags *t);   /* title, artist and album from the file's and its folder's name: what is missing is filled in */
 void eta_tags_free(eta_tags *t);
 int eta_date(const char *s);                                             /* "1959-08-17T07:00:00Z", "1959/08" or "1959": 19590817, 19590800, 19590000. January 1 is how programs write "only the year". 0: none */
+int eta_first_out(const eta_tags *t);                                    /* what the library goes by, as eta_date: `original` where there is one, else the year and day */
 void eta_date_name(int year, int day, char *out);                       /* "Aug 17, 1959", "Aug 1959" or "1959"; room for 24 */
 void eta_clean(char *name);   /* without rate labels ("(DSD256)", "[DSD64]", "_DSD128"), underscores and doubled spaces */
 
@@ -89,7 +91,7 @@ int eta_key(const float *x, int samples);                     /* 0 is C major, 1
 
 /* The orders. Colour: round the wheel, then slow to fast. Tempo: shelves of 10 BPM, each round the Camelot wheel, then by colour where no key is known. Key:
  * round that wheel, each slow to fast. Genre: A to Z, each by colour. Format: the best first, each by artist, then year. Both: by genre, each by format.
- * Artist: A to Z without "The", each from the first album to the last. Date: by release, the first one first; in a year those whose day isn't known come before the others.
+ * Artist: A to Z without "The", each from the first album to the last. Date: by when it first came out, the oldest first, in sections of ten years; in a year those whose day isn't known come before the others.
  * What isn't known comes last. Windows keeps these numbers in its settings. */
 enum { ETA_COLOUR, ETA_TEMPO, ETA_GENRE, ETA_FORMAT, ETA_BOTH, ETA_KEY, ETA_BY_ARTIST, ETA_BY_DATE };
 typedef struct {
@@ -106,6 +108,15 @@ void eta_initial(const char *filed, char *out);     /* room for 8. The artist's 
 const char *eta_colour(double hue, double light);   /* "Red" to "Pink", "White", "Grey" or "Black"; hue below 0: without colour */
 double eta_place(double hue, double light);   /* a cover's: red first, round the colour wheel; then those without colour (hue below 0), light to dark */
 int eta_key_place(int key);                   /* on the Camelot wheel: 0 is 1A, 1 is 1B, 23 is 12B. Keys: 0 is C major, 11 B major, 12 C minor, 23 B minor */
+
+/* The names of an order's sections along the bar, each from where its section starts, or a little on if another reaches in there. The longest sections come first, and
+ * none overlaps another. One with too little room is cut short, if enough of it is left to read. `here`, the section you are in, always shows, and whole: what is in
+ * its way is cut short too, or goes. Below 0: none. */
+typedef struct {
+    double start, end, width;   /* of its section on the bar, and of its text */
+    double x, shown;            /* out: where its text begins, and how much room it has; 0: it doesn't show */
+} eta_label;
+void eta_labels(eta_label *all, int n, double length, int here);   /* length: of the bar */
 
 /* A search, plain, cut into its terms: "miles blue", artist:"miles davis" title: album: genre: composer: cover: year:1950-1960 bpm:>140 color:blue format:dsd */
 enum { ETA_WORD, ETA_THING, ETA_SOUND, ETA_TITLE, ETA_ALBUM, ETA_SONG_GENRE, ETA_COMPOSER, ETA_ARTIST, ETA_BPM, ETA_YEAR, ETA_COLOURED, ETA_TERMS = 32 };

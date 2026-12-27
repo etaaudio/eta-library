@@ -409,6 +409,7 @@ extension Look {
 enum Order: String, CaseIterable, Identifiable {
     case tempo = "Tempo", colour = "Color", key = "Key", genre = "Genre", format = "Format", both = "Genre + Format", artist = "Artist", date = "Date"
     var id: Self { self }
+    var label: String { self == .date ? "Decade" : rawValue }   // the raw value is in the settings
 
     /// What stands together, for the orders that have as much room for each shelf as for the next.
     func shelfID(_ a: Album) -> String? { self == .artist ? a.initial : self == .date ? a.year.map { String($0 / 10) } ?? "" : self == .genre || self == .both ? a.genreID : self == .format ? a.section : self == .tempo ? a.bpm.map { String(Int($0 / 10)) } ?? "" : self == .key ? a.key.map(Camelot.name) ?? "" : nil }
@@ -416,6 +417,7 @@ enum Order: String, CaseIterable, Identifiable {
     var shelved: Bool { self != .colour }
     var rated: Bool { self == .format || self == .both }   // in the colours of the sample rates
     var keyed: Bool { self == .tempo || self == .key }   // the two halves of Tempo, both in the colours of the keys
+    var named: Bool { !keyed && self != .colour }   // the section you are in stands large above the covers, and the names of all along the bar
 
     /// The shelf an album stands on.
     func shelf(_ a: Album) -> String {
@@ -457,7 +459,10 @@ struct Momentum {
 /// Where the albums are on the slab below the covers, from 0 to 1. Each has the same share, so a colour, a genre, a format or 10 BPM is as long as the part of the albums that have it, and nothing is empty.
 struct Strip {
     let at: [Double]   // for each album, in order
-    let shelves: [Range<Int>]   // the albums of each genre, format or 10 BPM
+    let shelves: [Range<Int>]   // the albums of each genre, format, decade or 10 BPM
+    let names: [Name]   // what to write below them
+
+    struct Name: Equatable { let text: String, albums: Range<Int> }
 
     init(_ row: [Album], _ order: Order) {
         at = row.indices.map { (Double($0) + 0.5) / Double(row.count) }
@@ -465,6 +470,20 @@ struct Strip {
         var parts: [Range<Int>] = [], from = 0
         if order.shelved { for i in row.indices where i + 1 == row.count || id[i + 1] != id[i] { parts.append(from..<i + 1); from = i + 1 } }
         shelves = parts
+        guard order.named else { names = []; return }
+        let by = order == .both ? .genre : order
+        names = parts.map { r in   // of several spellings the one most albums have
+            let all = r.map { by.shelf(row[$0]) }, n = Dictionary(all.map { ($0, 1) }, uniquingKeysWith: +), most = n.values.max()
+            return Name(text: all.first { n[$0] == most } ?? "", albums: r)
+        }
+    }
+
+    /// Which names have room below a bar this long, where, and how much; `widths`: of their texts. The one with album `here` always shows. How is in LibraryCore.h.
+    func labels(_ widths: [Double], along length: Double, here: Int) -> [(i: Int, x: Double, width: Double)] {
+        let one = length / Double(max(at.count, 1))
+        var l = zip(names, widths).map { eta_label(start: Double($0.albums.lowerBound) * one, end: Double($0.albums.upperBound) * one, width: $1, x: 0, shown: 0) }
+        eta_labels(&l, Int32(l.count), length, Int32(shelves.firstIndex { $0.contains(here) } ?? -1))
+        return l.indices.filter { l[$0].shown > 0 }.map { ($0, l[$0].x, l[$0].shown) }
     }
 
     /// Where the row is with this place in the middle: 2.5 is between the third and the fourth album.

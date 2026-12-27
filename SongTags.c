@@ -80,6 +80,15 @@ void eta_date_name(int y, int day, char *out)
 }
 static void year(tags *t, const char *s) { int d = eta_date(s); if (!t->year) { t->year = d / 10000; t->day = d % 10000; } else if (!t->day && d / 10000 == t->year) t->day = d % 10000; }
 static void other(tags *t, int which, int date) { if (t->others[which] % 10000 == 0) t->others[which] = date; }
+/* Only a whole year counts: "77" or "unknown" is as if it weren't there. */
+static void original(tags *t, const char *s)
+{
+    int d = eta_date(s);
+    if (d < 1000 * 10000) return;
+    other(t, 0, d);
+    if (!t->original || (t->original % 10000 == 0 && t->original / 10000 == d / 10000)) t->original = d;
+}
+int eta_first_out(const tags *t) { int own = t->year * 10000 + t->day; return !t->original || (t->original % 10000 == 0 && t->original / 10000 == t->year) ? own : t->original; }
 static void dates(tags *t)   /* the year stays the main one's; another date of that year may know the day */
 {
     for (int i = 0; i < 2; i++) {
@@ -115,7 +124,7 @@ static void comment(tags *t, const char *s, size_t n)
     char w[16] = "";
     memcpy(w, eq + 1, v < 15 ? v : 15);
     if ((k == 4 && !_strnicmp(s, "DATE", 4)) || (k == 4 && !_strnicmp(s, "YEAR", 4))) year(t, w);
-    else if (k == 12 && !_strnicmp(s, "ORIGINALDATE", 12)) other(t, 0, eta_date(w));
+    else if (k == 12 && (!_strnicmp(s, "ORIGINALDATE", 12) || !_strnicmp(s, "ORIGINALYEAR", 12))) original(t, w);
     else if (k == 11 && !_strnicmp(s, "RELEASEDATE", 11)) other(t, 1, eta_date(w));
     else if (k == 11 && !_strnicmp(s, "TRACKNUMBER", 11)) t->track = atoi(w);
     else if ((k == 3 && !_strnicmp(s, "BPM", 3)) || (k == 5 && !_strnicmp(s, "TEMPO", 5))) tempo(t, w);
@@ -224,7 +233,7 @@ static void frame(tags *t, const char *id, const uint8_t *b, size_t n, bool pic)
         if (!strcmp(id, "TRCK") || !strcmp(id, "TRK")) { if (!t->track) t->track = atoi(s); }
         if (!strcmp(id, "TBPM") || !strcmp(id, "TBP")) tempo(t, s);
         if (!strcmp(id, "TYER") || !strcmp(id, "TDRC") || !strcmp(id, "TYE")) year(t, s);
-        if (!strcmp(id, "TDOR")) other(t, 0, eta_date(s));
+        if (!strcmp(id, "TDOR") || !strcmp(id, "TORY") || !strcmp(id, "TOR")) original(t, s);
         if (!strcmp(id, "TDRL")) other(t, 1, eta_date(s));
         if (!strcmp(id, "TDAT") || !strcmp(id, "TDA")) { const char *p = s; int d = two(&p, 31), m = two(&p, 12); if (d && m) other(t, 2, m * 100 + d); }   /* 1708: August 17 */
         free(s);
