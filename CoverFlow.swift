@@ -93,8 +93,8 @@ struct LibraryView: View {
                 }
             }
             .padding(.horizontal, 10).frame(maxWidth: 420, minHeight: 30).background(.primary.opacity(0.08), in: Capsule())
-            .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color: format:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959  format:44.1")
-            OrderSlider()
+            .help("Type words from titles, artists, albums, genres, composers or file names.\nTo search one field, type its name first: artist: title: album: genre: composer: year: bpm: color: format:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959  format:44.1")
+            if !library.inAlbum { OrderSlider() }
             LibraryFolders(library: library, removed: removed).menuStyle(.borderlessButton).fixedSize()
             Spacer(minLength: 0)
         }.padding(.horizontal, 28).padding(.vertical, 12)
@@ -222,7 +222,7 @@ struct LibraryView: View {
         if library.folders.isEmpty {
             ContentUnavailableView { Label("No music yet", systemImage: "square.stack") } description: { Text("Add the folder your music is in, on this Mac or on a NAS.") } actions: { Button("Add Folder…") { LibraryFolders(library: library).choose() } }
         } else if !query.isEmpty { ContentUnavailableView.search(text: query) } else if let d = library.doing { ProgressView(d) } else {
-            ContentUnavailableView("No music found", systemImage: "square.stack", description: Text("The library reads FLAC, ALAC, WAV, AIFF, CAF, DSF and DFF files."))
+            ContentUnavailableView("No music found", systemImage: "square.stack", description: Text("The library can show FLAC, ALAC, WAV, AIFF, CAF, DSF and DFF files."))
         }
     }
 
@@ -321,7 +321,7 @@ struct LibraryFolders: View {
             if !library.folders.isEmpty { Section("Remove from Library") { ForEach(library.folders, id: \.self) { f in Button(f) { library.remove(f); removed?(f) } } } }
             if let more { more }
         } label: { Label("Folders", systemImage: "folder") }.labelStyle(.iconOnly)   // no warning when a NAS is off: its albums still show
-            .help(library.missing.isEmpty ? "Music folders" : "Can't be read completely now: \(library.missing.joined(separator: ", ")). What was found there before still shows.")
+            .help(library.missing.isEmpty ? "Music folders" : "Some of this can't be read now: \(library.missing.joined(separator: ", ")). You still see the music found there before.")
     }
 
     func choose() {

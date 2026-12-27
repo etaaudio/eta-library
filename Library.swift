@@ -172,6 +172,8 @@ private final class First<T>: @unchecked Sendable {
     @Published var query = ""
     var picked: Album.ID?   // the album you went to: stays in the middle when the order changes
     @Published var opened: Album.ID?   // the album shown by itself; none: the covers
+    /// An album is open: there is nothing to sort, so a bar leaves OrderSlider out.
+    var inAlbum: Bool { opened.map { id in albums.contains { $0.id == id } } ?? false }
     @Published private(set) var asked = 0
     @Published var chosen: Set<Album.ID> = []   // the albums selected on the strip; none: all of them show
 
@@ -374,7 +376,7 @@ private final class First<T>: @unchecked Sendable {
             while !Task.isCancelled, let id = near.first(where: mute.contains) ?? mute.first {
                 mute.remove(id); done += 1
                 guard let a = all[id] else { continue }
-                if told.timeIntervalSinceNow < -0.5 { doing = "Listening for keys, \(done.formatted()) of \(count.formatted())"; told = Date() }
+                if told.timeIntervalSinceNow < -0.5 { doing = "Finding musical keys, \(done.formatted()) of \(count.formatted())"; told = Date() }
                 for s in unheard(a) where !Task.isCancelled && !away.contains(where: { Self.inside(s.path, $0) }) {
                     let got = await within(4 * patience) { await Self.listen(s, hear) }
                     if Task.isCancelled { break }   // cut short, it may be wrong
@@ -429,13 +431,13 @@ private final class First<T>: @unchecked Sendable {
         let here = { (a: Album) in !gone.contains { Self.inside(a.songs[0].path, $0) } }
         // When its folder changed, and with `everyFile`, an album gets another look: its cover may be new, or gone. Not if it was read just now, or its folder was only added again.
         let again = all.filter { a in here(a) && a.songs.contains { listed.contains($0.folder) && (a.look == nil || had[a.id] != nil && (every || old[$0.folder] != nil)) } }
-        await each(again, "Looking at covers", limit: patience, { [look] a in await onThread { let u = a.songs[0].url, l = look(u, nil); return (l, l != nil || FileManager.default.isReadableFile(atPath: u.path)) } }) { a, seen in
+        await each(again, "Finding cover colors", limit: patience, { [look] a in await onThread { let u = a.songs[0].url, l = look(u, nil); return (l, l != nil || FileManager.default.isReadableFile(atPath: u.path)) } }) { a, seen in
             if let (l, read) = seen, read { self.kept.looks[a.id] = l } else { dates[a.songs[0].folder] = -1; self.failed.insert(a.songs[0].folder) }   // it hung, or the NAS went off: next time
         }
 
         // ponytail: three songs speak for an album without tempo tags; all of them if that ever sorts badly.
         let quiet = all.filter { $0.bpm == nil && here($0) }.flatMap { $0.songs.prefix(3) }.filter { !$0.heard }
-        await each(quiet, "Listening for tempo", limit: 4 * patience, { [hear] s in await Self.listen(s, hear) }) { s, heard in   // a minute of a large file, over Wi-Fi
+        await each(quiet, "Finding tempos", limit: 4 * patience, { [hear] s in await Self.listen(s, hear) }) { s, heard in   // a minute of a large file, over Wi-Fi
             if let (h, read) = heard, read { self.keep(h, s.path) } else { dates[s.folder] = -1; self.failed.insert(s.folder) }   // it hung, or the NAS went off: next time
         }
         if !Task.isCancelled { kept.dates = dates }   // only now is everything in them known
