@@ -223,11 +223,45 @@ int main(void)
         assert(far == 20 && eta_scroll(&m, 10, 2) == 20 && eta_scroll(&m, -1, 2.1) == -1 && eta_scroll(&m, 200, 2.2) == 2000 && eta_scroll(&m, 1, 9) == 1);
         /* the order is one: never a before b and b before a, and what is smaller than the smaller one is the smallest */
         static const char *const W[] = { "", "a", "b", "c" };
-        for (int o = 0; o <= ETA_KEY; o++) for (int k = 0; k < 40000; k++) {
+        for (int o = 0; o <= ETA_BY_YEAR; o++) for (int k = 0; k < 40000; k++) {
             eta_sortable x[3];
             for (int i = 0; i < 3; i++) x[i] = (eta_sortable){ W[any(3)], W[any(3)], W[1 + i], W[any(3)], any(3) * 63, any(3), any(4) ? any(5) / 9.0 : INFINITY, (int)any(5) - 1, any(3) ? 1950 + (int)any(3) : 0 };
 #define L(i, j) (eta_compare(o, &x[i], &x[j]) < 0)
             assert(L(0, 1) != L(1, 0) && !eta_compare(o, x, x) && !(L(0, 1) && L(1, 2) && L(2, 0)) && !(L(1, 0) && L(2, 1) && L(0, 2)));
+        }
+        {   /* sections: what they are called, and which names stay on the bar */
+            char s[60];
+            assert(eta_album_year((int[]){ 0, 1974, 1959, -1 }, 4) == 1959 && eta_album_year((int[]){ 0 }, 1) == 0);
+            assert(eta_decade(1959) == 1950 && eta_decade(2000) == 2000 && eta_decade(0) == 0 && eta_decade(-5) == 0);
+#define NAMED(want, ...) (eta_section_name(__VA_ARGS__, s, sizeof s), !strcmp(s, want))
+            assert(NAMED("1950s", ETA_BY_YEAR, "", "", 0, -1, 1959) && NAMED("No year", ETA_BY_YEAR, "", "", 0, -1, 0) && NAMED("Jazz", ETA_GENRE, "Jazz", "", 0, -1, 0) && NAMED("No genre", ETA_GENRE, "", "", 0, -1, 0));
+            assert(NAMED("Jazz \xC2\xB7 No format", ETA_BOTH, "Jazz", "", 0, -1, 0) && NAMED("120\xE2\x80\x93" "129 BPM", ETA_TEMPO, "", "", 129.9, -1, 0) && NAMED("No tempo", ETA_TEMPO, "", "", 0, -1, 0) && NAMED("8A", ETA_KEY, "", "", 0, 21, 0) && NAMED("", ETA_COLOUR, "", "", 0, -1, 0));
+            eta_year_name(1959, s, sizeof s); assert(!strcmp(s, "1959")); eta_year_name(0, s, sizeof s); assert(!strcmp(s, "No year"));
+            eta_label l[] = { { .start = 0, .end = 100, .width = 200 }, { .start = 100, .end = 110, .width = 50 }, { .start = 110, .end = 400, .width = 60 }, { .start = 400, .end = 490, .width = 40 }, { .start = 490, .end = 500, .width = 60 } };
+            eta_labels(l, 5, 500, -1);   /* the first is cut short before the longest, the second has no room, nor has the last, which would end past the bar */
+            assert(l[0].x == 0 && l[0].shown == 96 && !l[1].shown && l[2].x == 110 && l[2].shown == 60 && l[3].x == 400 && l[3].shown == 40 && !l[4].shown);
+            eta_labels(l, 5, 500, 0); assert(l[0].shown == 200 && !l[2].shown && l[3].shown == 40);   /* where you are: whole, and what was in its way is gone */
+            eta_labels(l, 5, 500, 4); assert(l[4].x == 440 && l[4].shown == 60 && !l[3].shown && l[2].shown == 60);
+            eta_label c[] = { { .start = 0, .end = 200, .width = 230 }, { .start = 200, .end = 290, .width = 60 }, { .start = 290, .end = 300, .width = 50 } };
+            eta_labels(c, 3, 400, -1); assert(c[0].shown == 230 && c[1].x == 244 && c[1].shown == 60 && !c[2].shown);   /* a little on, but not past the middle of its section */
+            eta_labels(c, 3, 400, 2); assert(c[2].x == 290 && c[2].shown == 50 && c[0].shown == 230 && !c[1].shown);
+            eta_label d[] = { { .start = 0, .end = 200, .width = 300 }, { .start = 200, .end = 290, .width = 60 } };
+            eta_labels(d, 2, 400, 1); assert(d[1].x == 200 && d[1].shown == 60 && d[0].shown == 186);   /* cut short before where you are */
+            eta_label y[] = { { .start = 0, .end = 300, .width = 40 }, { .start = 0, .end = 60, .width = 30, .small = true }, { .start = 60, .end = 250, .width = 30, .small = true }, { .start = 250, .end = 300, .width = 30, .small = true }, { .start = 300, .end = 310, .width = 40 } };
+            eta_labels(y, 5, 340, -1); assert(y[0].shown == 40 && !y[1].shown && y[2].shown == 30 && y[3].shown == 30 && y[4].shown == 40);   /* a small decade comes before the years of a large one */
+            for (int k = 0; k < 20000; k++) {
+                eta_label r[30];
+                int n = (int)any(31), at = 0, here = (int)any(32) - 1;
+                double length = 200 + any(1000);
+                for (int i = 0; i < n; i++) { int e = at + (int)any(60); r[i] = (eta_label){ .start = at, .end = e, .width = 20 + any(300), .small = any(3) == 0 }; at = e; }
+                for (int i = 0; i < n; i++) { r[i].start *= length / (at + 1); r[i].end *= length / (at + 1); }
+                eta_labels(r, n, length, here);
+                if (here >= 0 && here < n) assert(r[here].shown == fmin(r[here].width, length));
+                for (int i = 0; i < n; i++) {
+                    assert(r[i].shown >= 0 && (!r[i].shown || (r[i].x >= 0 && r[i].x + r[i].shown <= length + 1e-6 && (r[i].shown >= 60 || r[i].shown == r[i].width))));
+                    for (int j = 0; j < i; j++) assert(!r[i].shown || !r[j].shown || r[i].x + r[i].shown + 14 <= r[j].x + 1e-6 || r[j].x + r[j].shown + 14 <= r[i].x + 1e-6);
+                }
+            }
         }
     }
     assert(eta_name_fit(S("bee gees"), S("bee gees")) == 0 && eta_name_fit(S("bee gees"), S("bee g")) == 1 && eta_name_fit(S("bee gees"), S("gee")) == 2 && eta_name_fit(S("bee gees"), S("ees")) == 3);

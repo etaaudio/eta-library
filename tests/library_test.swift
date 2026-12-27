@@ -11,7 +11,7 @@ import ImageIO
     /// The songs of answers.txt, which ETA Player for Windows is tested with too.
     @MainActor static func answers() throws {
         var songs: [LibrarySong] = [], looks: [String: Look] = [:], albums: [Album] = [], asked = 0
-        let orders: [String: Order] = ["color": .colour, "tempo": .tempo, "key": .key, "genre": .genre, "format": .format, "both": .both]
+        let orders: [String: Order] = ["color": .colour, "tempo": .tempo, "key": .key, "genre": .genre, "format": .format, "both": .both, "year": .year]
         for line in try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "answers.txt"), encoding: .utf8).split(separator: "\n") where !line.hasPrefix("#") {
             let f = line.split(separator: "|", omittingEmptySubsequences: false).map(String.init), n = { (i: Int) in Double(f[i])! }
             switch f[0] {
@@ -359,6 +359,18 @@ import ImageIO
         func genred(_ id: String, _ genre: String, _ hue: Double?) -> Album { var s = LibrarySong(path: "/\(id)/1", changed: 0); s.genre = genre; s.artist = id; return Album(id: id, songs: [s], look: Look(hue: hue, light: 0)) }
         let genres = Order.genre.sort([genred("a", "Rock", 0.6), genred("b", "Jazz", nil), genred("c", "Jazz", 0.3), genred("d", "Rock", 0.1), genred("e", "Jazz", 0)])
         check(genres.map(\.id) == ["e", "c", "b", "d", "a"] && Strip(genres, .genre).shelves == [0..<3, 3..<5], "in each genre by colour, black last")
+        // By year, and the names of the sections along the bar.
+        func dated(_ id: String, _ artist: String, _ years: Int?...) -> Album { Album(id: id, songs: years.enumerated().map { var s = LibrarySong(path: "/\(id)/\($0)", changed: 0); s.artist = artist; s.year = $1; return s }, look: nil) }
+        let time = Order.year.sort([dated("a", "A", nil), dated("b", "B", 1959), dated("c", "A", 1959), dated("d", "A", 2001, 1957, nil), dated("e", "Z", 1970), dated("f", "A", 0), dated("g", "A", 1979)]), line = Strip(time, .year)
+        check(time.map(\.id) == ["d", "c", "b", "e", "g", "a", "f"], "by year: the oldest first, by the earliest of several, then by artist, unknown last: \(time.map(\.id))")
+        check(time.map(Order.year) == ["1957", "1959", "1959", "1970", "1979", "No year", "No year"] && time.map(Order.year.shelf) == ["1950s", "1950s", "1950s", "1970s", "1970s", "No year", "No year"], "each at its year and in its decade")
+        check(line.shelves == [0..<3, 3..<5, 5..<7] && line.names.map(\.text) == ["1950s", "1970s", "No year", "1957", "1959", "1970", "1979"] && line.names[4] == .init(text: "1959", albums: 1..<3, small: true), "along the bar the decades, and the years within them")
+        func shown(_ s: Strip, _ width: Double, _ length: Double, _ here: Int) -> [String] { s.labels(s.names.map { _ in width }, along: length, here: here).sorted { $0.x < $1.x }.map { s.names[$0.i].text } }
+        check(shown(line, 40, 700, 0) == ["1950s", "1959", "1970s", "1979", "No year"] && shown(line, 40, 200, 0) == ["1950s", "1970s", "No year"], "single years where there is room")
+        let spelled = Strip(g, .genre)
+        check(spelled.names.map(\.text) == ["Électro", "hip hop", "House", "Jazz", "Rock", "演歌", "No genre"] && Strip(mix, .both).names.map(\.text) == ["Jazz", "Rock", "No genre"] && Strip(k, .tempo).names.isEmpty && Strip([], .genre).names.isEmpty, "a genre has one name, however it is spelled")
+        check((0..<8).allSatisfy { i in shown(spelled, 90, 300, i).contains(spelled.names[spelled.shelves.firstIndex { $0.contains(i) }!].text) }, "the one you are in always shows")
+        check(Order(rawValue: "Genre + Format") == .both && Order(rawValue: "Tempo") == .tempo && Order(rawValue: "Year") == .year, "the setting reads as before")
         for o in [Order.tempo, .key, .colour] {
             let row = o.sort(slow + fast), strip = Strip(row, o)
             check(zip(strip.at, strip.at.dropFirst()).allSatisfy { abs($1 - $0 - 1 / 33) < 1e-9 }, "the same share for each album by \(o.rawValue), however far apart they are")

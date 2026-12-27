@@ -18,13 +18,14 @@ song|mix/1.m4a|Autobahn|Kraftwerk|Best of 1974||Hip-Hop||1974|1|1360|128|12|ALAC
 song|mix/2.m4a|Rapper's Delight|Sugarhill Gang|Best of 1974||hip hop||1979|2|870|112|12|ALAC|48000|24
 cover|mix|best of 1974|0.35|0.5
 #
-# row|order|search|albums from left to right, separated by /      orders: color tempo key genre format both
+# row|order|search|albums from left to right, separated by /      orders: color tempo key genre format both year
 row|color||Homogenic/Moon Safari/Best of 1974/Discovery/Kind of Blue/Liege & Lief
 row|tempo||Homogenic/Best of 1974/Discovery/Moon Safari/Kind of Blue/Liege & Lief
 row|key||Best of 1974/Homogenic/Kind of Blue/Discovery/Moon Safari/Liege & Lief
 row|genre||Homogenic/Moon Safari/Liege & Lief/Best of 1974/Discovery/Kind of Blue
 row|format||Homogenic/Liege & Lief/Kind of Blue/Best of 1974/Discovery/Moon Safari
 row|both||Homogenic/Moon Safari/Liege & Lief/Best of 1974/Discovery/Kind of Blue
+row|year||Kind of Blue/Liege & Lief/Best of 1974/Homogenic/Moon Safari/Discovery
 row|color|blue|Discovery/Kind of Blue
 row|color|color:blue |Discovery/Kind of Blue
 row|color|color:bl|Discovery/Kind of Blue

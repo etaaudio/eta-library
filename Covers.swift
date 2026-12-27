@@ -3,9 +3,11 @@ import SwiftUI
 
 #if canImport(UIKit)
 typealias Picture = UIImage
+private typealias Face = UIFont
 extension Image { init(_ p: Picture) { self.init(uiImage: p) } }
 #else
 typealias Picture = NSImage
+private typealias Face = NSFont
 extension Image { init(_ p: Picture) { self.init(nsImage: p) } }
 #endif
 
@@ -107,7 +109,7 @@ struct CoverGlass {
 /// The whole library as one slab of coloured glass: each album has the same share, and nothing is clear; by format, also within genres, in the colour of its sample rate, by tempo and by key in that of its key. The bubble is where you are: drag it, and the covers follow. Click to go there; drag elsewhere to show only a stretch, and the bubble covers that; drag beside it again for all.
 /// Lit: what is dragged over or chosen, else the genre, format, key or 10 BPM you are in.
 struct Shelves: View {
-    let albums: [Album], order: Order, chosen: Set<Album.ID>, shelf: String?, middle: Int, look: Look?, roll: Double?, go: (Int) -> Void, follow: (Double) -> Void, drag: (ClosedRange<Int>) -> Void
+    let albums: [Album], order: Order, strip: Strip, chosen: Set<Album.ID>, shelf: String?, middle: Int, look: Look?, roll: Double?, go: (Int) -> Void, follow: (Double) -> Void, drag: (ClosedRange<Int>) -> Void
     @GestureState private var marked: ClosedRange<Int>?   // while dragging beside the bubble
     @GestureState private var held: CGFloat?   // while dragging the bubble: it stays under the pointer
     @State private var grip: (from: CGPoint, bubble: Bool)?   // what this drag took hold of
@@ -115,7 +117,6 @@ struct Shelves: View {
     private let end: CGFloat = 12   // the bubble stays inside
 
     var body: some View {
-        let strip = Strip(albums, order)
         GeometryReader { g in
             let room = max(g.size.width - 2 * end, 1), here = end + (strip.at.indices.contains(middle) ? strip.at[middle] : 0) * room
             let at = { (x: CGFloat) in Double((x - end) / room) }, picked = picked, held = held ?? roll.map { end + $0 * room }
@@ -141,7 +142,7 @@ struct Shelves: View {
                     ZStack(alignment: .topLeading) {
                         knob(b - a + 28).scaleEffect(held != nil && a == b ? 1.12 : 1).position(x: (a + b) / 2, y: 16)
                         CoverGlass.drop(look, 14).scaleEffect(held == nil ? 1 : 1.12).position(x: drop, y: 16)
-                        if held != nil || marked != nil, shelf != nil, albums.indices.contains(middle) {   // the name of the section you are over
+                        if held != nil || marked != nil, shelf != nil, !order.named, albums.indices.contains(middle) {   // the name of the section you are over
                             Text(order.shelf(albums[middle])).font(.callout.weight(.semibold)).fixedSize().padding(.horizontal, 10).padding(.vertical, 3).background(.regularMaterial, in: Capsule()).position(x: min(max(drop, 50), g.size.width - 50), y: 46)
                         }
                     }
@@ -202,6 +203,31 @@ struct Shelves: View {
     }
 }
 
+/// The names of the sections below the bar, each from where its section starts; the one you are in stands out. A click goes to its first album.
+struct ShelfNames: View {
+    let strip: Strip, widths: [Double], middle: Int, go: (Int) -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+    private static let size: CGFloat = 14, end: CGFloat = 12   // as in Shelves
+
+    /// How wide each name is, in the heavier type, so that nothing moves when one stands out. For each order and library once.
+    static func widths(_ strip: Strip) -> [Double] { strip.names.map { ceil(($0.text as NSString).size(withAttributes: [.font: Face.systemFont(ofSize: size, weight: .semibold)]).width) + 2 } }
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .topLeading) {
+                ForEach(strip.labels(widths, along: max(g.size.width - 2 * Self.end, 1), here: middle), id: \.i) { l in
+                    let n = strip.names[l.i], on = !n.small && n.albums.contains(middle), count = "\(n.albums.count.formatted()) album\(n.albums.count == 1 ? "" : "s")"
+                    Button { go(n.albums.lowerBound) } label: {
+                        Text(n.text).font(.system(size: Self.size, weight: on ? .semibold : .regular)).lineLimit(1).opacity(on ? 1 : n.small ? 0.6 : 0.8).frame(width: l.width, height: 22, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help("\(n.text), \(count)").accessibilityLabel(n.text).accessibilityValue(count).accessibilityAddTraits(on ? .isSelected : [])
+                    .offset(x: Self.end + l.x).transition(.opacity)
+                }
+            }.animation(still ? nil : .easeOut(duration: 0.2), value: strip.shelves.firstIndex { $0.contains(middle) })
+        }.frame(height: 22)
+    }
+}
+
 private extension Order { var half: Bool { self == .genre || self == .format } }   // of the order by both
 
 /// The library's orders on a glass slider, for the bar of a player, too: click one, or drag the glass. Another click on Tempo changes between tempo and key. A double-click on Genre or Format sorts by both, with the glass over the two.
@@ -214,7 +240,7 @@ struct OrderSlider: View {
     @Environment(\.accessibilityReduceTransparency) private var plain
     var h: CGFloat = 28
     @State private var last = Date.distantPast
-    private let all: [Order] = [.colour, .tempo, .genre, .format], w: CGFloat = 68
+    private let all: [Order] = [.colour, .tempo, .year, .genre, .format], w: CGFloat = 60   // Genre and Format side by side, for the glass over both
 
     var body: some View {
         let start = CGFloat(all.firstIndex(of: order == .key ? .tempo : order == .both ? .genre : order) ?? 0) * w, place = { (by: CGFloat) in min(max(start + by, 0), CGFloat(all.count - 1) * w) }
