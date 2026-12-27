@@ -88,7 +88,9 @@ struct SearchBubble: View {
         Button { library.query = h.query; typing = true } label: {
             HStack(spacing: 14) {
                 Group {
-                    if let l = h.look { Circle().fill(l.ink).overlay { Circle().strokeBorder(.primary.opacity(0.25)) }.frame(width: 16, height: 16) } else { Image(systemName: h.icon).font(.title3).foregroundStyle(.secondary) }
+                    if let l = h.look { Circle().fill(l.ink).overlay { Circle().strokeBorder(.primary.opacity(0.25)) }.frame(width: 16, height: 16) }
+                    else if h.icon == "waveform", let c = SoundFormat.tint(h.label) { Circle().fill(Color(red: c.x, green: c.y, blue: c.z)).frame(width: 16, height: 16) }   // a sample rate
+                    else { Image(systemName: h.icon).font(.title3).foregroundStyle(.secondary) }
                 }.frame(width: 26)
                 VStack(alignment: .leading, spacing: 1) { Text(h.label).fontWeight(h.note.isEmpty ? .regular : .semibold); if !h.note.isEmpty { Text(h.note).font(.callout).foregroundStyle(.secondary) } }
                 Spacer(minLength: 0)

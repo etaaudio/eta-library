@@ -47,9 +47,24 @@ row|format|format:dsd|Homogenic
 row|format|format:hires|Liege & Lief/Kind of Blue/Best of 1974
 row|format|format:cd|Discovery
 row|format|format:flac|Kind of Blue/Discovery
+row|format|format:44.1|Discovery/Moon Safari
+row|format|format:44.1 kHz|Discovery/Moon Safari
+row|format|format:44.1 format:flac|Discovery
+row|format|format:48|Best of 1974
+row|format|format:9|
 #
 # hints|search|what is suggested, separated by /
-hints|format:|DSD64/Hi-Res/CD/FLAC/ALAC/WAV
+hints|format:|DSD64/Hi-Res/CD/192 kHz/96 kHz/48 kHz/44.1 kHz/FLAC/ALAC/WAV
+hints|format:4|48 kHz/44.1 kHz
+hints|format:441|
+hints|44.1|44.1 kHz
+hints|44.1 kHz|44.1 kHz
+hints|44|44.1 kHz
+hints|48|48 kHz
+hints|192|192 kHz
+hints|19|
+hints|1959|
+hints|cd|CD
 hints|genre:|Electronic/Folk/Hip-Hop/House/Jazz
 hints|artist:mil|Miles Davis
 hints|miles for|Format

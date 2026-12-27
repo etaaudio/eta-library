@@ -93,7 +93,7 @@ struct LibraryView: View {
                 }
             }
             .padding(.horizontal, 10).frame(maxWidth: 420, minHeight: 30).background(.primary.opacity(0.08), in: Capsule())
-            .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color: format:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959")
+            .help("Words from titles, artists, albums, genres, composers and file names.\nFields: artist: title: album: genre: composer: year: bpm: color: format:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959  format:44.1")
             OrderSlider()
             LibraryFolders(library: library, removed: removed).menuStyle(.borderlessButton).fixedSize()
             Spacer(minLength: 0)
