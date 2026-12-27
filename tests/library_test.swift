@@ -276,6 +276,7 @@ import ImageIO
             func a(_ id: String, _ title: String, _ hue: Double, songs: [String] = ["One", "Two"], genre: String = "Jazz", year: Int = 1959) -> Album {
                 Album(id: id, songs: songs.enumerated().map { i, t in var s = LibrarySong(path: "/\(id)/\(i).flac", changed: 0); s.title = t; s.album = title; s.artist = "X"; s.genre = genre; s.year = year; return s }, look: Look(hue: hue, light: 0.5))
             }
+            check(a("9", "Old Index", 0, year: 90).year == nil, "a year that isn't one, kept by an older version")
             let all = [a("1", "Kind of Blue", 0), a("2", "Sky", 7.5 / 12, year: 1974), a("3", "Fire", 0, songs: ["Blue Flame", "Ash"], genre: "Hip Hop"), a("4", "Fire Too", 0)]
             for q in ["blue", "color:blue"] {
                 let f = Search(q).found(in: all)

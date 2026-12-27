@@ -112,6 +112,7 @@ static void test_tags(void)
     char d[24];
     assert(eta_date("1959-08-17") == 19590817 && eta_date("1959-08-17T07:00:00Z") == 19590817 && eta_date("19590817") == 19590817 && eta_date("1959/08") == 19590800 && eta_date("1959") == 19590000);
     assert(eta_date("1959-13-01") == 19590000 && eta_date("1959-08-32") == 19590800 && eta_date("1959-01-01") == 19590000 && eta_date("1959-01-02") == 19590102 && eta_date("") == 0 && eta_date("x") == 0 && eta_date("0000") == 0);
+    assert(eta_date("90") == 0 && eta_date("0193") == 0 && eta_date("999") == 0 && eta_date("1000") == 10000000);   /* no year at all, so not the 90s */
     eta_date_name(1959, 817, d); assert(!strcmp(d, "Aug 17, 1959")); eta_date_name(1959, 800, d); assert(!strcmp(d, "Aug 1959")); eta_date_name(1959, 0, d); assert(!strcmp(d, "1959"));
     t = (eta_tags){ .year = 1959, .others = { 19600101, 19590817 } }; dates(&t); assert(t.year == 1959 && t.day == 817);
     t = (eta_tags){ .others = { 19590817, 19970325 } }; dates(&t); assert(t.year == 1959 && t.day == 817);

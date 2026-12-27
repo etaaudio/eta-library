@@ -47,7 +47,7 @@ struct Album: Identifiable, Hashable {
         let s = self.songs[0], artists = Set(songs.map(\.artist))
         title = s.album.isEmpty ? s.url.deletingLastPathComponent().lastPathComponent : s.album
         artist = !s.albumArtist.isEmpty ? s.albumArtist : artists.count == 1 ? s.artist : "Various Artists"
-        year = songs.compactMap(\.year).min(); day = songs.filter { $0.year == year }.compactMap(\.day).filter { $0 > 0 }.min() ?? 0
+        year = songs.compactMap(\.year).filter { $0 >= 1000 }.min(); day = songs.filter { $0.year == year }.compactMap(\.day).filter { $0 > 0 }.min() ?? 0
         // The middle song's tempo. Tags count before what was heard.
         let tagged = songs.filter { !$0.heard }.compactMap(\.bpm).sorted(), all = songs.compactMap(\.bpm).sorted()
         heard = tagged.isEmpty && !all.isEmpty
