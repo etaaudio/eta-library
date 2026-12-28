@@ -51,6 +51,7 @@ typedef struct {
     int year, day, track;            /* 0: not known. day: of the release, 817 for August 17, 800 for only August */
     int others[3];                   /* dates that count only where the main one says less: the original release, this release, day and month alone */
     double seconds, bpm;
+    int kbps;                        /* of MP3 and AAC: the average of the sound alone, without tags and picture. 0: not known */
     eta_sound f;
     uint8_t *_Nullable pic;          /* the cover's file (JPEG, PNG), when asked for */
     size_t npic;

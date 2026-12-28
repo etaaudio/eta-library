@@ -15,6 +15,19 @@ extension Album {
         return same.first { $0.track == s.track && eta_disc_number($0.album) == eta_disc_number(s.album) } ?? same.first
     }
 
+    /// With each song once: of copies in the same folder, with the same number, the one with the most kbit/s. The files aren't touched.
+    var once: Album {
+        var keep: [LibrarySong] = []
+        for s in songs {   // by folder and number, so copies stand together
+            let near = s.track == nil ? [] : keep.indices.reversed().prefix { keep[$0].track == s.track && keep[$0].folder == s.folder }
+            if let i = near.first(where: { keep[$0].same(as: s) }) { if s.kbps ?? 0 > keep[i].kbps ?? 0 { keep[i] = s } } else { keep.append(s) }
+        }
+        if keep.count == songs.count { return self }
+        var a = Album(id: id, songs: keep, look: look, sorted: true)
+        a.face = pictured   // the look is that of this song
+        return a
+    }
+
     /// These songs and those of the same version: an album in DSD and in FLAC has two, and plays one of them.
     func version(of i: Int) -> Range<Int> { (versions.last { $0 <= i } ?? 0)..<(versions.first { $0 > i } ?? songs.count) }
 
@@ -31,6 +44,7 @@ extension Album {
     /// The albums with those that are one put together, and for each album's ID that of the one it is in now. When they are is in LibraryCore.h.
     /// Loose songs that are still alone then share one album, "Singles".
     static func together(_ all: [Album], away: (Album) -> Bool = { _ in false }) -> (albums: [Album], home: [ID: ID]) {
+        let all = all.map(\.once)
         var text: [CChar] = [], at: [Int] = [], spots: [UInt8] = [], small: [Int?] = [], names: [CChar] = [], list: [(at: Int, seconds: Double, track: Int32)] = [], from: [Int] = [0]
         let loose = all.map { eta_loose($0.songs[0].path) }
         for a in all {
@@ -108,8 +122,8 @@ extension Album {
             }
         }
         var a = Album(id: parts[0].id, songs: songs, look: parts[0].look, sorted: true)
-        if a.look == nil, let p = parts.first(where: { $0.look != nil }) { a.look = p.look; a.face = p.songs[0].url }
-        else if let s = parts[0].songs.first { a.face = s.url }
+        if a.look == nil, let p = parts.first(where: { $0.look != nil }) { a.look = p.look; a.face = p.pictured }
+        else { a.face = parts[0].pictured }
         a.versions = starts
         if Set(parts.map(\.title)).count > 1 { a.title = String(decoding: a.title.utf8.prefix(eta_without_disc(a.title)), as: UTF8.self) }   // "The Wall (Disc 1)" and its others are "The Wall"
         return a

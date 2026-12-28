@@ -51,7 +51,7 @@ Albums with the same album tag and artist show as one, whatever their covers; no
 In `Unsorted`, where ETA Meta puts what it can't sort, the album tag is enough for songs of different artists. Songs that are still alone then are in one album, **Singles**, at the end in every order; one that an album has already, as good or better, isn't shown again. It is the same song if title, length and artist are the same, or if it has no artist and only one artist has such a song. This is only how it looks: no file moves.
 
 Albums with the same cover show as one as well, if they have the same artist or the same title: a copy in another folder, a deluxe edition, or a compilation kept in a folder for each artist.
-A song that is there twice in the same file type, sample rate and bit depth shows once. The same album in another format stays, under its own heading, the best format first; Play plays that one. Your files are never changed.
+A song that is there twice in the same file type, sample rate and bit depth shows once; of two copies in one folder, with the same track number, the one with the higher bitrate. The same album in another format stays, under its own heading, the best format first; Play plays that one. Your files are never changed.
 
 Discs with their number in the title, such as "(Disc 1)" and "(Disc 2)", become one album without the number. Two versions in the same format, such as mono and stereo, both stay and show their names. A copy without a picture joins the album with the same artist and title.
 

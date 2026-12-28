@@ -10,6 +10,10 @@ struct LibrarySong: Codable, Hashable, Identifiable {
     var bpm: Double?, heard = false   // heard: the tempo comes from listening (Tempo.swift), not from a tag
     var format: SoundFormat?   // nil: read before ETA Player had it
     var key: Int?   // the musical key, heard: 0 is C major, 11 B major, 12 C minor, 23 B minor; -1: none found; nil: not listened for yet
+    var kbps: Int?   // of MP3 and the like, to know the better of two copies; 0: not known; nil: lossless, or read before ETA Player had it
+    var lossy: Bool { format.map { $0.bits == 0 && !$0.kind.isEmpty } ?? false }
+    /// Read by an older ETA Player, which left something out.
+    var lacks: Bool { format == nil || day == nil || lossy && kbps == nil }
     var id: String { path }
     var url: URL { URL(fileURLWithPath: path, isDirectory: false) }   // told, or it asks the NAS
 }
