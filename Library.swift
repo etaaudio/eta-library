@@ -548,9 +548,13 @@ private final class First<T>: @unchecked Sendable {
         let k = kept
         return await Task.detached { Album.gather(k.current, looks: k.looks) }.value
     }
+    private var shows = 0
     private func show() async {
+        shows += 1
+        let turn = shows
         let all = await gathered(), gone = missing
         let (one, home) = await Task.detached { Album.together(all) { a in gone.contains { Self.inside(a.songs[0].path, $0) } } }.value
+        if turn < shows { return }   // a newer one is on its way, and may even be there already
         // Where you are stays, even if that album has just become part of another.
         parts = all; self.home = home
         picked = picked.map { home[$0] ?? $0 }; chosen = Set(chosen.map { home[$0] ?? $0 })

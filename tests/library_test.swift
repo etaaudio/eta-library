@@ -112,6 +112,21 @@ import ImageIO
             try fm.removeItem(at: many)
         }
 
+        // A large folder is removed while its albums are put in order for the screen, which then ends later than that of the few that are left.
+        do {
+            let file = dir.appending(path: "large.json"), n = 30_000, first = Claimed()
+            var c: [String: Any] = ["folders": ["/away"], "path": (0..<n).map { "/away/\($0 / 10)/\($0).flac" }, "album": (0..<n).map { "Album \($0 / 10)" }, "lookID": [String](), "hue": [Double](), "light": [Double](), "heard": [Bool](repeating: true, count: n)]
+            for k in ["title", "artist", "albumArtist", "genre", "composer"] { c[k] = [String](repeating: "x", count: n) }
+            for k in ["changed", "seconds", "year", "track", "bpm", "key", "day"] { c[k] = [Int](repeating: 1, count: n) }
+            try JSONSerialization.data(withJSONObject: c).write(to: file)
+            let d = MusicLibrary(file: file); d.hear = { _, _ in Heard(bpm: 99, key: 3) }; d.look = { _, _ in Look(hue: 0, light: 0.5, things: nil, small: Data()) }
+            d.playing = ["/other/song.flac"]; d.add([music.appending(path: "Open")]); await d.done(); check(d.parts.count == n / 10 + 1, "a large folder that is away")
+            d.look = { _, _ in _ = first.take(); return Look(hue: 0, light: 0.5, small: Data()) }; d.playing = nil
+            while !first.taken { try await Task.sleep(for: .seconds(0.002)) }
+            try await Task.sleep(for: .seconds(0.02)); d.remove("/away"); await d.done()
+            check(names(d) == ["Open"], "the albums of a removed folder don't come back: \(d.parts.count)")
+        }
+
         // A damaged index is out of the way, and then there is no room for the new one.
         signal(SIGXFSZ, SIG_IGN)
         for closing in [false, true] {
