@@ -128,6 +128,8 @@ and looks at every album's cover again.
 An index from an older version opens as fast as any other. What it lacks (formats, things on covers, and then keys, which take longest) is filled in quietly 15 seconds later, the albums on screen first, and while music plays only those in the queue. Tags and
 tempo aren't read again. `library.before.json` is the index as the last version left it: it opens if `library.json` can't be read, which is then kept as `library.damaged ….json`.
 
+Songs are heard four at a time, but read from the disk one after the other, so that a hard disk or a NAS need not jump between them. What is found goes into the index together, every 30 seconds and when the player closes: the whole file is written each time.
+
 A folder removed from the library keeps what was read from its songs in the index: added again, they show at once, and only changed files are read.
 The player hears of it with `LibraryView(library:play:removed:)`, and can take the songs off its playlist. The music itself is never copied or deleted.
 

@@ -11,9 +11,23 @@ enum Tempo {
     /// Beats per minute and key from a minute of the song, each nil if it isn't clear. Nil: a file macOS can't decode (DSD).
     /// Like all such guesses it can be half or double what a listener would tap.
     static func hear(_ url: URL, seconds: Double) async -> Heard? {
+        if !["dsf", "dff"].contains(url.pathExtension.lowercased()) { await onThread { fetch(url, seconds: seconds) } }
         let asset = AVURLAsset(url: url)
         guard let track = try? await asset.loadTracks(withMediaType: .audio).first else { return nil }
         return await onThread { samples(asset, track, seconds: seconds).map { Heard(bpm: of($0), key: key($0)) } }
+    }
+
+    private static let disk = NSLock()
+
+    /// Reads the part of the file with that minute, only so that macOS has it in memory: one file after the other, in one go, so that a hard disk or a NAS need not jump between the songs that are heard side by side.
+    private static func fetch(_ url: URL, seconds: Double) {
+        let mine = disk.lock(before: Date() + 5)   // one that hangs doesn't hold up the others
+        defer { if mine { disk.unlock() } }
+        guard seconds > 0, let h = try? FileHandle(forReadingFrom: url), let size = try? h.seekToEnd() else { return }
+        let a = max(0, min(seconds * 0.25, seconds - 60)) / seconds, part = min(Double(size) * min(1, 62 / seconds), 1e8), piece = 1 << 20
+        try? h.seek(toOffset: UInt64(Double(size) * a))
+        var left = Int(part)
+        while left > 0, let n = autoreleasepool(invoking: { try? h.read(upToCount: min(piece, left))?.count }), n > 0 { left -= n }
     }
 
     private static func samples(_ asset: AVAsset, _ track: AVAssetTrack, seconds: Double) -> [Float]? {
