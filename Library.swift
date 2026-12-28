@@ -24,14 +24,14 @@ extension LibrarySong {
         let named = SongTags.named(url), dsd = ["dsf", "dff"].contains(url.pathExtension.lowercased())
         if let t = SongTags(url) {
             s.title = t.title; s.artist = t.artist; s.album = t.album; s.albumArtist = t.albumArtist; s.genre = t.genre; s.composer = t.composer
-            s.year = t.year; s.day = t.day; s.track = t.track; s.bpm = t.bpm; s.seconds = t.seconds; s.format = t.format
+            s.year = t.year; s.day = t.day; s.track = t.track; s.bpm = t.bpm; s.seconds = t.seconds; s.format = t.format; s.kbps = s.lossy ? t.kbps : nil
         } else {   // macOS reads some others
             more = true
             s.format = SoundFormat(); s.day = 0
             var f: AudioFileID?
             if AudioFileOpenURL(url as CFURL, .readPermission, 0, &f) == noErr, let f {
                 defer { AudioFileClose(f) }
-                s.format = .of(f, url)
+                s.format = .of(f, url); s.kbps = s.lossy ? 0 : nil
                 var n = UInt32(MemoryLayout<Double>.size), info: Unmanaged<CFDictionary>?
                 AudioFileGetProperty(f, kAudioFilePropertyEstimatedDuration, &n, &s.seconds)
                 n = UInt32(MemoryLayout<Unmanaged<CFDictionary>?>.size)
@@ -264,6 +264,7 @@ private final class First<T>: @unchecked Sendable {
         var formats: [SoundFormat]?, format: [Int]?   // each different one once, and for each song which; -1: not known. Since the order by format
         var key: [Int?]?   // since the order by tempo goes by key
         var day: [Int?]?   // since the order by date
+        var kbps: [Int?]?  // since of two copies in a folder the better one shows
         var version: Int?   // of the ETA Player that wrote it; nil: 1.2.11 or older
         var whole: Bool?    // nothing is missing that `fill` could find
         var lookID: [String], hue: [Double?], light: [Double], things: [[String]?]?, small: [Data?]?   // small: since albums with the same cover are one
@@ -280,7 +281,7 @@ private final class First<T>: @unchecked Sendable {
             year = s.map(\.year); track = s.map(\.track); bpm = s.map(\.bpm); heard = s.map(\.heard)
             let f = Array(Set(s.compactMap(\.format))), number = Dictionary(uniqueKeysWithValues: zip(f, f.indices))
             formats = f; format = s.map { $0.format.flatMap { number[$0] } ?? -1 }
-            key = s.map(\.key); day = s.map(\.day)
+            key = s.map(\.key); day = s.map(\.day); kbps = s.map(\.kbps)
             lookID = l.map(\.key); hue = l.map(\.value.hue); light = l.map(\.value.light); things = l.map(\.value.things); small = l.map(\.value.small)
             dated = d?.map(\.key); date = d?.map(\.value)
         }
@@ -289,13 +290,13 @@ private final class First<T>: @unchecked Sendable {
         var kept: Kept? {
             let n = path.count
             guard [title, artist, album, albumArtist, genre, composer].allSatisfy({ $0.count == n }), [changed.count, seconds.count, year.count, track.count, bpm.count, heard.count].allSatisfy({ $0 == n }),
-                  format.map({ $0.count == n }) ?? true, key.map({ $0.count == n }) ?? true, day.map({ $0.count == n }) ?? true, hue.count == lookID.count, light.count == lookID.count, things.map({ $0.count == lookID.count }) ?? true, small.map({ $0.count == lookID.count }) ?? true, dated?.count == date?.count else { return nil }
+                  format.map({ $0.count == n }) ?? true, key.map({ $0.count == n }) ?? true, day.map({ $0.count == n }) ?? true, kbps.map({ $0.count == n }) ?? true, hue.count == lookID.count, light.count == lookID.count, things.map({ $0.count == lookID.count }) ?? true, small.map({ $0.count == lookID.count }) ?? true, dated?.count == date?.count else { return nil }
             var k = Kept(); k.folders = folders
             let formats = formats ?? [], format = format
             k.songs = Dictionary(path.indices.map { i in
                 (path[i], LibrarySong(path: path[i], changed: changed[i], title: title[i], artist: artist[i], album: album[i], albumArtist: albumArtist[i], genre: genre[i], composer: composer[i],
                                       year: year[i], day: day?[i], track: track[i], seconds: seconds[i], bpm: bpm[i], heard: heard[i],
-                                      format: format.flatMap { formats.indices.contains($0[i]) ? formats[$0[i]] : nil }, key: key?[i]))
+                                      format: format.flatMap { formats.indices.contains($0[i]) ? formats[$0[i]] : nil }, key: key?[i], kbps: kbps?[i]))
             }) { $1 }
             k.looks = Dictionary(lookID.indices.map { (lookID[$0], Look(hue: hue[$0], light: light[$0], things: things?[$0], small: small?[$0])) }) { $1 }
             if let dated, let date { k.dates = Dictionary(zip(dated, date)) { $1 } }
@@ -316,7 +317,7 @@ private final class First<T>: @unchecked Sendable {
         self.file = file
         func open(_ u: URL) -> Columns? { (try? Data(contentsOf: u)).flatMap { try? JSONDecoder().decode(Columns.self, from: $0) } }
         if let c = open(file), let k = c.kept {
-            kept = k; saved = k; whole = c.whole == true && c.key != nil && c.day != nil && c.small != nil
+            kept = k; saved = k; whole = c.whole == true && c.key != nil && c.day != nil && c.kbps != nil && c.small != nil
             if c.version != Columns.now { before = .copy }
             if c.version ?? 0 < 2 { kept.dates = kept.dates?.mapValues { _ in -1 } }   // every cover once more, but no song. Until that is done the file has it so, too
         } else {
@@ -377,7 +378,7 @@ private final class First<T>: @unchecked Sendable {
         last?.cancel()
         filling = Task { [look, hear] in
             await last?.value
-            @MainActor func lacks(_ a: Album) -> Bool { a.songs.contains { kept.songs[$0.path].map { $0.format == nil || $0.day == nil } ?? true } || a.look != nil && kept.looks[a.id].map { $0.things == nil || $0.small == nil } == true }
+            @MainActor func lacks(_ a: Album) -> Bool { a.songs.contains { kept.songs[$0.path].map(\.lacks) ?? true } || a.look != nil && kept.looks[a.id].map { $0.things == nil || $0.small == nil } == true }
             // While music plays, others get only the small picture that tells which albums are one: that takes a read, not the neural engine.
             var left = parts.filter { a in lacks(a) && (playing.map { q in a.songs.contains { q.contains($0.path) } } ?? true || a.look.map { $0.small == nil } == true) }.map(\.id)
             var twins: [String: [Album.ID]] = [:]   // copies of an album: one read is enough for all of them
@@ -390,13 +391,13 @@ private final class First<T>: @unchecked Sendable {
             while !Task.isCancelled, let id = near.first(where: todo.contains) ?? left.popLast() {
                 guard todo.remove(id) != nil, let a = all[id], !away.contains(where: { Self.inside(a.songs[0].path, $0) }) else { continue }
                 if told.timeIntervalSinceNow < -0.5 { doing = "Updating library, \((many - todo.count).formatted()) of \(many.formatted())"; told = Date() }
-                let new = a.songs.filter { $0.format == nil || $0.day == nil }.map(\.url), first = a.look != nil && (a.look?.things == nil || a.look?.small == nil) ? a.songs[0].url : nil
+                let new = a.songs.filter(\.lacks).map(\.url), first = a.look != nil && (a.look?.things == nil || a.look?.small == nil) ? a.songs[0].url : nil
                 let got = await within(patience) { await onThread {
                     let h = first.flatMap { SongTags($0, picture: true) }
-                    return (new.map { u in let t = u == first && h != nil ? h : SongTags(u); return (u.path, t?.format ?? SoundFormat.read(u), t?.year, t?.day ?? 0) }, first.map { u in look(u, h) ?? (FileManager.default.isReadableFile(atPath: u.path) ? Look(light: -1, things: []) : nil) })
+                    return (new.map { u in let t = u == first && h != nil ? h : SongTags(u); return (u.path, t?.format ?? SoundFormat.read(u), t?.year, t?.day ?? 0, t?.kbps ?? 0) }, first.map { u in look(u, h) ?? (FileManager.default.isReadableFile(atPath: u.path) ? Look(light: -1, things: []) : nil) })
                 } }
                 guard let (formats, l) = got else { away += kept.folders.filter { Self.inside(a.songs[0].path, $0) }; continue }   // it hung: the others in its folder at the next start
-                for case let (p, f?, y, d) in formats { if var s = kept.songs[p] { s.format = s.format ?? f; s.year = y ?? s.year; s.day = d;   /* the original date, too */ kept.songs[p] = s; some = true } }
+                for case let (p, f?, y, d, k) in formats { if var s = kept.songs[p] { s.format = s.format ?? f; s.kbps = s.lossy ? k : nil; s.year = y ?? s.year; s.day = d;   /* the original date, too */ kept.songs[p] = s; some = true } }
                 if var l = l ?? nil, let old = kept.looks[id] {   // all of it: if it isn't the cover that was there, its colour is another too
                     if l.light < 0 { kept.looks[id]?.things = []; kept.looks[id]?.small = Data() } else {
                         l.things = l.things ?? old.things; kept.looks[id] = l

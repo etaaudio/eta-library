@@ -344,6 +344,39 @@ size_t eta_without_disc(const char *t)
     return i ? i : n;
 }
 
+/* ponytail: each song with each other one, only for the album that is open; sort them first if every album is ever asked for at once */
+eta_odd eta_odd_tracks(const int *track, const int *title, size_t n)
+{
+    bool disc[10] = { false };   /* 201 is there: 202 is the second of disc 2 */
+    eta_odd high = { ETA_ODD_NOT, 0, 0 };
+    if (n < 2) return high;
+    for (size_t i = 0; i < n; i++) if (track[i] > 100 && track[i] < 1000 && track[i] % 100 == 1) disc[track[i] / 100] = true;
+#define ON(i) (track[i] > 100 && track[i] < 1000 && track[i] % 100 && disc[track[i] / 100] ? track[i] % 100 : track[i])
+    for (size_t i = 0; i < n; i++) {
+        int t = ON(i);
+        bool near = false;
+        if (track[i] > high.number) high.number = track[i];
+        if (t <= 30) continue;
+        for (size_t k = 0; k < n && !near; k++) { int u = ON(k); near = u > 0 && u < t && t - u <= 10; }
+        if (!near) high.kind = ETA_ODD_HIGH;
+    }
+    if (high.kind) return high;
+    for (size_t i = 0; i < n; i++) {
+        int t = ON(i), same = 0, before = 0, after = 0;
+        bool other = false;
+        if (t <= 0) continue;
+        for (size_t k = 0; k < n; k++) {
+            int u = ON(k);
+            if (u <= 0) continue;
+            if (u == t) { same++; other |= title[k] != title[i]; }
+            before += t - u == 1; after += u - t == 1;
+        }
+        if (same >= 3 && other && same - before >= 2 && same - after >= 2) return (eta_odd){ ETA_ODD_SAME, track[i], same };
+    }
+#undef ON
+    return (eta_odd){ ETA_ODD_NOT, 0, 0 };
+}
+
 /* The same cover in another size or quality stays within 30 in every spot, different covers are above 130; but those with only a few small words changed can be
  * as near as 0 to 17: so 32 where one title is the start of the other, else 3. */
 static bool alike(const eta_cover *a, const eta_cover *b)
@@ -355,37 +388,86 @@ static bool alike(const eta_cover *a, const eta_cover *b)
     for (int i = 0; i < ETA_SPOTS; i++) if (abs(a->small[i] - b->small[i]) > limit) return false;
     return true;
 }
+
+bool eta_loose(const char *path) { return strstr(path, "/Unsorted/") || strstr(path, "\\Unsorted\\"); }
+/* The same titles, each as long. */
+static bool same_songs(const eta_cover *a, const eta_cover *b)
+{
+    if (a->count != b->count || a->count < ETA_CONTENTS) return false;
+    for (int i = 0; i < a->count; i++) if (strcmp(a->songs[i].title, b->songs[i].title) || fabs(a->songs[i].seconds - b->songs[i].seconds) > 2) return false;
+    return true;
+}
+/* Most songs of the shorter one are in the other, or at least no number stands for two songs. */
+static bool agree(const eta_cover *a, const eta_cover *b)
+{
+    int shared = 0;
+    bool clash = false;
+    for (int i = 0; i < a->count; i++) {
+        bool in = false;
+        for (int j = 0; j < b->count; j++) {
+            const eta_content *x = &a->songs[i], *y = &b->songs[j];
+            if (eta_begins(x->title, y->title) || eta_begins(y->title, x->title)) in = true;   /* "so what", "so what (remastered)" */
+            else if (x->track && x->track == y->track) clash = true;
+        }
+        shared += in;
+    }
+    return !clash || shared * 2 >= (a->count < b->count ? a->count : b->count);
+}
+static bool same_tag(const eta_cover *a, const eta_cover *b)   /* the titles are the same */
+{
+    if (!a->tagged || !b->tagged) return false;
+    if (a->loose && b->loose && (a->count == 1 || b->count == 1 || strcmp(a->artist, b->artist))) return true;
+    bool guest = a->loose != b->loose && !(a->loose ? b : a)->artist[0];   /* a loose song and the soundtrack it is from */
+    return (guest || !strcmp(a->artist, b->artist)) && agree(a, b);
+}
+
+enum { BY_TITLE, BY_ARTIST, BY_SONGS };
 typedef struct { const char *key; const eta_cover *c; int by, i; } named;
-static int by_name(const void *a, const void *b)   /* those with a cover first, then the shortest title: the others may begin with it */
+static int by_name(const void *a, const void *b)   /* loose ones last, those with a cover first, then the shortest title: the others may begin with it */
 {
     const named *x = a, *y = b;
     int c = x->by - y->by;
     if (!c) c = strcmp(x->key, y->key);
+    if (!c) c = x->c->loose - y->c->loose;
     if (!c) c = y->c->seen - x->c->seen;
     if (!c) c = cmp((double)strlen(x->c->title), (double)strlen(y->c->title));
+    if (!c) c = y->c->count - x->c->count;   /* whole albums before a song or two that would go with any of them */
     return c ? c : strcmp(x->c->id, y->c->id);
 }
 static int root_of(const int *into, int i) { while (into[i] != i) i = into[i]; return i; }
 bool eta_together(const eta_cover *all, int n, int *root)
 {
-    named *g = malloc(((size_t)n + 1) * 2 * sizeof *g);
-    int *firsts = malloc(((size_t)n + 1) * 2 * sizeof *firsts), k = 0, nf = 0;
-    bool ok = g && firsts;
+    named *g = malloc(((size_t)n + 1) * 3 * sizeof *g);
+    int *firsts = malloc(((size_t)n + 1) * 3 * sizeof *firsts), k = 0, nf = 0;
+    char (*sums)[20] = malloc(((size_t)n + 1) * sizeof *sums);   /* of all titles: only albums with the same one are compared */
+    bool *placed = calloc((size_t)n + 1, sizeof *placed);        /* by its tag alone: a loose one or a single song then doesn't join that album with one that has its cover */
+    bool ok = g && firsts && sums && placed;
     for (int i = 0; i < n; i++) {
         root[i] = i;
         if (!ok) continue;
-        g[k++] = (named){ all[i].title, &all[i], 0, i };
-        if (all[i].artist[0]) g[k++] = (named){ all[i].artist, &all[i], 1, i };
+        g[k++] = (named){ all[i].title, &all[i], BY_TITLE, i };
+        if (all[i].artist[0]) g[k++] = (named){ all[i].artist, &all[i], BY_ARTIST, i };
+        if (all[i].count >= ETA_CONTENTS) {
+            uint64_t h = 14695981039346656037u;
+            for (int j = 0; j < all[i].count; j++) for (const char *s = all[i].songs[j].title;; s++) { h = (h ^ (uint8_t)*s) * 1099511628211u; if (!*s) break; }
+            snprintf(sums[i], sizeof sums[i], "%016llx", (unsigned long long)h);
+            g[k++] = (named){ sums[i], &all[i], BY_SONGS, i };
+        }
     }
     if (ok) qsort(g, (size_t)k, sizeof *g, by_name);
     for (int i = 0; ok && i < k; i++) {
         if (i && (g[i].by != g[i - 1].by || strcmp(g[i].key, g[i - 1].key))) nf = 0;
+        if (g[i].by != BY_TITLE && (g[i].c->loose || g[i].c->count == 1) && placed[g[i].i]) continue;
         int f = 0;
-        while (f < nf && !alike(g[firsts[f]].c, g[i].c)) f++;
+        while (f < nf && !(g[i].by == BY_SONGS ? same_songs : alike)(g[firsts[f]].c, g[i].c)) f++;
+        if (f == nf && g[i].by == BY_TITLE) {   /* the cover knows better than the tag */
+            for (f = 0; f < nf && !same_tag(g[firsts[f]].c, g[i].c);) f++;
+            if (f < nf) placed[g[i].i] = placed[g[firsts[f]].i] = true;
+        }
         if (f < nf) root[root_of(root, g[i].i)] = root_of(root, g[firsts[f]].i); else firsts[nf++] = i;
     }
     for (int i = 0; ok && i < n; i++) root[i] = root_of(root, i);
-    free(g); free(firsts);
+    free(g); free(firsts); free(sums); free(placed);
     return ok;
 }
 

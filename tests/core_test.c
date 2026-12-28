@@ -204,6 +204,12 @@ static void test_glow(void)
         eta_glow_colour(G[k].main, G[k].second == NONE ? NULL : s, b, G[k].dark, out); assert(tone(out, G[k].want));
     }
 }
+static eta_odd odd_of(const int *track, size_t n, bool copies)   /* copies: those with the same number are one song */
+{
+    int title[600];
+    for (size_t i = 0; i < n; i++) title[i] = copies ? track[i] : (int)i;
+    return eta_odd_tracks(track, title, n);
+}
 int main(void)
 {
     test_tags();
@@ -275,11 +281,52 @@ int main(void)
         {   /* covers: the same in another size with a longer title; one that differs a little; a copy without its picture; one whose picture is gone */
             uint8_t p[4][ETA_SPOTS];
             for (int i = 0; i < ETA_SPOTS; i++) { p[0][i] = (uint8_t)any(200); p[1][i] = p[0][i] + 25; p[2][i] = p[0][i] + (i == 7) * 9; p[3][i] = (uint8_t)any(200); }
-            eta_cover c[] = { { "blue", "miles", "a", p[0], -1, .5, true, false }, { "blue (deluxe)", "miles", "b", p[1], -1, .5, true, false }, { "green", "miles", "c", p[2], -1, .5, true, false }, { "blue", "miles", "d", NULL, 0, 0, false, false },
-                              { "blue", "miles", "e", NULL, -1, .5, true, true }, { "blue", "", "f", p[3], -1, .5, true, false }, { "red", "", "g", p[0], -1, .5, true, false } };
+            eta_cover c[] = { { "blue", "miles", "a", p[0], -1, .5, true, false, false, false, 0, NULL }, { "blue (deluxe)", "miles", "b", p[1], -1, .5, true, false, false, false, 0, NULL }, { "green", "miles", "c", p[2], -1, .5, true, false, false, false, 0, NULL }, { "blue", "miles", "d", NULL, 0, 0, false, false, false, false, 0, NULL },
+                              { "blue", "miles", "e", NULL, -1, .5, true, true, false, false, 0, NULL }, { "blue", "", "f", p[3], -1, .5, true, false, false, false, 0, NULL }, { "red", "", "g", p[0], -1, .5, true, false, false, false, 0, NULL } };
             int r[7];
             assert(eta_together(c, 7, r) && r[1] == r[0] && r[3] == r[0]);
             for (int i = 0; i < 7; i++) for (int k = 0; k < i; k++) assert((r[i] == r[k]) == ((i == 1 && k == 0) || (i == 3 && k < 2)));
+            /* Tags and songs, in any order: two "hits" of two artists, a loose song of each and one of a third; the same three songs under another name, and ten seconds longer. */
+            const eta_content x[] = { { "a", 100, 1 }, { "b", 200, 2 }, { "c", 300, 3 } }, y[] = { { "p", 100, 1 }, { "q", 200, 2 }, { "r", 300, 3 } }, z[] = { { "a", 101, 0 }, { "b", 199, 0 }, { "c", 302, 0 } }, far[] = { { "a", 110, 1 }, { "b", 210, 2 }, { "c", 310, 3 } };
+            const eta_cover t[] = { { "hits", "queen", "0", NULL, 0, 0, false, false, true, false, 3, x }, { "hits", "abba", "1", NULL, 0, 0, false, false, true, false, 3, y },
+                                    { "hits", "queen", "2", NULL, 0, 0, false, false, true, true, 1, x }, { "hits", "abba", "3", NULL, 0, 0, false, false, true, true, 1, y }, { "hits", "cream", "4", NULL, 0, 0, false, false, true, true, 1, y },
+                                    { "copy", "", "5", NULL, 0, 0, false, false, false, false, 3, z }, { "live", "", "6", NULL, 0, 0, false, false, false, false, 3, far } };
+            static const int in[] = { 0, 1, 0, 1, 2, 0, 3 };
+            for (int turn = 0; turn < 7; turn++) {
+                eta_cover u[7];
+                for (int i = 0; i < 7; i++) u[i] = t[(i + turn) % 7];
+                assert(eta_together(u, 7, r));
+                for (int i = 0; i < 7; i++) for (int k = 0; k < i; k++) assert((r[i] == r[k]) == (in[(i + turn) % 7] == in[(k + turn) % 7]));
+            }
+        }
+        {   /* track numbers that look wrong, and those that only look so */
+#define ODD(...) odd_of((int[]){ __VA_ARGS__ }, sizeof (int[]){ __VA_ARGS__ } / sizeof(int), false)
+#define COPIES(...) odd_of((int[]){ __VA_ARGS__ }, sizeof (int[]){ __VA_ARGS__ } / sizeof(int), true)
+            eta_odd o = ODD(1403, 1404, 1405, 1406);
+            assert(o.kind == ETA_ODD_HIGH && o.number == 1406);
+            assert(ODD(1, 2, 3, 4, 141, 142).kind == ETA_ODD_HIGH && ODD(32, 33, 34).kind == ETA_ODD_HIGH && ODD(202, 203, 204).kind == ETA_ODD_HIGH && ODD(1, 1987).number == 1987);
+            o = ODD(1, 1, 1);
+            assert(o.kind == ETA_ODD_SAME && o.number == 1 && o.songs == 3);
+            o = ODD(5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5); assert(o.kind == ETA_ODD_SAME && o.number == 5 && o.songs == 11);
+            assert(ODD(1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12).kind == ETA_ODD_SAME);   /* a song twice, and one that should be 13 */
+            assert(!ODD(1, 2, 3).kind && !ODD(1999).kind && !ODD(0, 0, 0, 0).kind && !ODD(1, 1, 2, 3).kind);
+            int box[600], n = 0;
+            for (int t = 1; t <= 60; t++) box[n++] = t;
+            assert(!odd_of(box, 60, false).kind && !ODD(1, 7, 15, 24, 33, 41).kind && !ODD(24, 25, 26, 27, 28, 29, 30, 31, 32).kind);   /* a long album, some of its songs, disc 2 that goes on from disc 1 */
+            for (int d = n = 0; d < 11; d++) for (int t = 1; t <= 32 - 2 * d; t++) box[n++] = t;
+            assert(!odd_of(box, (size_t)n, false).kind);   /* a box of 11 discs, each a little shorter */
+            assert(!ODD(1, 1, 1, 2, 2, 2, 3, 3).kind && !ODD(101, 102, 103, 201, 202, 203, 301, 302).kind);   /* discs, in one folder or in their numbers */
+            for (int t = n = 0; t < 35; t++) { box[n++] = 101 + t; box[n++] = 201 + t; }
+            assert(!odd_of(box, (size_t)n, false).kind);
+            assert(!COPIES(1, 1, 1).kind && !COPIES(1, 1, 1, 2, 2, 2).kind);   /* one song, three files */
+            for (int k = 0; k < 20000; k++) {   /* anything a tag can say */
+                static const int some[] = { 0, 1, 2, 3, 30, 31, 100, 101, 201, 999, 1000, 2147483647, -1, -2147483647 - 1 };
+                size_t m = any(9);
+                int *t = malloc((m + 1) * sizeof *t);
+                for (size_t i = 0; i < m; i++) t[i] = some[any(sizeof some / sizeof *some)];
+                o = odd_of(t, m, any(2)); assert(o.kind >= ETA_ODD_NOT && o.kind <= ETA_ODD_SAME && (m > 1 || !o.kind));
+                free(t);
+            }
         }
         eta_momentum m = { 0 };
         double far = 0;

@@ -10,6 +10,10 @@ struct LibrarySong: Codable, Hashable, Identifiable {
     var bpm: Double?, heard = false   // heard: the tempo comes from listening (Tempo.swift), not from a tag
     var format: SoundFormat?   // nil: read before ETA Player had it
     var key: Int?   // the musical key, heard: 0 is C major, 11 B major, 12 C minor, 23 B minor; -1: none found; nil: not listened for yet
+    var kbps: Int?   // of MP3 and the like, to know the better of two copies; 0: not known; nil: lossless, or read before ETA Player had it
+    var lossy: Bool { format.map { $0.bits == 0 && !$0.kind.isEmpty } ?? false }
+    /// Read by an older ETA Player, which left something out.
+    var lacks: Bool { format == nil || day == nil || lossy && kbps == nil }
     var id: String { path }
     var url: URL { URL(fileURLWithPath: path, isDirectory: false) }   // told, or it asks the NAS
 }
@@ -72,6 +76,15 @@ struct Album: Identifiable, Hashable {
     /// The song to ask Cover for its picture, the first one. That keeps what it found for each URL until the player quits: with the look in it, a changed cover is a new one.
     var cover: URL { look.flatMap { URL(string: "#\($0.hue ?? -1),\($0.light)", relativeTo: pictured)?.absoluteURL } ?? pictured }
     var pictured: URL { face ?? songs[0].url }
+
+    /// Track numbers that look wrong (LibraryCore.h). Songs without an album's name are loose ones, whose numbers say nothing.
+    var odd: eta_odd? {
+        guard !songs[0].album.isEmpty else { return nil }
+        var ids: [String: Int32] = [:]
+        let titles = songs.map { s in let t = Search.plain(s.title.isEmpty ? s.name : s.title), i = ids[t] ?? Int32(ids.count); ids[t] = i; return i }
+        let o = eta_odd_tracks(songs.map { Int32(clamping: $0.track ?? 0) }, titles, songs.count)
+        return Int(o.kind) == ETA_ODD_NOT ? nil : o
+    }
 
     private static func genreID(_ s: String) -> String { let p = Search.plain(s), l = p.filter { $0.isLetter || $0.isNumber }; return l.isEmpty ? p : l }
 
@@ -412,7 +425,7 @@ enum Order: String, CaseIterable, Identifiable {
     var label: String { self == .date ? "Decade" : rawValue }   // the raw value is in the settings
 
     /// What stands together, for the orders that have as much room for each shelf as for the next.
-    func shelfID(_ a: Album) -> String? { self == .artist ? a.initial : self == .date ? a.year.map { String($0 / 10) } ?? "" : self == .genre || self == .both ? a.genreID : self == .format ? a.section : self == .tempo ? a.bpm.map { String(Int($0 / 10)) } ?? "" : self == .key ? a.key.map(Camelot.name) ?? "" : nil }
+    func shelfID(_ a: Album) -> String? { a.isSingles && shelved ? a.id : self == .artist ? a.initial : self == .date ? a.year.map { String($0 / 10) } ?? "" : self == .genre || self == .both ? a.genreID : self == .format ? a.section : self == .tempo ? a.bpm.map { String(Int($0 / 10)) } ?? "" : self == .key ? a.key.map(Camelot.name) ?? "" : nil }
 
     var shelved: Bool { self != .colour }
     var rated: Bool { self == .format || self == .both }   // in the colours of the sample rates
@@ -421,6 +434,7 @@ enum Order: String, CaseIterable, Identifiable {
 
     /// The shelf an album stands on.
     func shelf(_ a: Album) -> String {
+        if a.isSingles && shelved { return a.title }
         if self == .genre { return a.genre.isEmpty ? "No genre" : a.genre }
         if self == .format { return a.section.isEmpty ? "No format" : a.section }
         if self == .both { return Order.genre.shelf(a) + " · " + Order.format.shelf(a) }
@@ -443,7 +457,8 @@ enum Order: String, CaseIterable, Identifiable {
                 let a = albums[i], s = { t.baseAddress! + at[5 * i + $0] }
                 return eta_sortable(artist: s(0), title: s(1), id: s(2), genre: s(3), bpm: a.bpm ?? 0, worth: a.worth, place: a.look?.place ?? .infinity, key: Int32(a.key ?? -1), year: Int32(clamping: a.year ?? 0), day: Int32(a.day), filed: s(4))
             }
-            return k.withUnsafeBufferPointer { k in albums.indices.sorted { eta_compare(order, k.baseAddress! + $0, k.baseAddress! + $1) < 0 }.map { albums[$0] } }
+            let row = k.withUnsafeBufferPointer { k in albums.indices.sorted { eta_compare(order, k.baseAddress! + $0, k.baseAddress! + $1) < 0 }.map { albums[$0] } }
+            return row.filter { !$0.isSingles } + row.filter(\.isSingles)   // at the end in every order
         }
     }
 }
