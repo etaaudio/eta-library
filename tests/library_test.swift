@@ -87,6 +87,18 @@ import ImageIO
             check(names(d) == ["New", "Open"] && d.parts.allSatisfy { $0.bpm == 99 }, "a folder added again during a look still has what was heard: \(d.parts.map { $0.bpm ?? 0 })")
         }
 
+        // Everything is read again while one of the folders is away.
+        do {
+            let d = MusicLibrary(file: dir.appending(path: "off.json")), open = music.appending(path: "Open"), new = music.appending(path: "New"), off = dir.appending(path: "off")
+            nonisolated(unsafe) var light = 0.2; d.look = { _, _ in Look(hue: 0, light: light, small: Data()) }; d.hear = { _, _ in Heard(bpm: 99, key: 3) }
+            func lights() -> [String: Double] { Dictionary(uniqueKeysWithValues: d.parts.map { ($0.title, $0.look?.light ?? 0) }) }
+            d.add([open, new]); await d.done()
+            try fm.moveItem(at: new, to: off); light = 0.7; d.scan(again: true); await d.done()
+            check(lights() == ["Open": 0.7, "New": 0.2], "Read Everything Again: an album that is away keeps its colour: \(lights())")
+            try fm.moveItem(at: off, to: new); d.scan(); await d.done()
+            check(lights() == ["Open": 0.7, "New": 0.7], "and gets its new one when it is back: \(lights())")
+        }
+
         // A damaged index is out of the way, and then there is no room for the new one.
         signal(SIGXFSZ, SIG_IGN)
         for closing in [false, true] {

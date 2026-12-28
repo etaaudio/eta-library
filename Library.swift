@@ -347,7 +347,7 @@ private final class First<T>: @unchecked Sendable {
     func scan(everyFile: Bool = false, again: Bool = false) {
         if everyFile || again { kept.dates = nil }
         folders = kept.folders
-        if again { for k in kept.songs.keys { kept.songs[k]?.changed = -1 }; kept.looks = [:] }   // songs that can't be reached now stay as they are
+        if again { for k in kept.songs.keys { kept.songs[k]?.changed = -1 } }   // songs that can't be reached now stay as they are, and so do their covers' colours
         let before = work
         before?.cancel(); filling?.cancel()   // it starts again after this
         work = Task { await before?.value; if !Task.isCancelled { await look() } }
@@ -445,7 +445,7 @@ private final class First<T>: @unchecked Sendable {
     }
 
     private func lookThrough() async {
-        let old = kept.dates ?? [:], every = kept.dates == nil, had = kept.looks
+        let old = kept.dates ?? Dictionary(kept.songs.values.map { ($0.folder, -1) }) { a, _ in a }, had = kept.looks   // every folder again: one that is away now gets that look when it is back
         var dates: [String: Double] = [:], listed: Set<String> = []
         var gone: [String] = [], found: Set<String> = []   // gone: music folders that are away, and folders in the others that can't be listed
         for d in kept.folders.filter({ old[$0] == nil }) + kept.folders.filter({ old[$0] != nil }) {   // what was just added first
@@ -472,7 +472,7 @@ private final class First<T>: @unchecked Sendable {
         kept.looks = kept.looks.filter { ids.contains($0.key) }
         let here = { (s: LibrarySong) in !gone.contains { Self.inside(s.path, $0) } }
         // When its folder changed, and with `everyFile`, an album gets another look: its cover may be new, or gone. Not if it was read just now, or its folder was only added again.
-        let again = all.filter { a in here(a.songs[0]) && a.songs.contains { listed.contains($0.folder) && (a.look == nil || had[a.id] != nil && (every || old[$0.folder] != nil)) } }
+        let again = all.filter { a in here(a.songs[0]) && a.songs.contains { listed.contains($0.folder) && (a.look == nil || had[a.id] != nil && old[$0.folder] != nil) } }
         await each(again, "Finding cover colors", limit: patience, { [look] a in await onThread { let u = a.songs[0].url, l = look(u, nil); return (l, l != nil || FileManager.default.isReadableFile(atPath: u.path)) } }) { a, seen in
             if let (l, read) = seen, read { self.kept.looks[a.id] = l } else { dates[a.songs[0].folder] = -1; self.failed.insert(a.songs[0].folder) }   // it hung, or the NAS went off: next time
         }
