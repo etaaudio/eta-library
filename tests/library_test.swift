@@ -229,12 +229,12 @@ import ImageIO
             var said: Set<String> = []; let listen = q.$doing.sink { if let d = $0 { said.insert(d) } }; defer { listen.cancel() }
             check(q.folders == l.folders && Set(q.albums.map(\.id)) == Set(l.albums.map(\.id)) && q.albums.allSatisfy { $0.format.isEmpty } && q.doing == nil && looks.isEmpty, "opens the index of \(old) with its folders and songs, reading nothing")
             let first = album("Red").id; q.near = [first]; await q.done()
-            check(Set(q.albums) == Set(l.albums) && heard == l.albums.map { min($0.songs.count, 3) }.reduce(0, +) && looks.count == l.albums.filter { $0.look != nil }.count, "fills in what it lacks, and only that: \(looks.count) covers, \(heard) keys, \(Set(q.albums).subtracting(l.albums).map(\.title)) differ")
-            check(looks.first == album("Red").songs[0].path, "what is on screen first")
+            check(Set(q.albums) == Set(l.albums) && heard == l.albums.map { min($0.songs.count, 3) }.reduce(0, +) && looks.count == (old == "1.2.6" ? l.albums.filter { $0.look != nil } : l.albums).count, "fills in what it lacks, and only that: \(looks.count) covers, \(heard) keys, \(Set(q.albums).subtracting(l.albums).map(\.title)) differ")
+            check(old != "1.2.6" || looks.first == album("Red").songs[0].path, "what is on screen first")
             check(said.contains("Updating library, 1 of 6") && said.allSatisfy { $0.hasPrefix("Updating library, ") || $0.hasPrefix("Finding musical keys, ") } && q.doing == nil, "and says so: \(said)")
             check(old == "1.2.6" ? (try? Data(contentsOf: copy)) == nil && (try? Data(contentsOf: dir.appending(path: "index.json"))) == bytes : (try? Data(contentsOf: copy)) == bytes, "the old file is beside it")
             let now = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any], saved = try Data(contentsOf: file)
-            check(now["whole"] as? Bool == true && now["version"] as? Int == 1, "and it is marked as whole")
+            check(now["whole"] as? Bool == true && now["version"] as? Int == 2, "and it is marked as whole")
             let again = MusicLibrary(file: file, wait: .zero); again.look = { _, _ in looks.append("again"); return nil }; await again.done()
             check(Set(again.albums) == Set(l.albums) && looks.last != "again" && (try? Data(contentsOf: file)) == saved, "so that the next start has nothing to do")
 
@@ -343,16 +343,33 @@ import ImageIO
             var many = (0..<10_000).map { on("\($0)", "T\($0)", ["A"], cd, artist: "Same", pic: pic($0 + 3)) }; many.append(plain)
             let t = Date(); _ = Album.together(many); check(-t.timeIntervalSinceNow < 3, "10,000 albums of one artist in \(Int(-t.timeIntervalSinceNow * 1000)) ms")
         }
-        do {   // a red picture in the song, a blue one beside it: only one that was chosen there goes first
+        do {   // a red picture in the song, a blue one beside it, which goes first; where two albums share the folder, only if it was chosen
             let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: "library-chosen-\(getpid())"); defer { try? fm.removeItem(at: dir) }
             let blue = try Data(contentsOf: music.appending(path: "Blue/cover.jpg")), marked = blue.prefix(2) + Data([0xFF, 0xFE, 0, 18]) + Data("ETA chosen cover".utf8) + blue.dropFirst(2)
             var seen: [String?] = []
-            for (n, d) in [("usual", blue), ("chosen", marked)] {
+            for (n, d) in [("usual", blue), ("shared", blue), ("chosen", marked)] {
                 let a = dir.appending(path: n), file = index.appendingPathExtension(n); defer { try? fm.removeItem(at: file) }
                 try fm.createDirectory(at: a, withIntermediateDirectories: true); try fm.copyItem(at: music.deletingLastPathComponent().appending(path: "art.flac"), to: a.appending(path: "1.flac")); try d.write(to: a.appending(path: "cover.jpg"))
-                let q = MusicLibrary(file: file, wait: .zero); q.add([a]); await q.done(); seen.append(q.albums.first?.look?.name)
+                if n != "usual" { try fm.copyItem(at: music.appending(path: "Blue/01.flac"), to: a.appending(path: "2.flac")) }
+                let q = MusicLibrary(file: file, wait: .zero); q.add([a]); await q.done(); seen.append(q.parts.first { $0.songs[0].name == "1.flac" }?.look?.name)
             }
-            check(seen == ["Red", "Blue"], "a chosen cover goes before the one in the song: \(seen)")
+            check(seen == ["Blue", "Red", "Blue"], "the cover in an album's folder goes before the one in the song: \(seen)")
+        }
+        do {   // all the pictures of an album: its own only, each once
+            let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: "library-art-\(getpid())").resolvingSymlinksInPath(); defer { try? fm.removeItem(at: dir) }
+            func put(_ from: String, _ to: String, _ more: String = "") throws {   // `more` after its end: other bytes, the same picture
+                let u = dir.appending(path: to); try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try (Data(contentsOf: music.appending(path: from)) + Data(more.utf8)).write(to: u)
+            }
+            let red = "../art.flac"   // with a red picture in it
+            for (f, t, m) in [("Blue/01.flac", "Box/CD 1/1.flac", ""), (red, "Box/CD 2/1.flac", ""), ("Red/cover.jpg", "Box/CD 2/z.jpg", "x"), ("Red/cover.jpg", "Box/CD 2/AlbumArtSmall.jpg", "y"), ("Blue/cover.jpg", "Box/Scans/Page 10.jpg", "a"), ("Blue/cover.jpg", "Box/Scans/Page 2.JPG", "b"), ("Blue/cover.jpg", "Box/cover.jpg", ""), ("Blue/cover.jpg", "Box/Art/cover.jpg", "d"), ("Blue/cover.jpg", "Box/Scans/copy.jpg", ""),
+                              ("Blue/cover.jpg", "Box/@eaDir/no.jpg", "c"), ("Red/01.wav", "Box/note.txt", ""), (red, "Artist/loose.flac", ""), ("Blue/cover.jpg", "Artist/me.jpg", ""), ("Blue/01.flac", "Artist/Album/CD1/1.flac", ""), ("Blue/cover.jpg", "Artist/Album/cover.jpg", ""), (red, "Mixed/CD1/1.flac", ""), ("Blue/cover.jpg", "Mixed/no.jpg", ""), (red, "Mixed/Other/1.flac", "")] { try put(f, t, m) }
+            let taken = Art.taken(Set(["Box/CD 1", "Box/CD 2", "Artist", "Artist/Album/CD1", "Mixed/CD1", "Mixed/Other"].map { dir.appending(path: $0).path }))
+            func names(_ songs: String...) async -> [String] { let u = songs.map { dir.appending(path: $0) }, f = Art.files(u, taken: taken); return (f + (await Art.inside(u, files: f))).map(\.name) }
+            let box = await names("Box/CD 1/1.flac", "Box/CD 2/1.flac"); check(Art.files([dir.appending(path: "Box/CD 1/1.flac")], taken: taken).first?.id == dir.appending(path: "Box/cover.jpg").path && box == ["cover.jpg", "cover.jpg", "z.jpg", "Page 2.JPG", "Page 10.jpg"], "an album's pictures, and the one in a song is there already: \(box)")
+            let loose = await names("Artist/loose.flac"); check(loose == ["me.jpg", "In “loose.flac”"], "not those of the albums below: \(loose)")
+            let mixed = await names("Mixed/CD1/1.flac"); check(mixed == ["In “1.flac”"], "nor of a folder with other albums: \(mixed)")
+            SongTags.shared = [dir.appending(path: "Artist").path]; let shared = await names("Artist/loose.flac"); SongTags.shared = []; check(shared == ["In “loose.flac”"], "where albums share a folder, only those in the songs: \(shared)")
+            check(Art(id: dir.appending(path: "Box/cover.jpg").path, name: "").image()?.width == 300 && Art(id: dir.appending(path: "Box/note.txt").path, name: "").image() == nil, "and they can be shown")
         }
         do {   // the same with files: a copy of Blue in another folder, its cover smaller, and once more in 24 bits
             let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: "library-same-\(getpid())"), file = index.appendingPathExtension("same"); defer { try? fm.removeItem(at: dir); try? fm.removeItem(at: file) }
@@ -648,7 +665,7 @@ import ImageIO
         var seen = await [shows("Blue One"), shows("Red"), shows("Tagged")]
         check(album("Blue One").look?.name == "Red" && seen[0] == "Red", "a new picture in the folder of a FLAC: \(album("Blue One").look?.name ?? "-"), shows \(seen[0] ?? "-")")
         check(album("Red").look?.name == "Blue" && seen[1] == "Blue", "of a WAV: \(album("Red").look?.name ?? "-"), shows \(seen[1] ?? "-")")
-        check(album("Tagged").look?.name == "Red" && seen[2] == "Red", "a new picture in the song: \(album("Tagged").look?.name ?? "-"), shows \(seen[2] ?? "-")")
+        check(album("Tagged").look?.name == "Green" && seen[2] == "Green", "a new picture in the song doesn't go before the one in its folder: \(album("Tagged").look?.name ?? "-"), shows \(seen[2] ?? "-")")
         try redCover.write(to: added); l.scan(); await l.done()
         seen = await [shows("Aiff")]
         check(album("Aiff").look?.name == "Red" && seen[0] == "Red", "a first picture: \(album("Aiff").look?.name ?? "-"), shows \(seen[0] ?? "-")")

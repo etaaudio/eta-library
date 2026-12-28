@@ -26,10 +26,16 @@ struct SongTags {
         picture = t.pic.map { Data(bytes: $0, count: t.npic) }
     }
 
-    /// Whether the cover in the song's folder goes before the picture in the song: one chosen in Album Art that couldn't be put into it.
+    /// Folders with songs of several albums, as the library found them.
+    static var shared: Set<String> { get { lock.withLock { several } } set { lock.withLock { several = newValue } } }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var several: Set<String> = []
+
+    /// Whether the cover in the song's folder goes before the picture in the song: always in an album's folder. Where albums share one, only one chosen in Album Art that couldn't be put into the song.
     static func chosen(_ song: URL) -> Bool {
+        let alone = !shared.contains(song.deletingLastPathComponent().path)
         for n in ["cover.jpg", "cover.png"] {   // only the one that would show
-            if let f = try? FileHandle(forReadingFrom: song.deletingLastPathComponent().appending(path: n)) { let d = (try? f.read(upToCount: 65)) ?? Data(); return eta_chosen_cover([UInt8](d), d.count) }
+            if let f = try? FileHandle(forReadingFrom: song.deletingLastPathComponent().appending(path: n)) { let d = (try? f.read(upToCount: 65)) ?? Data(); return alone && !d.isEmpty || eta_chosen_cover([UInt8](d), d.count) }
         }
         return false
     }

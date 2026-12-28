@@ -27,7 +27,7 @@ struct Covers: View, Animatable {
             ForEach(near.map { (i: $0, a: albums[$0]) }, id: \.a.cover) { i, a in   // a changed cover starts anew
                 let d = Double(i) - at, c = min(max(d, -1), 1)
                 VStack(spacing: 2) {
-                    CoverArt(album: a, side: side, sharp: abs(d) < 2.5)
+                    CoverArt(album: a, side: side, sharp: false, wait: d == 0 ? 1 : nil)   // small, as the row moves; the middle one's large picture is saved once it stands still, for the open album
                     CoverArt(album: a, side: side, sharp: false).scaleEffect(y: -1).opacity(0.28)   // the shiny floor
                         .frame(height: side * 0.22, alignment: .top).clipped()
                         .overlay { LinearGradient(colors: [floor.opacity(0.2), floor], startPoint: .top, endPoint: .bottom) }.background(floor)
@@ -38,24 +38,35 @@ struct Covers: View, Animatable {
                         .shadow(color: a.id == lit ? Color(glow) : .black.opacity(scheme == .dark ? 0.6 : 0.45), radius: side * 0.1, y: a.id == lit ? 0 : side * 0.02)   // a blur of 0.05: SwiftUI counts it twice
                 }
                 .contentShape(Rectangle()).onTapGesture { tap(i) }
-                .rotation3DEffect(.degrees(flat ? 0 : -c * 62), axis: (0, 1, 0), perspective: 0.45)
-                .scaleEffect(1 - 0.16 * abs(c))
-                .offset(x: side * (c * 0.68 + (d - c) * 0.24))
-                .zIndex(-abs(d))
+                .modifier(Lean(d: d, side: side, flat: flat))
             }
         }
     }
 }
 
+/// Where a cover stands in a row, `d` places from the middle.
+struct Lean: ViewModifier {
+    let d: Double, side: CGFloat, flat: Bool
+    func body(content: Content) -> some View {
+        let c = min(max(d, -1), 1)
+        content
+            .rotation3DEffect(.degrees(flat ? 0 : -c * 62), axis: (0, 1, 0), perspective: 0.45)
+            .scaleEffect(1 - 0.16 * abs(c))
+            .offset(x: side * (c * 0.68 + (d - c) * 0.24))
+            .zIndex(-abs(d))
+    }
+}
+
 struct CoverArt: View {
     let album: Album, side: CGFloat, sharp: Bool
+    var wait: Double?   // seconds until the large picture is read and saved, from a NAS perhaps; nil: not now
     @State private var image: Picture?
     @State private var large: Picture?
     private static let kept: NSCache<NSString, Picture> = { let c = NSCache<NSString, Picture>(); c.countLimit = 60; return c }()
 
     var body: some View {
         ZStack {
-            if let i = large ?? image { Image(i).resizable().scaledToFill() } else {
+            if let i = sharp ? large ?? image : image { Image(i).resizable().scaledToFill() } else {
                 Rectangle().fill(Color(white: 0.24))
                 if side < 80 { Image(systemName: "music.note").foregroundStyle(.white.opacity(0.7)) } else { VStack(spacing: 6) { Text(album.title).font(.system(size: side * 0.08, weight: .semibold)); Text(album.artist).font(.system(size: side * 0.055)).opacity(0.7) }
                     .multilineTextAlignment(.center).foregroundStyle(.white).padding(side * 0.08) }
@@ -63,11 +74,11 @@ struct CoverArt: View {
         }
         .frame(width: side, height: side).clipped()
         .task(id: album.cover) { image = await Cover.of(album.cover) }
-        .task(id: sharp) {
-            guard sharp, large == nil else { return }
+        .task(id: image != nil ? wait : nil) {   // the small one first
+            guard let wait, image != nil, large == nil else { return }
             let k = album.cover.absoluteString as NSString
             if let i = Self.kept.object(forKey: k) { large = i; return }
-            guard (try? await Task.sleep(for: .seconds(0.1))) != nil, let i = await Cover.large(album.pictured) else { return }   // not for covers that rush by
+            guard (try? await Task.sleep(for: .seconds(wait))) != nil, let i = await Cover.large(album.pictured) else { return }   // not for covers that rush by
             Self.kept.setObject(i, forKey: k); large = i
         }
     }
