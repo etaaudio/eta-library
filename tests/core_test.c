@@ -87,6 +87,35 @@ static buf m4a_file(void)
     return o;
 }
 
+static void put_wide(buf *o, const char *s, bool sized)   /* UTF-16 with its end, after its length */
+{
+    size_t n = strlen(s) + 1;
+    if (sized) put_le(o, 2 * n, 2);
+    for (size_t i = 0; i < n; i++) put_le(o, (uint8_t)s[i], 2);
+}
+static void put_obj(buf *o, const char *guid, const buf *in) { put_raw(o, guid, 16); put_le(o, in->n + 24, 8); put_raw(o, in->b, in->n); }
+static buf wma_file(void)
+{
+    buf all = { 0 }, a = { 0 }, o = { 0 }, ext = { 0 };
+    put_be(&a, 0, 40); put_le(&a, 1231500000, 8); put_be(&a, 0, 8); put_le(&a, 3150, 8); put_be(&a, 0, 16);
+    put_obj(&all, "\xA1\xDC\xAB\x8C\x47\xA9\xCF\x11\x8E\xE4\x00\xC0\x0C\x20\x53\x65", &a);
+    a.n = 0; put_raw(&a, "\x40\x9E\x69\xF8\x4D\x5B\xCF\x11\xA8\xFD\x00\x80\x5F\x5C\x44\x2B", 16); put_be(&a, 0, 38); put_le(&a, 0x161, 2); put_le(&a, 2, 2); put_le(&a, 44100, 4); put_le(&a, 16000, 4); put_le(&a, 5945, 2); put_le(&a, 16, 2);
+    put_obj(&all, "\x91\x07\xDC\xB7\xB7\xA9\xCF\x11\x8E\xE6\x00\xC0\x0C\x20\x53\x65", &a);
+    a.n = 0; put_le(&a, 16, 2); put_le(&a, 12, 2); put_be(&a, 0, 6); put_wide(&a, "So What", false); put_wide(&a, "Miles", false);
+    put_obj(&all, "\x33\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C", &a);
+    a.n = 0; put_le(&a, 5, 2);
+    static const char *const E[][2] = { { "WM/AlbumTitle", "Kind of Blue" }, { "WM/Genre", "(8)" }, { "WM/Year", "1959" }, { "WM/AlbumArtist", "Miles Davis" } };
+    for (int i = 0; i < 4; i++) { put_wide(&a, E[i][0], true); put_le(&a, 0, 2); put_wide(&a, E[i][1], true); }
+    put_wide(&a, "WM/TrackNumber", true); put_le(&a, 3, 2); put_le(&a, 4, 2); put_le(&a, 7, 4);
+    put_obj(&all, "\x40\xA4\xD0\xD2\x07\xE3\xD2\x11\x97\xF0\x00\xA0\xC9\x5E\xA8\x50", &a);
+    a.n = 0; put_le(&a, 1, 2); put_le(&a, 0, 4); put_le(&a, 22, 2); put_le(&a, 1, 2); put_le(&a, 5 + 22 + 2 + 4, 4); put_wide(&a, "WM/Picture", false);
+    put_le(&a, 3, 1); put_le(&a, 4, 4); put_wide(&a, "image/jpeg", false); put_le(&a, 0, 2); put_raw(&a, "\xFF\xD8\xFF\xE0", 4);
+    put_be(&ext, 0, 8); put_be(&ext, 0, 8); put_be(&ext, 0, 6); put_obj(&ext, "\xEA\xCB\xF8\xC5\xAF\x5B\x77\x48\x84\x67\xAA\x8C\x44\xFA\x4C\xCA", &a);
+    put_obj(&all, "\xB5\x03\xBF\x5F\x2E\xA9\xCF\x11\x8E\xE3\x00\xC0\x0C\x20\x53\x65", &ext);
+    put_raw(&o, "\x30\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C", 16); put_le(&o, all.n + 30, 8); put_le(&o, 5, 4); put_le(&o, 0x201, 2); put_raw(&o, all.b, all.n);
+    return o;
+}
+
 static void genre_is(const char *tag, const char *want)   /* old programs write a number */
 {
     buf o = { 0 };
@@ -147,14 +176,17 @@ static void test_tags(void)
         eta_tags_free(&t);
     }
     f = m4a_file(); assert(read_it(&f, "m4a", false, &t) && !strcmp(t.title, "Hello") && t.seconds == 61.5 && t.f.bits == 24 && t.f.rate == 192000 && !strcmp(t.f.kind, "ALAC")); eta_tags_free(&t);
-    buf all[] = { flac_file(), dsf_file(), wav_file(), m4a_file() };
-    static const char *const EXT[] = { "flac", "dsf", "wav", "m4a", "mp3", "dff", "aiff" };
+    f = wma_file(); assert(read_it(&f, "wma", true, &t) && !strcmp(t.title, "So What") && !strcmp(t.artist, "Miles") && !strcmp(t.album, "Kind of Blue") && !strcmp(t.album_artist, "Miles Davis") && !strcmp(t.genre, "Jazz"));
+    assert(t.year == 1959 && t.track == 7 && t.kbps == 128 && fabs(t.seconds - 120) < 1e-9 && t.npic == 4 && t.front && !memcmp(t.pic, "\xFF\xD8\xFF\xE0", 4));
+    eta_sound_label(t.f, l, sizeof l); assert(!strcmp(l, "WMA 44.1 kHz")); eta_tags_free(&t);
+    buf all[] = { flac_file(), dsf_file(), wav_file(), m4a_file(), wma_file() };
+    static const char *const EXT[] = { "flac", "dsf", "wav", "m4a", "wma", "mp3", "dff", "aiff" };
     srand(1);
-    for (int n = 0; n < 40000; n++) {   /* damaged files: no crash, no read past what is there (the sanitizers say) */
-        buf d = all[n % 4];
+    for (int n = 0; n < 50000; n++) {   /* damaged files: no crash, no read past what is there (the sanitizers say) */
+        buf d = all[n % 5];
         for (int k = 1 + rand() % 4; k--;) d.b[(size_t)rand() % d.n] = (uint8_t)(rand() % 3 ? rand() : 0xFF);
         if (rand() % 3 == 0) d.n = 1 + (size_t)rand() % d.n;
-        read_it(&d, EXT[rand() % 5 ? n % 4 : rand() % 7], true, &t); eta_tags_free(&t);
+        read_it(&d, EXT[rand() % 5 ? n % 5 : rand() % 8], true, &t); eta_tags_free(&t);
     }
     enum { NEST = 100000, ALL = 16 + 12 * NEST };   /* boxes in boxes, 100,000 deep: no crash */
     uint8_t *nest = calloc(1, ALL);
@@ -171,7 +203,7 @@ static void test_tags(void)
     assert(!strcmp(t.title, "Dogs") && !strcmp(t.artist, "Pink Floyd") && !strcmp(t.album, "Animals")); eta_tags_free(&t);
     eta_tags_from_name("/home/x/Downloads/Artist - Song (DSD256).dsf", &t); assert(!strcmp(t.title, "Song") && !strcmp(t.artist, "Artist") && !t.album); eta_tags_free(&t);
     eta_tags_from_name("C:\\Music\\X\\99 Luftballons.flac", &t); assert(!strcmp(t.title, "Luftballons") || !strcmp(t.title, "99 Luftballons")); eta_tags_free(&t);
-    printf("LibraryCore: tags of FLAC, DSF, WAV and M4A, and damaged files\n");
+    printf("LibraryCore: tags of FLAC, DSF, WAV, M4A and WMA, and damaged files\n");
 }
 
 typedef struct { int x0, y0, x1, y1; unsigned colour; } patch;
