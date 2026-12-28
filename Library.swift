@@ -269,7 +269,7 @@ private final class First<T>: @unchecked Sendable {
         var lookID: [String], hue: [Double?], light: [Double], things: [[String]?]?, small: [Data?]?   // small: since albums with the same cover are one
         var dated: [String]?, date: [Double]?
 
-        static let now = 1
+        static let now = 2   // 2: the cover in an album's folder goes before the picture in the songs
 
         init(_ k: Kept, whole: Bool) {
             version = Self.now; self.whole = whole
@@ -318,6 +318,7 @@ private final class First<T>: @unchecked Sendable {
         if let c = open(file), let k = c.kept {
             kept = k; saved = k; whole = c.whole == true && c.key != nil && c.day != nil && c.small != nil
             if c.version != Columns.now { before = .copy }
+            if c.version ?? 0 < 2 { kept.dates = kept.dates?.mapValues { _ in -1 } }   // every cover once more, but no song. Until that is done the file has it so, too
         } else {
             if FileManager.default.fileExists(atPath: file.path) { before = .aside }
             if let k = open(copy)?.kept { kept = k }   // not `saved`: the first look saves it
@@ -326,7 +327,7 @@ private final class First<T>: @unchecked Sendable {
         }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.close() } }
         folders = kept.folders
-        parts = Album.gather(kept.current, looks: kept.looks)
+        parts = Album.gather(kept.current, looks: kept.looks); SongTags.shared = Self.shared(parts)
         (albums, home) = Album.together(parts)
         if !folders.isEmpty { work = Task { try? await Task.sleep(for: wait); if !Task.isCancelled { await look() } } }
     }
@@ -436,6 +437,13 @@ private final class First<T>: @unchecked Sendable {
     nonisolated static func real(_ u: URL) -> String { realpath(u.path, nil).map { p in defer { free(p) }; return String(cString: p) } ?? u.path }
     nonisolated static func inside(_ path: String, _ folder: String) -> Bool { path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/") }
 
+    /// The folders that several albums are in.
+    private nonisolated static func shared(_ all: [Album]) -> Set<String> {
+        var one: [String: Album.ID] = [:], several: Set<String> = []
+        for a in all { for f in Set(a.songs.map(\.folder)) where one.updateValue(a.id, forKey: f) != nil { several.insert(f) } }
+        return several
+    }
+
     private func look() async {
         if kept.dates == nil { doing = "Looking for music…" }   // else it is a moment's work, and mostly for nothing
         if kept.folders != saved.folders { await show(); await save() }   // the player may be closed before anything is read
@@ -471,8 +479,10 @@ private final class First<T>: @unchecked Sendable {
         let all = await gathered(), songs = kept.songs, ids = await Task.detached { Set(songs.values.map(\.albumID)) }.value
         kept.looks = kept.looks.filter { ids.contains($0.key) }
         let here = { (s: LibrarySong) in !gone.contains { Self.inside(s.path, $0) } }
+        // Whether albums share a folder decides which cover goes first
+        let shared = await Task.detached { Self.shared(all) }.value, turned = shared.symmetricDifference(SongTags.shared); SongTags.shared = shared
         // When its folder changed, and with `everyFile`, an album gets another look: its cover may be new, or gone. Not if it was read just now, or its folder was only added again.
-        let again = all.filter { a in here(a.songs[0]) && a.songs.contains { listed.contains($0.folder) && (a.look == nil || had[a.id] != nil && old[$0.folder] != nil) } }
+        let again = all.filter { a in here(a.songs[0]) && a.songs.contains { listed.contains($0.folder) && (a.look == nil || had[a.id] != nil && old[$0.folder] != nil) || turned.contains($0.folder) } }
         await each(again, "Finding cover colors", limit: patience, { [look] a in await onThread { let u = a.songs[0].url, l = look(u, nil); return (l, l != nil || FileManager.default.isReadableFile(atPath: u.path)) } }) { a, seen in
             if let (l, read) = seen, read { self.kept.looks[a.id] = l } else { dates[a.songs[0].folder] = -1; self.failed.insert(a.songs[0].folder) }   // it hung, or the NAS went off: next time
         }
@@ -638,8 +648,9 @@ private struct Read: Sendable {
         guard let h = read ?? SongTags(url, picture: true) else {
             return wait { await Cover.large(url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map { Look.of($0, url) }   // not `of`: that may have the old one
         }
-        if let d = h.picture, !SongTags.chosen(url), let i = small(CGImageSourceCreateWithData(d as CFData, nil)) { return Look.of(i, url) }
         let dir = url.deletingLastPathComponent()   // the same names as in Cover.swift
+        if SongTags.chosen(url) { for n in ["cover.jpg", "cover.png"] { if let i = small(CGImageSourceCreateWithURL(dir.appendingPathComponent(n) as CFURL, nil)) { return Look.of(i, url) } } }
+        if let d = h.picture, let i = small(CGImageSourceCreateWithData(d as CFData, nil)) { return Look.of(i, url) }
         for n in ["cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg"] {   // not lazy…first: that opens the file twice, and stops the app if it is gone by then
             if let i = small(CGImageSourceCreateWithURL(dir.appendingPathComponent(n) as CFURL, nil)) { return Look.of(i, url) }
         }
