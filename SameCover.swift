@@ -1,4 +1,4 @@
-// Albums with the same cover are one album. SPDX-License-Identifier: MIT
+// Albums with the same cover, the same album tag or the same songs are one album. SPDX-License-Identifier: MIT
 import Foundation
 
 extension LibrarySong {
@@ -38,28 +38,61 @@ extension Album {
         return versions.contains { $0 != i && of(songs[$0]) == f } && !songs[i].album.isEmpty ? [f, songs[i].album].filter { !$0.isEmpty }.joined(separator: " · ") : f
     }
 
-    /// The albums with those of the same cover put together, and for each album's ID that of the one it is in now.
-    /// Only of the same artist or with the same title: a shop's logo on everything must not make one album of it all.
+    static let singles = "\nSingles"   // no folder has this ID
+    var isSingles: Bool { id == Self.singles }
+
+    /// The albums with those that are one put together, and for each album's ID that of the one it is in now. When they are is in LibraryCore.h.
+    /// Loose songs that are still alone then share one album, "Singles".
     static func together(_ all: [Album], away: (Album) -> Bool = { _ in false }) -> (albums: [Album], home: [ID: ID]) {
         let all = all.map(\.once)
-        var text: [CChar] = [], at: [Int] = [], spots: [UInt8] = [], small: [Int?] = []
+        var text: [CChar] = [], at: [Int] = [], spots: [UInt8] = [], small: [Int?] = [], names: [CChar] = [], list: [(at: Int, seconds: Double, track: Int32)] = [], from: [Int] = [0]
+        let loose = all.map { eta_loose($0.songs[0].path) }
         for a in all {
             for s in [Search.plain(a.title), a.artist == "Various Artists" ? "" : Search.plain(a.artist), a.id] { at.append(text.count); text += s.utf8CString }
             let s = a.look?.small.flatMap { $0.count == ETA_SPOTS ? $0 : nil }
             small.append(s.map { _ in spots.count }); spots += s ?? Data()
+            for (title, s) in a.songs.map({ (Search.plain($0.title), $0) }).sorted(by: { ($0.0, $0.1.seconds) < ($1.0, $1.1.seconds) }) { list.append((names.count, s.seconds, Int32(clamping: s.track ?? 0))); names += title.utf8CString }
+            from.append(list.count)
         }
         var root = [Int32](repeating: 0, count: all.count)
-        text.withUnsafeBufferPointer { t in spots.withUnsafeBufferPointer { p in
+        text.withUnsafeBufferPointer { t in spots.withUnsafeBufferPointer { p in names.withUnsafeBufferPointer { n in
+            let songs = list.map { eta_content(title: n.baseAddress! + $0.at, seconds: $0.seconds, track: $0.track) }
+            songs.withUnsafeBufferPointer { songs in
             let c = all.indices.map { i in
-                eta_cover(title: t.baseAddress! + at[3 * i], artist: t.baseAddress! + at[3 * i + 1], id: t.baseAddress! + at[3 * i + 2], small: small[i].map { p.baseAddress! + $0 }, hue: all[i].look?.hue ?? -1, light: all[i].look?.light ?? 0, seen: all[i].look != nil, gone: small[i] == nil && all[i].look?.small != nil)
+                eta_cover(title: t.baseAddress! + at[3 * i], artist: t.baseAddress! + at[3 * i + 1], id: t.baseAddress! + at[3 * i + 2], small: small[i].map { p.baseAddress! + $0 }, hue: all[i].look?.hue ?? -1, light: all[i].look?.light ?? 0, seen: all[i].look != nil, gone: small[i] == nil && all[i].look?.small != nil,
+                          tagged: !all[i].songs[0].album.isEmpty, loose: loose[i], count: Int32(from[i + 1] - from[i]), songs: songs.baseAddress.map { $0 + from[i] })
             }
             _ = eta_together(c, Int32(all.count), &root)   // LibraryCore.c, for ETA Player on Windows too
-        } }
-        var home: [ID: ID] = [:], albums: [Album] = []
+            }
+        } } }
+        var home: [ID: ID] = [:], albums: [Album] = [], left: [LibrarySong] = []
         for parts in Dictionary(grouping: all.indices, by: { root[$0] }).values {
+            // One song, or a folder of a mix without album tags, whose songs have nothing to do with each other.
+            if parts.allSatisfy({ loose[$0] }), parts.count == 1 && all[parts[0]].songs[0].album.isEmpty && all[parts[0]].songs[0].path.contains("/Unsorted/Mixes/") || Set(parts.flatMap { all[$0].songs.map(\.plainName) }).count == 1 {
+                for p in parts { left += all[p].songs; home[all[p].id] = singles }
+                continue
+            }
             let a = parts.count == 1 ? all[parts[0]] : one(parts.map { all[$0] }, away)
             albums.append(a)
             for p in parts { home[all[p].id] = a.id }
+        }
+        // A song left over that an album has, as good or better, stands behind that one: the same title, as long, and the same artist, or without one only a single artist has it.
+        if !left.isEmpty {
+            var has: [String: [(song: LibrarySong, artist: String, album: ID)]] = [:]
+            let sought = Set(left.map { Search.plain($0.title) }).subtracting([""])
+            for (i, a) in all.enumerated() where !loose[i] { for s in a.songs { let t = Search.plain(s.title); if sought.contains(t) { has[t, default: []].append((s, Search.plain(s.artist), home[a.id]!)) } } }
+            left.removeAll { s in
+                let artist = Search.plain(s.artist), same = (has[Search.plain(s.title)] ?? []).filter { abs($0.song.seconds - s.seconds) <= 2 && (artist.isEmpty || $0.artist == artist) }
+                guard Set(same.map(\.artist)).count == 1, !same[0].artist.isEmpty, let it = same.first(where: { ($0.song.format?.worth ?? -1) >= (s.format?.worth ?? -1) }) else { return false }
+                if all.first(where: { $0.id == s.albumID })?.songs.count == 1 { home[s.albumID] = it.album }
+                return true
+            }
+        }
+        if !left.isEmpty {
+            let songs = left.map { (key: (Search.plain($0.artist), Search.plain($0.title), $0.path), song: $0) }.sorted { $0.key < $1.key }.map(\.song)
+            var a = Album(id: singles, songs: songs, look: all.first { $0.id == songs[0].albumID }?.look, sorted: true)
+            (a.title, a.artist) = ("Singles", "Various Artists")
+            albums.append(a)
         }
         return (albums, home)
     }

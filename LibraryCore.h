@@ -135,16 +135,25 @@ typedef struct {
 } eta_term;
 int eta_terms(const char *query, eta_term *out);   /* room for ETA_TERMS; how many there are */
 
-/* Covers that are the same: for each of n albums in root[] the number of one of those it belongs together with, the same for all of them, or its own.
- * Only of the same artist or with the same title: a shop's logo on everything must not make one album of it all. False: no memory. */
-enum { ETA_SPOTS = 12 * 12 * 3 };
+/* Albums that are one: for each of n albums in root[] the number of one of those it belongs together with, the same for all of them, or its own. False: no memory.
+ *   The same cover: only of the same artist or with the same title, as a shop's logo on everything must not make one album of it all.
+ *   The same album tag: of the same artist, unless their songs say otherwise: two albums called "Weezer" have other songs with the same numbers. For loose songs of several artists the tag is enough.
+ *   The same songs, as long: whatever the album is called. */
+enum { ETA_SPOTS = 12 * 12 * 3, ETA_CONTENTS = 3 };   /* of fewer songs the contents say nothing */
+typedef struct { const char *title; double seconds; int track; } eta_content;   /* title: plain; track 0: none */
 typedef struct {
     const char *title, *artist, *id;     /* plain; artist "" for various ones */
     const uint8_t *_Nullable small;      /* 12 x 12 spots of red, green and blue; NULL: not known */
     double hue, light;
     bool seen;                           /* there is a cover */
     bool gone;                           /* there was one, but its picture isn't there any more: small stays NULL */
+    /* All 0: only covers count. */
+    bool tagged;                         /* the title is from the album tag, not the folder's name */
+    bool loose;                          /* not in an album's folder, but where songs of all kinds were put: see eta_loose */
+    int count;
+    const eta_content *_Nullable songs;  /* sorted by title, then length */
 } eta_cover;
+bool eta_loose(const char *path);        /* in the folder where ETA Meta puts what it can't sort */
 bool eta_together(const eta_cover *all, int n, int *root);
 
 /* Scrolling far goes faster: the first 20 albums as the fingers go, then more and more, up to ten times as fast. A rest of half a second or turning back starts anew. */
@@ -157,6 +166,15 @@ bool eta_begins(const char *longer, const char *shorter);
 /* How many bytes of "The Wall (Disc 1)" are left without the disc: 8. All of them if there is none, or nothing else. */
 size_t eta_without_disc(const char *title);
 int eta_disc_number(const char *title);   /* of "The Wall (Disc 1)" 1, of "Quadrophenia, disc two" 2; 0: none */
+
+/* Do the track numbers of an album look wrong? For a player that then offers to look its tags up. Only for songs with an album's name, and at least two.
+ * ETA_ODD_HIGH: one above 30 that comes more than 10 after the one before it, as 1403 does in an album that begins there. A long album, a box or an audiobook
+ * goes on without such a jump, and 101, 102, 201, 202 are discs. number: the highest.
+ * ETA_ODD_SAME: three songs or more, not all of one title, have a number that at least two fewer have right before and after it. Discs put together
+ * have about as many of each, and so do copies. number: that one, songs: how many have it. */
+enum { ETA_ODD_NOT, ETA_ODD_HIGH, ETA_ODD_SAME };
+typedef struct { int kind, number, songs; } eta_odd;
+eta_odd eta_odd_tracks(const int *track, const int *title, size_t n);   /* track: 0 is none. title: the same number for the same title */
 
 #ifdef __clang__
 #pragma clang assume_nonnull end

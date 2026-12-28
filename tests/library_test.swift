@@ -295,14 +295,14 @@ import ImageIO
                 let a = one([plain, on("b", "Blue", ["B"], cd, pic: pic(2)), on(c, "Blue", ["So What", "Freddie"], cd, pic: nil)])
                 check(a.count == 2 && a.allSatisfy { $0.look != nil && !$0.pictured.path.hasPrefix("/m/\(c)/") }, "a copy without its picture joins one of them, shows that cover, and keeps different ones apart")
             }
-            check(one([on("a", "Blue", ["A"], cd, pic: nil), on("b", "Blue", ["A"], cd, pic: nil)]).count == 1 && one([on("a", "Blue", ["A"], cd, artist: "", pic: nil), on("b", "Blue", ["A"], cd, artist: "", pic: nil)]).count == 2, "two copies without a picture are one, if their artist is known")
+            check(one([on("a", "Blue", ["A"], cd, pic: nil), on("b", "Blue", ["A"], cd, pic: nil)]).count == 1 && one([on("a", "Blue", ["A"], cd, artist: "", pic: nil), on("b", "Blue", ["B"], cd, artist: "", pic: nil)]).count == 2, "two copies without a picture are one, but not two albums whose artist isn't known")
             g = one([on("m", "Pet Sounds (Mono)", ["A", "B"], cd), on("s", "Pet Sounds (Stereo)", ["A", "B"], cd)])
             check(g.count == 1 && g[0].songs.count == 4 && g[0].versions.map(g[0].heading) == ["44.1 kHz / 16-bit · FLAC · Pet Sounds (Mono)", "44.1 kHz / 16-bit · FLAC · Pet Sounds (Stereo)"], "mono and stereo both stay, by name")
             g = one([on("w2", "The Wall [Disc 2 of 2]", ["C"], cd), on("w1", "The Wall (Disc 1)", ["A", "B"], cd)]); check(g.count == 1 && g[0].title == "The Wall" && titles(g[0]) == ["A", "B", "C"], "discs with their number in the title are one album: \(g.map(\.title))")
             check(one([on("a", "CD 1", ["A"], cd), on("b", "CD 2", ["B"], cd)])[0].title == "CD 1", "a name that is nothing else stays")
             func old(_ a: Album, _ light: Double) -> Album { Album(id: a.id, songs: a.songs, look: Look(hue: 0.1, light: light)) }
             let copy = on("b", "Blue", ["So What", "Freddie"], cd)
-            check(one([old(plain, 0.7267), old(copy, 0.7267)]).count == 1 && one([old(plain, 0.7267), old(copy, 0.7268)]).count == 2, "in an index from before that, exact copies are one at once")
+            check(one([old(plain, 0.7267), old(copy, 0.7267)]).count == 1 && one([old(plain, 0.7267), old(on("b", "Blue", ["X", "Y"], cd), 0.7268)]).count == 2, "in an index from before that, exact copies are one at once")
             g = one([on("x", "Hits", ["C"], cd, artist: "Z", from: 3), on("y", "Hits", ["A"], cd, artist: "Y"), on("z", "Hits", ["B"], cd, artist: "X", from: 2)])
             check(g.count == 1 && titles(g[0]) == ["A", "B", "C"] && g[0].artist == "Various Artists" && g[0].versions == [0], "a compilation in a folder for each artist is one, in its order")
             g = one([on("cd2", "Box", ["C", "D"], cd), on("cd1", "Box", ["A", "B"], cd)]); check(titles(g[0]) == ["A", "B", "C", "D"], "discs stay one after the other")
@@ -313,6 +313,28 @@ import ImageIO
                 let box = Album(id: "box", songs: [intro("a", 1, 1), intro("a", 1, 9), intro("a", 2, 1)], look: nil, sorted: true)
                 check([intro("b", 2, 1), intro("b", 1, 9), intro("b", 1, 5)].map { box.twin(of: $0)?.path } == ["/m/a2/1.flac", "/m/a1/9.flac", "/m/a1/1.flac"], "each disc's Intro is its own")
             }
+            // One album tag is one album, whatever the covers.
+            check(one([plain, on("b", "Blue", ["So What", "Freddie", "Take 2"], cd, pic: pic(2))]).count == 1 && one([plain, on("b", "Blue", ["X"], cd, pic: pic(2), from: 3)]).count == 1, "another cover, but the same songs or the missing ones: one album")
+            check(one([on("a", "Hits", ["A"], cd, artist: "Queen"), on("b", "Hits", ["B"], cd, artist: "Abba", pic: pic(2))]).count == 2, "Greatest Hits of two artists are two")
+            let five = ["a", "b", "c", "d", "e"].enumerated().map { on($1, "Name \($0)", ["X", "Y", "Z"], cd, artist: "Artist \($0)", pic: pic($0 + 1)) }
+            check(one(five).count == 1 && one([five[0], on("b", "Name 1", ["X", "Y", "Z"], cd, artist: "B", pic: pic(2), longer: 9)]).count == 2, "five albums with the same songs are one, but not a concert with them")
+            let weezer = [on("Unsorted/Loose songs/Red", "Weezer", ["A", "B", "C"], cd), on("Unsorted/Loose songs/Blue", "Weezer", ["D", "E", "F"], cd, pic: pic(2))]
+            check(one(weezer).count == 2 && one(weezer + [on("Unsorted/Loose songs/0", "Weezer", ["G"], cd, pic: pic(2), from: 7)]).map(\.songs.count).sorted() == [3, 4], "two albums with one name are two among the loose songs too")
+            check(one([on("a", "Mile", ["A", "B", "C"], cd), on("b", "Nowhere", ["D", "E"], cd, pic: pic(2)), on("c", "Mile", ["G"], cd, pic: pic(2), from: 7)]).map(\.songs.count).sorted() == [2, 4], "a song with the tag of one album and the cover of another doesn't join the two")
+            let u = "Unsorted/Mixes/F01", mix = [on(u, "Fever", ["A"], cd, artist: "P"), on("Unsorted/Mixes/F02", "Fever", ["B"], cd, artist: "Q", pic: pic(2)), on(u + "/x", "", ["C", "D", "E"], cd, artist: "R", pic: nil), on("Unsorted/Loose songs", "Alone", ["F"], cd, artist: "A", pic: pic(3)), on("Artist/Single", "Single", ["G"], cd, pic: pic(4))]
+            let m = Album.together(mix), last = Order.allCases.map { o in o.sort(m.albums).last!.title }
+            check(m.albums.count == 3 && m.albums.first { $0.title == "Fever" }?.songs.count == 2, "songs of a mix with one album tag are one album, whatever the artist: \(m.albums.map(\.title))")
+            check(m.albums.first(where: \.isSingles).map(titles) == ["F", "C", "D", "E"] && m.home[mix[3].id] == Album.singles && m.home[mix[4].id] == mix[4].id, "loose ones left over are in Singles, a single in its artist's folder isn't")
+            let hells = on("AC_DC/Back", "Back", ["Hells Bells", "Back in Black"], cd, artist: "AC/DC"), stray = { (t: String, artist: String, f: SoundFormat, longer: Double) in on("Unsorted/Missing tags/\(t)", "", [t], f, artist: artist, pic: nil, longer: longer) }
+            let known = Album.together([hells, stray("Back in Black", "", cd, 2)]), better = Album.together([hells, stray("Back in Black", "", hires, 1)]), live = Album.together([hells, stray("Back in Black", "", cd, 60)]), other = Album.together([hells, stray("Back in Black", "Cover Band", cd, 1)])
+            check(known.albums.count == 1 && Set(known.home.values) == [hells.id] && known.albums[0].songs.count == 2, "a loose song without an artist that one album has stands behind it")
+            check([better, live, other].allSatisfy { $0.albums.contains(where: \.isSingles) }, "a better copy, another recording and another artist's stay in Singles")
+            check(Album.together([hells, on("Cover", "Cover", ["Back in Black"], cd, artist: "Cover Band", from: 2, longer: 1), stray("Back in Black", "", cd, 1)]).albums.contains(where: \.isSingles), "and one that two artists have")
+            check(last.allSatisfy { $0 == "Singles" } && Strip(Order.genre.sort(m.albums), .genre).names.last?.text == "Singles", "at the end in every order: \(last)")
+            func odd(_ a: Album) -> [Int]? { a.odd.map { [Int($0.kind), Int($0.number), Int($0.songs)] } }
+            func ones(_ album: String, _ titles: [String]) -> Album { Album(id: "o", songs: titles.enumerated().map { i, t in LibrarySong(path: "/m/o/\(i).mp3", changed: 0, title: t, album: album, track: 1) }, look: nil) }
+            check(odd(plain) == nil && odd(on("a", "Blue", ["A", "B"], cd, from: 1403)) == [Int(ETA_ODD_HIGH), 1404, 0] && odd(ones("X", ["A", "B", "C"])) == [Int(ETA_ODD_SAME), 1, 3], "track numbers that look wrong")
+            check(odd(ones("X", ["Só", "so", "SO"])) == nil && odd(ones("", ["A", "B", "C"])) == nil, "not three files of one song, nor loose songs")
             let back = Album.together([plain, on("b", "Blue", ["X"], cd)]); check(Set(back.home.values) == [back.albums[0].id] && back.home.count == 2, "each is found in the one it is in")
             var many = (0..<10_000).map { on("\($0)", "T\($0)", ["A"], cd, artist: "Same", pic: pic($0 + 3)) }; many.append(plain)
             let t = Date(); _ = Album.together(many); check(-t.timeIntervalSinceNow < 3, "10,000 albums of one artist in \(Int(-t.timeIntervalSinceNow * 1000)) ms")
@@ -581,7 +603,7 @@ import ImageIO
         func age(_ f: String) throws { try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: music.appending(path: f).path) }
         for f in [""] + (FileManager.default.subpaths(atPath: music.path) ?? []).reversed() { try age(f) }   // files made just now count as still being copied
         l.scan(everyFile: true); await l.done()
-        func opened() async -> [Album] { let m = MusicLibrary(file: index, wait: .zero); await m.done(); return m.albums }
+        func opened() async -> [Album] { let m = MusicLibrary(file: index, wait: .zero); await m.done(); return m.parts }   // by folder: a copy is no album of its own
         let first = written()
         var n = await opened()
         check(n.count == 6 && written() == first, "nothing changed: nothing written")
