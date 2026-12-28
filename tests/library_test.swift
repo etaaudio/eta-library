@@ -77,6 +77,56 @@ import ImageIO
         try fm.removeItem(at: music); try fm.moveItem(at: dir.appending(path: "off"), to: music); q.scan(); await q.done()
         check(names(q) == all && q.missing.isEmpty, "until it is back")
 
+        // A folder that is added again just as a look at the others ends.
+        do {
+            let d = MusicLibrary(file: dir.appending(path: "again.json")), open = music.appending(path: "Open"), new = music.appending(path: "New"); var back = false
+            d.look = { _, _ in Look(hue: 0, light: 0.5, small: Data()) }; d.hear = { _, _ in Heard(bpm: 99, key: 3) }
+            d.add([open, new]); await d.done(); d.remove(MusicLibrary.real(new)); await d.done(); d.hear = { _, _ in Heard(bpm: 50, key: 5) }
+            let watch = d.$albums.sink { _ in if back { back = false; d.add([new]) } }; defer { watch.cancel() }
+            try age(open, 3); back = true; d.scan(); await d.done()
+            check(names(d) == ["New", "Open"] && d.parts.allSatisfy { $0.bpm == 99 }, "a folder added again during a look still has what was heard: \(d.parts.map { $0.bpm ?? 0 })")
+        }
+
+        // Everything is read again while one of the folders is away.
+        do {
+            let d = MusicLibrary(file: dir.appending(path: "off.json")), open = music.appending(path: "Open"), new = music.appending(path: "New"), off = dir.appending(path: "off")
+            nonisolated(unsafe) var light = 0.2; d.look = { _, _ in Look(hue: 0, light: light, small: Data()) }; d.hear = { _, _ in Heard(bpm: 99, key: 3) }
+            func lights() -> [String: Double] { Dictionary(uniqueKeysWithValues: d.parts.map { ($0.title, $0.look?.light ?? 0) }) }
+            d.add([open, new]); await d.done()
+            try fm.moveItem(at: new, to: off); light = 0.7; d.scan(again: true); await d.done()
+            check(lights() == ["Open": 0.7, "New": 0.2], "Read Everything Again: an album that is away keeps its colour: \(lights())")
+            try fm.moveItem(at: off, to: new); d.scan(); await d.done()
+            check(lights() == ["Open": 0.7, "New": 0.7], "and gets its new one when it is back: \(lights())")
+        }
+
+        // Music starts and stops while a folder is read.
+        do {
+            let d = MusicLibrary(file: dir.appending(path: "busy.json")), many = dir.appending(path: "music/Many"), one = NSLock(); nonisolated(unsafe) var heard: [String] = []
+            d.look = { _, _ in Look(hue: 0, light: 0.5, small: Data()) }; d.hear = { u, _ in one.withLock { heard.append(u.path) }; try? await Task.sleep(for: .seconds(0.3)); return Heard(bpm: 99, key: 3) }
+            d.add([music.appending(path: "Open")]); await d.done(); heard = []
+            for i in 0..<16 { try song("Many/\(i)/1.wav") }
+            d.add([many]); while one.withLock({ heard.isEmpty }) { try await Task.sleep(for: .seconds(0.02)) }
+            d.playing = ["/other/song.flac"]; try await Task.sleep(for: .seconds(0.1))
+            check(d.doing != nil, "what the library is busy with stays there when music starts")
+            d.playing = nil; await d.done(); check(heard.count == 16 && d.parts.count == 17, "and no song is heard twice: 16 in \(heard.count)")
+            try fm.removeItem(at: many)
+        }
+
+        // A large folder is removed while its albums are put in order for the screen, which then ends later than that of the few that are left.
+        do {
+            let file = dir.appending(path: "large.json"), n = 30_000, first = Claimed()
+            var c: [String: Any] = ["folders": ["/away"], "path": (0..<n).map { "/away/\($0 / 10)/\($0).flac" }, "album": (0..<n).map { "Album \($0 / 10)" }, "lookID": [String](), "hue": [Double](), "light": [Double](), "heard": [Bool](repeating: true, count: n)]
+            for k in ["title", "artist", "albumArtist", "genre", "composer"] { c[k] = [String](repeating: "x", count: n) }
+            for k in ["changed", "seconds", "year", "track", "bpm", "key", "day"] { c[k] = [Int](repeating: 1, count: n) }
+            try JSONSerialization.data(withJSONObject: c).write(to: file)
+            let d = MusicLibrary(file: file); d.hear = { _, _ in Heard(bpm: 99, key: 3) }; d.look = { _, _ in Look(hue: 0, light: 0.5, things: nil, small: Data()) }
+            d.playing = ["/other/song.flac"]; d.add([music.appending(path: "Open")]); await d.done(); check(d.parts.count == n / 10 + 1, "a large folder that is away")
+            d.look = { _, _ in _ = first.take(); return Look(hue: 0, light: 0.5, small: Data()) }; d.playing = nil
+            while !first.taken { try await Task.sleep(for: .seconds(0.002)) }
+            try await Task.sleep(for: .seconds(0.02)); d.remove("/away"); await d.done()
+            check(names(d) == ["Open"], "the albums of a removed folder don't come back: \(d.parts.count)")
+        }
+
         // A damaged index is out of the way, and then there is no room for the new one.
         signal(SIGXFSZ, SIG_IGN)
         for closing in [false, true] {

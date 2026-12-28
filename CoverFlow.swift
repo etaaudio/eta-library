@@ -313,10 +313,12 @@ struct LibraryView: View {
     }
 
     private func sort() {
+        let was = middle
         found = Search(query).albums(in: library.albums, words: library.words, by: order)
         strip = Strip(found, order); widths = ShelfNames.widths(strip)
         shown = library.narrow(found)
         at = Double(shown.firstIndex { $0.id == library.picked } ?? 0)   // not found in this search: the first, and back to it afterwards
+        if let f = from { from = f + at - Double(was) }   // a drag goes on from the same album, also while others come in before it
         if library.opened != nil, opened == nil { library.opened = nil }
         near()
     }
