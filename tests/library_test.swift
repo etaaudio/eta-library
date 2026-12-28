@@ -328,6 +328,10 @@ import ImageIO
             let hells = on("AC_DC/Back", "Back", ["Hells Bells", "Back in Black"], cd, artist: "AC/DC"), stray = { (t: String, artist: String, f: SoundFormat, longer: Double) in on("Unsorted/Missing tags/\(t)", "", [t], f, artist: artist, pic: nil, longer: longer) }
             let known = Album.together([hells, stray("Back in Black", "", cd, 2)]), better = Album.together([hells, stray("Back in Black", "", hires, 1)]), live = Album.together([hells, stray("Back in Black", "", cd, 60)]), other = Album.together([hells, stray("Back in Black", "Cover Band", cd, 1)])
             check(known.albums.count == 1 && Set(known.home.values) == [hells.id] && known.albums[0].songs.count == 2, "a loose song without an artist that one album has stands behind it")
+            let folder = { (songs: [String]) in on("Unsorted/Mixes/F03", "", songs, cd, artist: "AC/DC", pic: nil) }
+            let all = Album.together([hells, folder(["Hells Bells", "Back in Black"])]), most = Album.together([hells, folder(["Hells Bells", "Z"])])
+            check(all.albums.count == 1 && Set(all.home.values) == [hells.id], "a mix whose songs all have an album is found in that one")
+            check(most.albums.contains(where: \.isSingles) && most.home[folder(["Z"]).id] == Album.singles, "with one left over it is in Singles")
             check([better, live, other].allSatisfy { $0.albums.contains(where: \.isSingles) }, "a better copy, another recording and another artist's stay in Singles")
             check(Album.together([hells, on("Cover", "Cover", ["Back in Black"], cd, artist: "Cover Band", from: 2, longer: 1), stray("Back in Black", "", cd, 1)]).albums.contains(where: \.isSingles), "and one that two artists have")
             check(last.allSatisfy { $0 == "Singles" } && Strip(Order.genre.sort(m.albums), .genre).names.last?.text == "Singles", "at the end in every order: \(last)")

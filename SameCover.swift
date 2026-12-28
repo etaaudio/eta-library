@@ -81,12 +81,15 @@ extension Album {
             var has: [String: [(song: LibrarySong, artist: String, album: ID)]] = [:]
             let sought = Set(left.map { Search.plain($0.title) }).subtracting([""])
             for (i, a) in all.enumerated() where !loose[i] { for s in a.songs { let t = Search.plain(s.title); if sought.contains(t) { has[t, default: []].append((s, Search.plain(s.artist), home[a.id]!)) } } }
+            var gone: [ID: ID] = [:]
             left.removeAll { s in
                 let artist = Search.plain(s.artist), same = (has[Search.plain(s.title)] ?? []).filter { abs($0.song.seconds - s.seconds) <= 2 && (artist.isEmpty || $0.artist == artist) }
                 guard Set(same.map(\.artist)).count == 1, !same[0].artist.isEmpty, let it = same.first(where: { ($0.song.format?.worth ?? -1) >= (s.format?.worth ?? -1) }) else { return false }
-                if all.first(where: { $0.id == s.albumID })?.songs.count == 1 { home[s.albumID] = it.album }
+                gone[s.albumID] = it.album
                 return true
             }
+            let still = Set(left.map(\.albumID))   // a folder of a mix is in Singles as long as one of its songs is
+            for (id, album) in gone where !still.contains(id) { home[id] = album }
         }
         if !left.isEmpty {
             let songs = left.map { (key: (Search.plain($0.artist), Search.plain($0.title), $0.path), song: $0) }.sorted { $0.key < $1.key }.map(\.song)
