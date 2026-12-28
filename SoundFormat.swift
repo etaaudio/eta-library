@@ -4,7 +4,7 @@ import Foundation
 
 /// Nothing in it: the file can't be understood.
 struct SoundFormat: Codable, Hashable {
-    var kind = ""   // "FLAC", "ALAC", "WAV", "AIFF", "CAF", "DSF", "DFF", "AAC", "MP3"
+    var kind = ""   // "FLAC", "ALAC", "WAV", "AIFF", "CAF", "DSF", "DFF", "AAC", "MP3", "WMA"
     var rate = 0    // samples a second: 96000, and 11289600 for DSD256
     var bits = 0    // of a sample as it was made. 1: DSD. 0: MP3 and the like, which have none
 

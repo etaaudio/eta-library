@@ -61,7 +61,7 @@ Fields narrow it down: `artist:"miles davis"` `title:` `album:` `genre:` `compos
 `color:blue` (red, orange, yellow, green, cyan, blue, purple, pink, white, grey, black) `cover:hat` `format:dsd` (`dsd256`, `hi-res`, `cd`, a sample rate such as `44.1`, or a file type such as `flac`; `format:` alone lists yours).
 
 A sample rate is exact: `format:48` doesn't find 384 kHz. `format:44.1`, `44.1k`, `44.1khz` and `44.1 kHz` are the same, and so is `44`, as `88` is 88.2 and `176` is 176.4.
-MP3 and AAC count too, though the Format order has them under their own names: `format:44.1 format:flac` leaves them out. DSD goes by its own names, such as `dsd64`.
+MP3, AAC and WMA count too, though the Format order has them under their own names: `format:44.1 format:flac` leaves them out. DSD goes by its own names, such as `dsd64`.
 Without `format:`, a number is a word like any other, for titles and years; the search bubble then suggests the sample rate, if your library has it.
 
 A color, with `color:` or without, finds blue covers first, then albums with "blue" in any tag or file name.

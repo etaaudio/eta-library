@@ -45,7 +45,7 @@ int eta_disc(const uint8_t *_Nullable name, size_t n);
 #endif
 
 /* What a music file says about itself. */
-typedef struct { char kind[8]; int rate, bits, channels; } eta_sound;   /* kind: "FLAC", "ALAC", "WAV", "AIFF", "CAF", "DSF", "DFF", "AAC", "MP3". bits 1: DSD; 0: MP3 and the like, which have none. rate 0: not known */
+typedef struct { char kind[8]; int rate, bits, channels; } eta_sound;   /* kind: "FLAC", "ALAC", "WAV", "AIFF", "CAF", "DSF", "DFF", "AAC", "MP3", "WMA". bits 1: DSD; 0: MP3 and the like, which have none. rate 0: not known */
 typedef struct {
     char *_Nullable title, *_Nullable artist, *_Nullable album, *_Nullable album_artist, *_Nullable genre, *_Nullable composer;   /* UTF-8 */
     int year, day, track;            /* 0: not known. day: of the release, 817 for August 17, 800 for only August */
