@@ -31,7 +31,7 @@ import ImageIO
         check(asked > 40, "answers.txt: \(asked) answers as on Windows, or it says which not")
     }
 
-    /// A folder without permission. With songs of its own.
+    /// A folder without permission, a full disk, and closing at the wrong moment. With songs of its own.
     @MainActor static func trouble() async throws {
         let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: "library-trouble-\(getpid())"), music = dir.appending(path: "music"), locked = music.appending(path: "Locked")
         func rights(_ u: URL, _ n: Int) throws { try fm.setAttributes([.posixPermissions: n], ofItemAtPath: u.path) }
@@ -76,6 +76,38 @@ import ImageIO
         check(names(q) == all && q.missing == [root], "also if a share that is off leaves an empty folder behind")
         try fm.removeItem(at: music); try fm.moveItem(at: dir.appending(path: "off"), to: music); q.scan(); await q.done()
         check(names(q) == all && q.missing.isEmpty, "until it is back")
+
+        // A damaged index is out of the way, and then there is no room for the new one.
+        signal(SIGXFSZ, SIG_IGN)
+        for closing in [false, true] {
+            let file = dir.appending(path: "full \(closing).json"); var size = rlimit()
+            try Data("{\"folders\":[".utf8).write(to: file)   // cut short
+            let d = MusicLibrary(file: file); d.look = { _, _ in nil }; d.hear = { _, _ in Heard(bpm: 99, key: 3) }
+            getrlimit(RLIMIT_FSIZE, &size); let most = size.rlim_cur; size.rlim_cur = 100; setrlimit(RLIMIT_FSIZE, &size)   // like a full disk: files can still be moved
+            d.add([music]); await d.done()
+            size.rlim_cur = most; setrlimit(RLIMIT_FSIZE, &size)
+            let aside = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).filter { $0.lastPathComponent.hasPrefix("full \(closing).damaged") }
+            check(!fm.fileExists(atPath: file.path) && aside.count == 1 && names(d).count == 3, "a damaged index is moved, and the new one doesn't fit on the disk")
+            if closing { NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil) } else { d.scan(); await d.done() }
+            check(names(MusicLibrary(file: file)) == names(d) && aside.map { try? String(contentsOf: $0, encoding: .utf8) } == ["{\"folders\":["], "with room again, \(closing ? "closing the player" : "the next look") saves it, and the damaged one is kept")
+        }
+
+        // The player closes while an older save is still waiting for its turn, which must not come last then.
+        do {
+            let file = dir.appending(path: "late.json"), d = MusicLibrary(file: file), open = music.appending(path: "Open"), new = music.appending(path: "New"); var shows: CheckedContinuation<Void, Never>?
+            func later(_ turns: Int, _ f: @escaping () -> Void) { DispatchQueue.main.async { turns == 0 ? f() : later(turns - 1, f) } }
+            let watch = d.$albums.sink { _ in   // it saves next
+                guard let c = shows else { return }
+                shows = nil; for _ in 0..<2 * ProcessInfo.processInfo.activeProcessorCount { Task.detached { usleep(500_000) } }   // every thread that could do it is busy
+                later(9) { c.resume() }
+            }
+            defer { watch.cancel() }
+            await withCheckedContinuation { shows = $0; d.add([open]) }
+            d.add([new]); NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+            usleep(2_000_000)   // on the main thread: nothing newer is saved
+            check(MusicLibrary(file: file).folders == [open, new].map(MusicLibrary.real), "closing the player saves the last word: \(MusicLibrary(file: file).folders.map { ($0 as NSString).lastPathComponent })")
+            await d.done()
+        }
     }
 
     @MainActor static func main() async throws {
