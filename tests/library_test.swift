@@ -31,9 +31,57 @@ import ImageIO
         check(asked > 40, "answers.txt: \(asked) answers as on Windows, or it says which not")
     }
 
+    /// A folder without permission. With songs of its own.
+    @MainActor static func trouble() async throws {
+        let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: "library-trouble-\(getpid())"), music = dir.appending(path: "music"), locked = music.appending(path: "Locked")
+        func rights(_ u: URL, _ n: Int) throws { try fm.setAttributes([.posixPermissions: n], ofItemAtPath: u.path) }
+        func age(_ u: URL, _ hours: Double) throws { try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600 * hours)], ofItemAtPath: u.path) }   // files made just now count as still being copied
+        func song(_ p: String) throws {   // a second of silence
+            let u = music.appending(path: p), le = { (n: Int, size: Int) in (0..<size).map { UInt8(n >> (8 * $0) & 255) } }
+            try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(Array("RIFF".utf8) + le(8036, 4) + Array("WAVEfmt ".utf8) + le(16, 4) + le(1, 2) + le(1, 2) + le(8000, 4) + le(8000, 4) + le(1, 2) + le(8, 2) + Array("data".utf8) + le(8000, 4) + [UInt8](repeating: 128, count: 8000)).write(to: u)
+            try age(u, 5); try age(u.deletingLastPathComponent(), 5)
+        }
+        defer { try? rights(music, 0o755); try? rights(locked, 0o755); try? fm.removeItem(at: dir) }
+        for p in ["Locked/1.wav", "Locked/Deep/1.wav", "Open/1.wav"] { try song(p) }
+        try age(locked, 5); try age(music, 5)
+        let index = dir.appending(path: "rights.json"), q = MusicLibrary(file: index), root = MusicLibrary.real(music), shut = MusicLibrary.real(locked)
+        nonisolated(unsafe) var light = 0.2
+        q.look = { _, _ in Look(hue: 0, light: light, small: Data()) }; q.hear = { _, _ in Heard(bpm: 99, key: 3) }
+        func names(_ q: MusicLibrary) -> [String] { q.parts.map(\.title).sorted() }
+        func part(_ t: String) -> Album? { q.parts.first { $0.title == t } }
+
+        try rights(locked, 0); q.add([music]); await q.done()
+        check(names(q) == ["Open"] && q.missing == [shut], "a folder without permission is what can't be read, not the music folder around it: \(q.missing)")
+        check(part("Open")?.bpm == 99 && part("Open")?.key == 3, "beside it tempo and key are heard: \(part("Open")?.bpm ?? 0)")
+        try rights(locked, 0o755); q.scan(); await q.done()
+        check(names(q) == ["Deep", "Locked", "Open"] && q.missing.isEmpty && q.parts.allSatisfy { $0.bpm == 99 && $0.key == 3 }, "with permission it is read as well: \(names(q))")
+
+        try rights(locked, 0); light = 0.8; try song("New/1.wav"); try age(music, 4); try age(music.appending(path: "Open"), 4); q.scan(everyFile: true); await q.done()
+        check(names(q) == ["Deep", "Locked", "New", "Open"] && q.missing == [shut] && names(MusicLibrary(file: index)) == names(q), "without it again, its songs stay: \(names(q))")
+        check(part("New")?.bpm == 99 && part("New")?.key == 3 && part("Open")?.look?.light == 0.8, "while beside it songs are heard and covers looked at: \(part("New")?.bpm ?? 0), \(part("Open")?.look?.light ?? 0)")
+        let saved = try Data(contentsOf: index); q.scan(); await q.done(); check(try Data(contentsOf: index) == saved && names(q).count == 4 && q.missing == [shut], "and a look that finds nothing new changes nothing")
+        try rights(locked, 0o755); q.scan(); await q.done(); light = 0.5
+        try age(locked, 4); try rights(locked, 0); q.scan(); await q.done(); check(q.missing == [shut] && names(q).count == 4, "its songs stay when only a change in it tells that it can't be read")
+        try rights(locked, 0o755); try fm.removeItem(at: locked.appending(path: "1.wav")); try age(locked, 3); try age(locked.appending(path: "Deep"), 4); q.scan(); await q.done()
+        check(names(q) == ["Deep", "New", "Open"] && q.missing.isEmpty && part("Deep")?.look?.light == 0.5, "once it is back, what changed meanwhile shows: \(names(q)), \(part("Deep")?.look?.light ?? 0)")
+        try age(locked, 2); try rights(locked, 0o444); q.scan(); await q.done()
+        check(names(q).contains("Deep") && !q.missing.isEmpty, "a folder that only tells the names in it keeps its songs: \(names(q))")
+        try rights(locked, 0o755); q.scan(); await q.done()
+
+        try rights(music, 0); q.scan(everyFile: true); await q.done(); let all = names(q), what = q.missing
+        try rights(music, 0o755); try fm.moveItem(at: music, to: dir.appending(path: "off")); q.scan(); await q.done()
+        check(all.count == 3 && what == [root] && names(q) == all && q.missing == [root], "a music folder that can't be read, or is away, is that itself, and its songs stay")
+        try fm.createDirectory(at: music, withIntermediateDirectories: true); q.scan(); await q.done()
+        check(names(q) == all && q.missing == [root], "also if a share that is off leaves an empty folder behind")
+        try fm.removeItem(at: music); try fm.moveItem(at: dir.appending(path: "off"), to: music); q.scan(); await q.done()
+        check(names(q) == all && q.missing.isEmpty, "until it is back")
+    }
+
     @MainActor static func main() async throws {
         Cover.samples = FileManager.default.temporaryDirectory.appending(path: "library-samples-\(getpid())"); defer { try? FileManager.default.removeItem(at: Cover.samples) }
         try answers()
+        try await trouble()
         let music = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL, index = FileManager.default.temporaryDirectory.appending(path: "library-test-\(getpid()).json")
         defer { try? FileManager.default.removeItem(at: index) }
         let l = MusicLibrary(file: index)

@@ -167,7 +167,7 @@ private final class First<T>: @unchecked Sendable {
     private var home: [Album.ID: Album.ID] = [:]
     private var listing: Task<Void, Never>?
     @Published private(set) var doing: String?   // what it is busy with
-    @Published private(set) var missing: [String] = []   // folders that can't be read now: a NAS that is off
+    @Published private(set) var missing: [String] = []   // what can't be read now: a folder on a NAS that is off, or only a folder in it without permission
     @Published private(set) var folders: [String] = []
 
     var patience = 30.0   // seconds until a file counts as hung; a sleeping NAS disk needs about 15
@@ -446,37 +446,37 @@ private final class First<T>: @unchecked Sendable {
     private func lookThrough() async {
         let old = kept.dates ?? [:], every = kept.dates == nil, had = kept.looks
         var dates: [String: Double] = [:], listed: Set<String> = []
-        var gone: [String] = [], unlisted: [String] = [], found: Set<String> = []
+        var gone: [String] = [], found: Set<String> = []   // gone: music folders that are away, and folders in the others that can't be listed
         for d in kept.folders.filter({ old[$0] == nil }) + kept.folders.filter({ old[$0] != nil }) {   // what was just added first
             do {
                 let f = try await read(d)
                 found.formUnion(f.files); listed.formUnion(f.listed); dates.merge(f.dates) { $1 }
-                if !f.unlisted.isEmpty { gone.append(d); unlisted += f.unlisted }
+                gone += f.unlisted.sorted()
                 if !f.listed.isEmpty { await show() }   // the next folder can take long: a NAS that is off
             } catch {
                 if Task.isCancelled { return }
-                gone.append(d); unlisted.append(d)
-                dates.merge(old.filter { $0.key == d || Self.inside($0.key, d) }) { $1 }
+                gone.append(d)
             }
         }
         missing = gone
+        dates.merge(old.filter { o in gone.contains { o.key == $0 || Self.inside(o.key, $0) } }) { new, _ in new }   // what changes in there meanwhile is seen once it can be read
         if listed.isEmpty, dates == old { return }   // as it was
         whole = false; failed = []
         let folders = kept.folders
-        kept.songs = kept.songs.filter { s in found.contains(s.key) || unlisted.contains { Self.inside(s.key, $0) } || !folders.contains { Self.inside(s.key, $0) } }   // a NAS that is off keeps its songs
+        kept.songs = kept.songs.filter { s in found.contains(s.key) || gone.contains { Self.inside(s.key, $0) } || !folders.contains { Self.inside(s.key, $0) } }   // a NAS that is off keeps its songs
         kept.dates = kept.dates?.filter { dates[$0.key] != nil }   // with their songs, or a folder that comes back would count as known
 
         let all = await gathered(), songs = kept.songs, ids = await Task.detached { Set(songs.values.map(\.albumID)) }.value
         kept.looks = kept.looks.filter { ids.contains($0.key) }
-        let here = { (a: Album) in !gone.contains { Self.inside(a.songs[0].path, $0) } }
+        let here = { (s: LibrarySong) in !gone.contains { Self.inside(s.path, $0) } }
         // When its folder changed, and with `everyFile`, an album gets another look: its cover may be new, or gone. Not if it was read just now, or its folder was only added again.
-        let again = all.filter { a in here(a) && a.songs.contains { listed.contains($0.folder) && (a.look == nil || had[a.id] != nil && (every || old[$0.folder] != nil)) } }
+        let again = all.filter { a in here(a.songs[0]) && a.songs.contains { listed.contains($0.folder) && (a.look == nil || had[a.id] != nil && (every || old[$0.folder] != nil)) } }
         await each(again, "Finding cover colors", limit: patience, { [look] a in await onThread { let u = a.songs[0].url, l = look(u, nil); return (l, l != nil || FileManager.default.isReadableFile(atPath: u.path)) } }) { a, seen in
             if let (l, read) = seen, read { self.kept.looks[a.id] = l } else { dates[a.songs[0].folder] = -1; self.failed.insert(a.songs[0].folder) }   // it hung, or the NAS went off: next time
         }
 
         // ponytail: three songs speak for an album without tempo tags; all of them if that ever sorts badly.
-        let quiet = all.filter { $0.bpm == nil && here($0) }.flatMap { $0.songs.prefix(3) }.filter { !$0.heard }
+        let quiet = all.filter { $0.bpm == nil }.flatMap { $0.songs.prefix(3) }.filter { !$0.heard && here($0) }
         await each(quiet, "Finding tempos", limit: 4 * patience, { [hear] s in await Self.listen(s, hear) }) { s, heard in   // a minute of a large file, over Wi-Fi
             if let (h, read) = heard, read { self.keep(h, s.path) } else { dates[s.folder] = -1; self.failed.insert(s.folder) }   // it hung, or the NAS went off: next time
         }

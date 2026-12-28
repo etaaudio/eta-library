@@ -116,7 +116,8 @@ without the word: some good finds, more wrong ones, 0.3–10 ms a title.
 ## Reading a NAS
 
 Albums show with their covers while the folder is still being read. Many files are read at once, and one that doesn't answer for
-30 seconds is left for the next time. When the NAS is off or stops answering, everything found before stays. The thumbnails, recycle
+30 seconds is left for the next time. When the NAS is off or stops answering, everything found before stays; so does what was found in a folder that ETA Player has
+no permission to read, and the music around it is read as usual. The folder menu names both under *Can't Be Read Now*. The thumbnails, recycle
 bins and snapshots that Synology and QNAP keep in a share are left out.
 
 ## Opening it again

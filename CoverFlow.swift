@@ -372,15 +372,18 @@ struct LibraryFolders: View {
     private var menu: some View {
         Menu {
             if let d = library.doing { Section { Text(d) } }
-            if !library.missing.isEmpty { Section("Can't Be Read Now") { ForEach(library.missing, id: \.self) { Text($0) } } }
+            if !library.missing.isEmpty { Section("Can't Be Read Now") { ForEach(away, id: \.self) { Text($0) } } }
             Button("Add Folder…") { choose() }
             Button("Look for Changed Files") { library.scan(everyFile: true) }.disabled(library.folders.isEmpty)
             Button("Read Everything Again") { library.scan(again: true) }.disabled(library.folders.isEmpty)
             if !library.folders.isEmpty { Section("Remove from Library") { ForEach(library.folders, id: \.self) { f in Button(f) { library.remove(f); removed?(f) } } } }
             if let more { more }
         } label: { if more == nil { Label("Folders", systemImage: "folder") } else { Label("More", systemImage: "ellipsis") } }.labelStyle(.iconOnly)   // no warning when a NAS is off: its albums still show
-            .help(library.missing.isEmpty ? more == nil ? "Music folders" : "Music folders and more" : "Some of this can't be read now: \(library.missing.joined(separator: ", ")). You still see the music found there before.")
+            .help(library.missing.isEmpty ? more == nil ? "Music folders" : "Music folders and more" : "Some of this can't be read now: \(away.joined(separator: ", ")). You still see the music found there before.")
     }
+
+    /// The first ones are enough: a folder copied with someone else's permissions has one for each artist.
+    private var away: [String] { library.missing.count > 10 ? library.missing.prefix(9) + ["\(library.missing.count - 9) more"] : library.missing }
 
     func choose() {
         let o = NSOpenPanel()
