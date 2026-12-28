@@ -364,7 +364,7 @@ private struct PageCover: View {
     @State private var all = false
 
     var body: some View {
-        CoverArt(album: album, side: 230, sharp: true).shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+        CoverArt(album: album, side: 230, sharp: true, wait: 0).shadow(color: .black.opacity(0.35), radius: 14, y: 8)
             .onTapGesture(count: 2) { all = true }.onTapGesture {}
             .help("Double-click to see all its pictures").accessibilityElement().accessibilityLabel("Cover").accessibilityAddTraits(.isButton).accessibilityAction { all = true }
             .popover(isPresented: $all, arrowEdge: .trailing) { ArtFlow(album: album, folders: Set(library.parts.flatMap { $0.songs.map(\.folder) })) }
