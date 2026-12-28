@@ -322,6 +322,7 @@ private final class First<T>: @unchecked Sendable {
             // In ETA Player 1.2.6 it was index.json, with an object for each song. Left as it is: that version can't read the new one, and would start anew over it.
             else if let d = try? Data(contentsOf: file.deletingLastPathComponent().appending(path: "index.json")), let k = try? JSONDecoder().decode(Kept.self, from: d) { kept = k }
         }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.close() } }
         folders = kept.folders
         parts = Album.gather(kept.current, looks: kept.looks)
         (albums, home) = Album.together(parts)
@@ -380,9 +381,9 @@ private final class First<T>: @unchecked Sendable {
             @MainActor func twin(_ a: Album) -> String { "\(home[a.id] ?? a.id)\n\(a.look?.hue ?? -1) \(a.look?.light ?? -1)" }
             for a in parts where a.look != nil && a.look?.small == nil { twins[twin(a), default: []].append(a.id) }
             let all = Dictionary(parts.map { ($0.id, $0) }) { a, _ in a }, many = left.count
-            var todo = Set(left), away = missing, saved = Date() - 9, told = Date.distantPast, some = false
+            var todo = Set(left), away = missing, seen = Date() - 9, told = Date.distantPast, some = false
             left.reverse()   // from the end is quick
-            // `saved`: what is on screen shows after a second, the rest every ten
+            // `seen`: what is on screen shows after a second, the rest every ten
             while !Task.isCancelled, let id = near.first(where: todo.contains) ?? left.popLast() {
                 guard todo.remove(id) != nil, let a = all[id], !away.contains(where: { Self.inside(a.songs[0].path, $0) }) else { continue }
                 if told.timeIntervalSinceNow < -0.5 { doing = "Updating library, \((many - todo.count).formatted()) of \(many.formatted())"; told = Date() }
@@ -400,7 +401,7 @@ private final class First<T>: @unchecked Sendable {
                     }   // below 0: there is no picture any more, and none to look for again
                     some = true
                 }
-                if saved.timeIntervalSinceNow < -10, some { await show(); await save(); saved = Date(); some = false }
+                if seen.timeIntervalSinceNow < -10, some { await show(); await saveSome(); seen = Date(); some = false }
             }
             // Then the keys, which take the longest: the same three songs speak for an album as for tempo.
             @MainActor func unheard(_ a: Album) -> [LibrarySong] { a.songs.prefix(3).filter { kept.songs[$0.path].map { $0.key == nil } ?? false } }
@@ -408,15 +409,19 @@ private final class First<T>: @unchecked Sendable {
             var mute = Set(parts.filter { a in !unheard(a).isEmpty && !a.songs.contains { failed.contains($0.folder) } && playing.map { q in a.songs.contains { q.contains($0.path) } } ?? true }.map(\.id)), done = 0
             let count = mute.count
             while !Task.isCancelled, let id = near.first(where: mute.contains) ?? mute.first {
-                mute.remove(id); done += 1
-                guard let a = all[id] else { continue }
+                var next = [id]   // two albums side by side: measured on an M1, more than four songs at once are no faster
+                mute.remove(id)
+                if let id = near.first(where: mute.contains) ?? mute.first { next.append(id); mute.remove(id) }
+                done += next.count
                 if told.timeIntervalSinceNow < -0.5 { doing = "Finding musical keys, \(done.formatted()) of \(count.formatted())"; told = Date() }
-                for s in unheard(a) where !Task.isCancelled && !away.contains(where: { Self.inside(s.path, $0) }) {
-                    let got = await within(4 * patience) { await Self.listen(s, hear) }
-                    if Task.isCancelled { break }   // cut short, it may be wrong
-                    if let (h, read) = got { if read { keep(h, s.path); some = true } } else { away += kept.folders.filter { Self.inside(s.path, $0) } }
+                let songs = next.compactMap { all[$0] }.flatMap(unheard).filter { s in !away.contains { Self.inside(s.path, $0) } }, limit = 4 * patience
+                await withTaskGroup(of: (LibrarySong, (Heard?, Bool)?).self) { g in
+                    for s in songs { g.addTask(priority: .utility) { (s, await within(limit) { await Self.listen(s, hear) }) } }
+                    for await (s, got) in g where !Task.isCancelled {   // cut short, it may be wrong
+                        if let (h, read) = got { if read { keep(h, s.path); some = true } } else { away += kept.folders.filter { Self.inside(s.path, $0) } }
+                    }
                 }
-                if saved.timeIntervalSinceNow < -10, some { await show(); await save(); saved = Date(); some = false }
+                if seen.timeIntervalSinceNow < -10, some { await show(); await saveSome(); seen = Date(); some = false }
             }
             if some { await show() }
             whole = !Task.isCancelled && !parts.contains { lacks($0) || !unheard($0).isEmpty }
@@ -499,7 +504,7 @@ private final class First<T>: @unchecked Sendable {
             send.onTermination = { _ in scan.stop() }
             do { send.yield(.end(try scan.run { send.yield(.read($0, $1, $2)) })); send.finish() } catch { send.finish(throwing: error) }
         }
-        var pause = 0.0, saved = Date()
+        var pause = 0.0
         for try await n in news {
             switch n {
             case .end(let f): return f
@@ -511,13 +516,13 @@ private final class First<T>: @unchecked Sendable {
                 let t = Date()
                 await show()
                 pause = max(0.5, -4 * t.timeIntervalSinceNow)   // a large library takes longer to show: less often then
-                if saved.timeIntervalSinceNow < -3 { await save(); saved = Date() }
+                await saveSome()
             }
         }
         throw CancellationError()
     }
 
-    /// Four at a time, so that a NAS keeps up. Shows and saves what there is every few seconds. `got` has nil for one that took
+    /// Four at a time, so that a NAS keeps up. Shows what there is every few seconds. `got` has nil for one that took
     /// longer than `limit` seconds. After four of those the NAS counts as gone, and what is left gets nil untried.
     private func each<T: Sendable, R: Sendable>(_ items: [T], _ what: String, limit: Double, _ job: @escaping @Sendable (T) async -> R, got: (T, R?) -> Void) async {
         guard !items.isEmpty, !Task.isCancelled else { return }
@@ -529,7 +534,7 @@ private final class First<T>: @unchecked Sendable {
                 got(i, r); n += 1
                 if case .none = r { hung += 1 }
                 if hung == 4 { while let i = next.next() { got(i, nil) } }
-                if shown.timeIntervalSinceNow < -3 { doing = "\(what): \(n) of \(items.count)"; await show(); await save() }
+                if shown.timeIntervalSinceNow < -3 { doing = "\(what): \(n) of \(items.count)"; await show(); await saveSome() }
                 if let i = next.next() { g.addTask(priority: .utility) { (i, await within(limit) { await job(i) }) } }
             }
         }
@@ -551,13 +556,23 @@ private final class First<T>: @unchecked Sendable {
         shown = Date()
     }
 
+    /// The whole index is written anew each time, so what is found in half a minute goes in together: a hard disk has its music to read. Closing the player saves the rest.
+    private func saveSome() async { if wrote.timeIntervalSinceNow < -30 { await save() } }
+    private var wrote = Date.distantPast
+
     /// One after the other: the first one has to do something with the old file.
     private func save() async {
         let last = saving, t = Task { await last?.value; await write() }
         saving = t
         await t.value
+        wrote = Date()
     }
     private var saving: Task<Void, Never>?
+
+    private nonisolated static func write(_ k: Kept, _ whole: Bool, _ file: URL) throws { try JSONEncoder().encode(Columns(k, whole: whole)).write(to: file, options: .atomic) }
+
+    /// As the player closes: what isn't saved yet, at once. Not before the first save has done something with the old file.
+    private func close() { if before == nil, kept != saved { try? Self.write(kept, whole, file) } }
 
     private func write() async {
         let k = kept, file = file, copy = copy, before = before, whole = whole
@@ -573,7 +588,7 @@ private final class First<T>: @unchecked Sendable {
                 case .aside: try FileManager.default.moveItem(at: file, to: file.deletingPathExtension().appendingPathExtension("damaged \(Int(Date().timeIntervalSince1970)).json"))
                 case nil: break
                 }
-                try JSONEncoder().encode(Columns(k, whole: whole)).write(to: file, options: .atomic)
+                try Self.write(k, whole, file)
             }.value
             saved = k; self.before = nil
         } catch { NSLog("ETA Library: can't save the index: \(error.localizedDescription)") }

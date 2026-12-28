@@ -1,4 +1,5 @@
 // Scans the albums of make_music.sh, then searches and sorts them. SPDX-License-Identifier: MIT
+import AppKit
 import Combine
 import CoreGraphics
 import Foundation
@@ -94,11 +95,11 @@ import ImageIO
             }
             try bytes.write(to: old == "1.2.6" ? dir.appending(path: "index.json") : file)
             let q = MusicLibrary(file: file, wait: .zero), look = q.look, hear = q.hear
-            nonisolated(unsafe) var looks: [String] = [], heard = 0; q.look = { looks.append($0.path); return look($0, $1) }; q.hear = { heard += 1; return await hear($0, $1) }
+            nonisolated(unsafe) var looks: [String] = [], heard = 0; let one = NSLock(); q.look = { looks.append($0.path); return look($0, $1) }; q.hear = { one.withLock { heard += 1 }; return await hear($0, $1) }
             var said: Set<String> = []; let listen = q.$doing.sink { if let d = $0 { said.insert(d) } }; defer { listen.cancel() }
             check(q.folders == l.folders && Set(q.albums.map(\.id)) == Set(l.albums.map(\.id)) && q.albums.allSatisfy { $0.format.isEmpty } && q.doing == nil && looks.isEmpty, "opens the index of \(old) with its folders and songs, reading nothing")
             let first = album("Red").id; q.near = [first]; await q.done()
-            check(Set(q.albums) == Set(l.albums) && heard == l.albums.map { min($0.songs.count, 3) }.reduce(0, +) && looks.count == l.albums.filter { $0.look != nil }.count, "fills in what it lacks, and only that: \(looks.count) covers, \(heard) keys")
+            check(Set(q.albums) == Set(l.albums) && heard == l.albums.map { min($0.songs.count, 3) }.reduce(0, +) && looks.count == l.albums.filter { $0.look != nil }.count, "fills in what it lacks, and only that: \(looks.count) covers, \(heard) keys, \(Set(q.albums).subtracting(l.albums).map(\.title)) differ")
             check(looks.first == album("Red").songs[0].path, "what is on screen first")
             check(said.contains("Updating library, 1 of 6") && said.allSatisfy { $0.hasPrefix("Updating library, ") || $0.hasPrefix("Finding musical keys, ") } && q.doing == nil, "and says so: \(said)")
             check(old == "1.2.6" ? (try? Data(contentsOf: copy)) == nil && (try? Data(contentsOf: dir.appending(path: "index.json"))) == bytes : (try? Data(contentsOf: copy)) == bytes, "the old file is beside it")
@@ -536,6 +537,20 @@ import ImageIO
         back.add([music]); await back.done()
         check(back.albums.count == 4 && back.albums.allSatisfy { a in l.albums.contains { $0.id == a.id && $0.bpm == a.bpm && ($0.look == nil || $0.look == a.look) } }, "added again: only what had no cover is read again, and what was deleted meanwhile is gone")
 
+        // What is heard goes into the file together, and closing the player saves the rest.
+        do {
+            let file = index.appendingPathExtension("closing"); defer { try? FileManager.default.removeItem(at: file) }
+            let q = MusicLibrary(file: file), first = Claimed()
+            q.look = { _, _ in Look(hue: 0, light: 0.5) }; q.hear = { _, _ in if first.take() { return Heard(bpm: 99, key: 3) }; try? await Task.sleep(for: .seconds(60)); return nil }
+            q.add([music])
+            let began = Date(); while !first.taken, -began.timeIntervalSinceNow < 20 { try await Task.sleep(for: .seconds(0.1)) }
+            try await Task.sleep(for: .seconds(0.5))
+            let heard = { MusicLibrary(file: file).albums.flatMap(\.songs).filter { $0.bpm == 99 && $0.key == 3 }.count }
+            check(heard() == 0, "one tempo isn't worth writing the whole file")
+            NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+            check(heard() == 1, "closing the player saves it")
+        }
+
         // Covers and sounds that never answer, more of them than Swift has threads.
         let stuck = music.appendingPathExtension("stuck"); defer { try? FileManager.default.removeItem(at: stuck) }
         try? FileManager.default.removeItem(at: stuck)
@@ -599,4 +614,11 @@ import ImageIO
         }
         if failed { exit(1) }
     }
+}
+
+/// True for the first who asks.
+final class Claimed: @unchecked Sendable {
+    private let lock = NSLock(); private var gone = false
+    var taken: Bool { lock.withLock { gone } }
+    func take() -> Bool { lock.withLock { defer { gone = true }; return !gone } }
 }
