@@ -456,6 +456,20 @@ struct Momentum {
     mutating func step(_ d: Double, now: Double) -> Double { eta_scroll(&m, d, now) }
 }
 
+/// The hues you were on, the last one at the end: the dot on the slab has the last one that isn't what it lies on, so that no hue is there twice.
+struct Trail {
+    private var hues: [Double] = []
+    private static func near(_ a: Double, _ b: Double) -> Bool { let d = abs(a - b); return min(d, 1 - d) < 0.11 }   // 40 degrees: red and orange are near, red and yellow aren't
+    mutating func went(_ hue: Double?) { if let hue { hues.removeAll { Self.near($0, hue) }; hues.append(hue) } }
+    func last(on hue: Double?) -> Double? { hues.last { h in hue.map { !Self.near($0, h) } ?? true } }
+    /// None for grey.
+    static func hue(_ c: SIMD3<Double>) -> Double? {
+        let most = c.max(), d = most - c.min(); guard d > 0.05 else { return nil }
+        let h = most == c.x ? (c.y - c.z) / d : most == c.y ? 2 + (c.z - c.x) / d : 4 + (c.x - c.y) / d
+        return (h < 0 ? h + 6 : h) / 6
+    }
+}
+
 /// Where the albums are on the slab below the covers, from 0 to 1. Each has the same share, so a colour, a genre, a format or 10 BPM is as long as the part of the albums that have it, and nothing is empty.
 struct Strip {
     let at: [Double]   // for each album, in order
