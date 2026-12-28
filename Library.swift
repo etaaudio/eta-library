@@ -459,6 +459,7 @@ private final class First<T>: @unchecked Sendable {
                 gone.append(d)
             }
         }
+        if Task.isCancelled { return }   // what was just added again isn't in `found`
         dates.merge(old.filter { o in gone.contains { o.key == $0 || Self.inside(o.key, $0) } }) { new, _ in new }   // what changes in there meanwhile is seen once it can be read
         missing = gone
         if listed.isEmpty, dates == old { return }   // as it was

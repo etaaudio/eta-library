@@ -77,6 +77,16 @@ import ImageIO
         try fm.removeItem(at: music); try fm.moveItem(at: dir.appending(path: "off"), to: music); q.scan(); await q.done()
         check(names(q) == all && q.missing.isEmpty, "until it is back")
 
+        // A folder that is added again just as a look at the others ends.
+        do {
+            let d = MusicLibrary(file: dir.appending(path: "again.json")), open = music.appending(path: "Open"), new = music.appending(path: "New"); var back = false
+            d.look = { _, _ in Look(hue: 0, light: 0.5, small: Data()) }; d.hear = { _, _ in Heard(bpm: 99, key: 3) }
+            d.add([open, new]); await d.done(); d.remove(MusicLibrary.real(new)); await d.done(); d.hear = { _, _ in Heard(bpm: 50, key: 5) }
+            let watch = d.$albums.sink { _ in if back { back = false; d.add([new]) } }; defer { watch.cancel() }
+            try age(open, 3); back = true; d.scan(); await d.done()
+            check(names(d) == ["New", "Open"] && d.parts.allSatisfy { $0.bpm == 99 }, "a folder added again during a look still has what was heard: \(d.parts.map { $0.bpm ?? 0 })")
+        }
+
         // A damaged index is out of the way, and then there is no room for the new one.
         signal(SIGXFSZ, SIG_IGN)
         for closing in [false, true] {
