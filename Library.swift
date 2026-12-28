@@ -179,6 +179,7 @@ private final class First<T>: @unchecked Sendable {
     @Published var opened: Album.ID?   // the album shown by itself; none: the covers
     /// An album is open: there is nothing to sort, so a bar leaves OrderSlider out.
     var inAlbum: Bool { opened.map { id in albums.contains { $0.id == id } } ?? false }
+    @Published var front: URL?   // the cover you stopped at, for what a player draws in its colour
     @Published private(set) var asked = 0
     @Published var chosen: Set<Album.ID> = []   // the albums selected on the strip; none: all of them show
 

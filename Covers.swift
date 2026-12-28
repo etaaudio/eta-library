@@ -106,13 +106,14 @@ struct CoverGlass {
     }
 }
 
-/// The whole library as one slab of coloured glass: each album has the same share, and nothing is clear; by format, also within genres, in the colour of its sample rate, by tempo and by key in that of its key. The bubble is where you are: drag it, and the covers follow. Click to go there; drag elsewhere to show only a stretch, and the bubble covers that; drag beside it again for all.
+/// The whole library as one slab of coloured glass: each album has the same share, and nothing is clear; by format, also within genres, in the colour of its sample rate, by tempo and by key in that of its key. The bubble is where you are, its dot in the last other hue you were on: drag it, and the covers follow. Click to go there; drag elsewhere to show only a stretch, and the bubble covers that; drag beside it again for all.
 /// Lit: what is dragged over or chosen, else the genre, format, key or 10 BPM you are in.
 struct Shelves: View {
-    let albums: [Album], order: Order, strip: Strip, chosen: Set<Album.ID>, shelf: String?, middle: Int, look: Look?, roll: Double?, go: (Int) -> Void, follow: (Double) -> Void, drag: (ClosedRange<Int>) -> Void
+    let albums: [Album], order: Order, strip: Strip, chosen: Set<Album.ID>, shelf: String?, middle: Int, roll: Double?, go: (Int) -> Void, follow: (Double) -> Void, drag: (ClosedRange<Int>) -> Void
     @GestureState private var marked: ClosedRange<Int>?   // while dragging beside the bubble
     @GestureState private var held: CGFloat?   // while dragging the bubble: it stays under the pointer
     @State private var grip: (from: CGPoint, bubble: Bool)?   // what this drag took hold of
+    @State private var trail = Trail()
     @Environment(\.accessibilityReduceMotion) private var still
     private let end: CGFloat = 12   // the bubble stays inside
 
@@ -141,7 +142,7 @@ struct Shelves: View {
                     let drop = held.map { min(max($0, chosen.isEmpty ? end : from), chosen.isEmpty ? end + room : to) } ?? here, (a, b) = picked != nil ? (from, to) : ends(drop, held != nil) ?? (drop, drop)
                     ZStack(alignment: .topLeading) {
                         knob(b - a + 28).scaleEffect(held != nil && a == b ? 1.12 : 1).position(x: (a + b) / 2, y: 16)
-                        CoverGlass.drop(look, 14).scaleEffect(held == nil ? 1 : 1.12).position(x: drop, y: 16)
+                        CoverGlass.drop(Look(hue: trail.last(on: under), light: 1), 14).scaleEffect(held == nil ? 1 : 1.12).position(x: drop, y: 16)
                         if held != nil || marked != nil, shelf != nil, !order.named, albums.indices.contains(middle) {   // the name of the section you are over
                             Text(order.shelf(albums[middle])).font(.callout.weight(.semibold)).fixedSize().padding(.horizontal, 10).padding(.vertical, 3).background(.regularMaterial, in: Capsule()).position(x: min(max(drop, 50), g.size.width - 50), y: 46)
                         }
@@ -159,6 +160,15 @@ struct Shelves: View {
                     if !moved(v) { if abs(v.location.x - here) > 16 { go(strip.album(x)) } } else if on { go(strip.album(x)) } else { follow(strip.place(x)); drag(strip.stretch(at(v.startLocation.x), x)) }
                 })
         }.accessibilityHidden(true)   // the covers go to every album too
+            .onChange(of: under, initial: true) { trail.went(under) }
+    }
+
+    private var keyed: Bool { order.keyed && albums.contains { $0.key != nil } }
+    /// The slab's hue where you are.
+    private var under: Double? {
+        guard albums.indices.contains(middle) else { return nil }
+        let a = albums[middle]
+        return keyed ? a.key.flatMap { Trail.hue(Camelot.tint($0)) } : order.rated ? SoundFormat.tint(a.section).flatMap(Trail.hue) : a.look?.hue
     }
 
     /// What is dragged over or chosen, from the first to the last.
@@ -175,12 +185,12 @@ struct Shelves: View {
             .background {
                 if #available(macOS 26, iOS 26, *) { Color.white.opacity(tint).clipShape(Capsule()).glassEffect(.clear, in: Capsule()) } else if width > 40 { Capsule().fill(.white.opacity(0.12)) } else { Capsule().fill(.regularMaterial) }
             }
-            .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.95), .white.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5) }
+            .overlay { if #unavailable(macOS 26, iOS 26) { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.95), .white.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5) } }   // Apple's glass has its own light
             .shadow(color: .black.opacity(0.3), radius: 3, y: 1.5)
     }
 
     private func slab(_ c: GraphicsContext, _ r: CGRect, _ strip: Strip) {
-        let n = 160, keyed = order.keyed && albums.contains { $0.key != nil }, own = !order.rated && !keyed   // own: the covers' colours; also by tempo until the first key is heard
+        let n = 160, own = !order.rated && !keyed   // own: the covers' colours; also by tempo until the first key is heard
         let glass = CoverGlass(c.environment), shape = Path(roundedRect: r, cornerRadius: 8, style: .continuous)
         var lit = picked.map { strip.at[$0.lowerBound] - 0.5 / Double(n)...strip.at[$0.upperBound] + 0.5 / Double(n) }
         if lit == nil, let s = strip.shelves.first(where: { $0.contains(middle) }) { lit = Double(s.lowerBound) / Double(albums.count)...Double(s.upperBound) / Double(albums.count) }

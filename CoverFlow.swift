@@ -50,7 +50,7 @@ struct LibraryView: View {
                 GeometryReader { g in row(side: min(g.size.height / (order == .colour ? 1.3 : 1.24), g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
                     .frame(minHeight: 150)
                 about(album).frame(maxWidth: .infinity).overlay(alignment: .bottomLeading) { if !library.chosen.isEmpty { selection } }
-                Shelves(albums: found, order: order, strip: strip, chosen: library.chosen, shelf: order.shelfID(album), middle: place, look: order == .colour ? album.look : ground, roll: roll, go: jump) { follow($0) } drag: { library.drag($0, of: found, middle: place) }
+                Shelves(albums: found, order: order, strip: strip, chosen: library.chosen, shelf: order.shelfID(album), middle: place, roll: roll, go: jump) { follow($0) } drag: { library.drag($0, of: found, middle: place) }
                     .frame(height: 34).onHover { bar = $0 }.padding(.horizontal, 28).padding(.top, 14)
                 VStack(spacing: 0) {   // the names and the heading take their room from the songs, not from the covers
                     if order.named { ShelfNames(strip: strip, widths: widths, middle: place, go: jump).padding(.horizontal, 28) }
@@ -61,6 +61,7 @@ struct LibraryView: View {
         .background { floor.ignoresSafeArea() }
         .task(id: album?.look) {
             if ground != nil { try? await Task.sleep(for: .seconds(0.3)) }   // the next cover starts this anew
+            if !Task.isCancelled, library.front != album?.cover { library.front = album?.cover }
             if !Task.isCancelled, let look = album?.look { withAnimation(still || ground == nil ? nil : .easeInOut(duration: 0.8)) { ground = look } }
         }
         .onReceive(NotificationCenter.default.publisher(for: Cover.changed)) { _ in turn += 1 }

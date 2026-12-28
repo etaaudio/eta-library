@@ -355,6 +355,13 @@ import ImageIO
         check(k.map(\.id) == ["f", "d", "c", "b", "a", "e", "g"] && k[0].key == 4 && k[4].key == nil, "by tempo: in each 10 BPM round the wheel, then slow to fast, no key last")
         let wheel = Order.key.sort(k)
         check(wheel.map(\.id) == ["d", "c", "e", "g", "b", "f", "a"] && wheel.map(Order.key.shelf) == ["8A", "8A", "8A", "8A", "8B", "12B", "No key"], "by key: round the wheel, each slow to fast, no key last")
+        var trail = Trail(); trail.went(0.6)
+        check(trail.last(on: 0.6) == nil, "the dot has no hue before there was another")
+        trail.went(nil); check(trail.last(on: nil) == 0.6, "on grey the last hue")
+        trail.went(0.01); check(trail.last(on: 0.01) == 0.6 && trail.last(on: 0.97) == 0.6, "on red the blue before it")
+        trail.went(0.08); trail.went(0.99); check(trail.last(on: 0.99) == 0.6, "red, orange and red again are one")
+        trail.went(0.33); check(trail.last(on: 0.33) == 0.99, "on green the red before it")
+        check(Trail.hue([1, 0, 0]) == 0 && Trail.hue([0, 0, 1]) == 2.0 / 3 && Trail.hue([0.5, 0.5, 0.5]) == nil, "the hue of a colour")
         check(Strip(wheel, .key).shelves == [0..<4, 4..<5, 5..<6, 6..<7], "each key as long as it has albums")
         check(Strip(k, .tempo).shelves == [0..<1, 1..<5, 5..<6, 6..<7], "each 10 BPM as long as it has albums")
         func tagged(_ id: String, _ genres: String...) -> Album { Album(id: id, songs: genres.enumerated().map { var s = LibrarySong(path: "/\(id)/\($0)", changed: 0); s.artist = id; s.genre = $1; return s }, look: nil) }
