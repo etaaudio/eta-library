@@ -27,7 +27,7 @@ struct Covers: View, Animatable {
             ForEach(near.map { (i: $0, a: albums[$0]) }, id: \.a.cover) { i, a in   // a changed cover starts anew
                 let d = Double(i) - at, c = min(max(d, -1), 1)
                 VStack(spacing: 2) {
-                    CoverArt(album: a, side: side, sharp: abs(d) < 2.5)
+                    CoverArt(album: a, side: side, sharp: abs(d) < 2.5, wait: at != at.rounded() ? nil : d == 0 ? 0.1 : 0.4)   // while the row moves none is read; then the middle one first
                     CoverArt(album: a, side: side, sharp: false).scaleEffect(y: -1).opacity(0.28)   // the shiny floor
                         .frame(height: side * 0.22, alignment: .top).clipped()
                         .overlay { LinearGradient(colors: [floor.opacity(0.2), floor], startPoint: .top, endPoint: .bottom) }.background(floor)
@@ -59,6 +59,7 @@ struct Lean: ViewModifier {
 
 struct CoverArt: View {
     let album: Album, side: CGFloat, sharp: Bool
+    var wait: Double? = 0.1   // seconds before a sharp one is read, from a NAS perhaps; nil: not now
     @State private var image: Picture?
     @State private var large: Picture?
     private static let kept: NSCache<NSString, Picture> = { let c = NSCache<NSString, Picture>(); c.countLimit = 60; return c }()
@@ -73,11 +74,11 @@ struct CoverArt: View {
         }
         .frame(width: side, height: side).clipped()
         .task(id: album.cover) { image = await Cover.of(album.cover) }
-        .task(id: sharp) {
+        .task(id: sharp ? wait ?? -1 : nil) {
             guard sharp, large == nil else { return }
             let k = album.cover.absoluteString as NSString
             if let i = Self.kept.object(forKey: k) { large = i; return }
-            guard (try? await Task.sleep(for: .seconds(0.1))) != nil, let i = await Cover.large(album.pictured) else { return }   // not for covers that rush by
+            guard let wait, (try? await Task.sleep(for: .seconds(wait))) != nil, let i = await Cover.large(album.pictured) else { return }   // not for covers that rush by
             Self.kept.setObject(i, forKey: k); large = i
         }
     }
