@@ -43,6 +43,7 @@ The bar keeps its colors while you scroll. The window takes the color of a cover
 
 Click the middle cover, or press Return, to open the album: its songs, and a button to play it. Click beside it, or press Escape, to go back to the covers.
 Double-click a cover, also one at the side, to play its album.
+On the album's page, double-click the cover to go through all its pictures: those in its folder and in folders there without music, such as "Scans", and those inside the songs.
 Dropping an album that is in the library already, its folder or its songs, opens it too.
 
 ## Albums with the same cover

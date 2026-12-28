@@ -320,6 +320,22 @@ import ImageIO
             }
             check(seen == ["Blue", "Red", "Blue"], "the cover in an album's folder goes before the one in the song: \(seen)")
         }
+        do {   // all the pictures of an album: its own only, each once
+            let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: "library-art-\(getpid())").resolvingSymlinksInPath(); defer { try? fm.removeItem(at: dir) }
+            func put(_ from: String, _ to: String, _ more: String = "") throws {   // `more` after its end: other bytes, the same picture
+                let u = dir.appending(path: to); try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try (Data(contentsOf: music.appending(path: from)) + Data(more.utf8)).write(to: u)
+            }
+            let red = "../art.flac"   // with a red picture in it
+            for (f, t, m) in [("Blue/01.flac", "Box/CD 1/1.flac", ""), (red, "Box/CD 2/1.flac", ""), ("Red/cover.jpg", "Box/CD 2/z.jpg", "x"), ("Red/cover.jpg", "Box/CD 2/AlbumArtSmall.jpg", "y"), ("Blue/cover.jpg", "Box/Scans/Page 10.jpg", "a"), ("Blue/cover.jpg", "Box/Scans/Page 2.JPG", "b"), ("Blue/cover.jpg", "Box/cover.jpg", ""), ("Blue/cover.jpg", "Box/Art/cover.jpg", "d"), ("Blue/cover.jpg", "Box/Scans/copy.jpg", ""),
+                              ("Blue/cover.jpg", "Box/@eaDir/no.jpg", "c"), ("Red/01.wav", "Box/note.txt", ""), (red, "Artist/loose.flac", ""), ("Blue/cover.jpg", "Artist/me.jpg", ""), ("Blue/01.flac", "Artist/Album/CD1/1.flac", ""), ("Blue/cover.jpg", "Artist/Album/cover.jpg", ""), (red, "Mixed/CD1/1.flac", ""), ("Blue/cover.jpg", "Mixed/no.jpg", ""), (red, "Mixed/Other/1.flac", "")] { try put(f, t, m) }
+            let taken = Art.taken(Set(["Box/CD 1", "Box/CD 2", "Artist", "Artist/Album/CD1", "Mixed/CD1", "Mixed/Other"].map { dir.appending(path: $0).path }))
+            func names(_ songs: String...) async -> [String] { let u = songs.map { dir.appending(path: $0) }, f = Art.files(u, taken: taken); return (f + (await Art.inside(u, files: f))).map(\.name) }
+            let box = await names("Box/CD 1/1.flac", "Box/CD 2/1.flac"); check(Art.files([dir.appending(path: "Box/CD 1/1.flac")], taken: taken).first?.id == dir.appending(path: "Box/cover.jpg").path && box == ["cover.jpg", "cover.jpg", "z.jpg", "Page 2.JPG", "Page 10.jpg"], "an album's pictures, and the one in a song is there already: \(box)")
+            let loose = await names("Artist/loose.flac"); check(loose == ["me.jpg", "In “loose.flac”"], "not those of the albums below: \(loose)")
+            let mixed = await names("Mixed/CD1/1.flac"); check(mixed == ["In “1.flac”"], "nor of a folder with other albums: \(mixed)")
+            SongTags.shared = [dir.appending(path: "Artist").path]; let shared = await names("Artist/loose.flac"); SongTags.shared = []; check(shared == ["In “loose.flac”"], "where albums share a folder, only those in the songs: \(shared)")
+            check(Art(id: dir.appending(path: "Box/cover.jpg").path, name: "").image()?.width == 300 && Art(id: dir.appending(path: "Box/note.txt").path, name: "").image() == nil, "and they can be shown")
+        }
         do {   // the same with files: a copy of Blue in another folder, its cover smaller, and once more in 24 bits
             let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: "library-same-\(getpid())"), file = index.appendingPathExtension("same"); defer { try? fm.removeItem(at: dir); try? fm.removeItem(at: file) }
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)

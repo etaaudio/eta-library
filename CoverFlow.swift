@@ -204,7 +204,7 @@ struct LibraryView: View {
 
     private func header(_ a: Album) -> some View {
         HStack(spacing: 32) {
-            CoverArt(album: a, side: 230, sharp: true).shadow(color: .black.opacity(0.35), radius: 14, y: 8).onTapGesture {}
+            PageCover(album: a, library: library)
             VStack(alignment: .leading, spacing: 4) {
                 Group {
                     Text(a.title).font(.system(size: 28, weight: .bold)).lineLimit(3)
@@ -356,6 +356,102 @@ struct LibraryView: View {
     private func playSongs(_ a: Album, _ i: Int) { let v = a.version(of: i); play(a.songs[v].map(\.url), i - v.lowerBound) }
     private func playSong(_ a: Album, _ ids: Set<LibrarySong.ID>) { if let i = a.songs.firstIndex(where: { ids.contains($0.id) }) { playSongs(a, i) } }
 
+}
+
+/// The cover on an album's page. A double-click shows all its pictures.
+private struct PageCover: View {
+    let album: Album, library: MusicLibrary
+    @State private var all = false
+
+    var body: some View {
+        CoverArt(album: album, side: 230, sharp: true).shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+            .onTapGesture(count: 2) { all = true }.onTapGesture {}
+            .help("Double-click to see all its pictures").accessibilityElement().accessibilityLabel("Cover").accessibilityAddTraits(.isButton).accessibilityAction { all = true }
+            .popover(isPresented: $all, arrowEdge: .trailing) { ArtFlow(album: album, folders: Set(library.parts.flatMap { $0.songs.map(\.folder) })) }
+    }
+}
+
+/// All the pictures of an album as a small row of covers: a click, a drag, two fingers, a wheel or the arrow keys go through them.
+private struct ArtFlow: View {
+    let album: Album, folders: Set<String>
+    @State private var all: [Art] = []
+    @State private var ready = false
+    @State private var at = 0.0
+    @State private var from: Double?
+    @State private var over = false
+    @State private var wheel: Any?
+    @State private var settle: Task<Void, Never>?
+    @FocusState private var keys: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+    private var middle: Int { min(max(Int(at.rounded()), 0), max(all.count - 1, 0)) }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ZStack {
+                if all.isEmpty { if ready { Text("No pictures") } else { ProgressView() } }
+                ArtRow(at: at, all: all, side: 250, flat: still) { go(Double($0)) }
+            }.frame(width: 640, height: 260).contentShape(Rectangle()).clipped().onHover { over = $0 }
+                .gesture(DragGesture(minimumDistance: 4).onChanged { v in if from == nil { from = at }; go(from! - v.translation.width / 100, animated: false) }.onEnded { _ in from = nil; go(at.rounded()) })
+            VStack(spacing: 2) {
+                Text(all.isEmpty ? " " : all[middle].name).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                Text(all.isEmpty ? " " : "\(middle + 1) of \(all.count)").font(.callout).foregroundStyle(.secondary).monospacedDigit()
+            }.padding(.horizontal, 20)
+        }
+        .padding(.vertical, 18).focusable().focusEffectDisabled().focused($keys)
+        .onKeyPress(.leftArrow) { go(at.rounded() - 1); return .handled }.onKeyPress(.rightArrow) { go(at.rounded() + 1); return .handled }
+        .accessibilityElement(children: .combine).accessibilityAdjustableAction { go(at.rounded() + ($0 == .increment ? 1 : -1)) }
+        .onAppear { keys = true; wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { scrolled($0) ? nil : $0 } }
+        .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil }
+        .task {
+            let songs = album.songs.map(\.url), folders = folders
+            all = await onThread { Art.files(songs, taken: Art.taken(folders)) }
+            let more = await Art.inside(songs, files: all)
+            if !Task.isCancelled { all += more; ready = true }
+        }
+    }
+
+    private func go(_ to: Double, animated: Bool = true) {
+        withAnimation(animated && !still ? .spring(duration: 0.35, bounce: 0) : nil) { at = min(max(to, 0), Double(max(all.count - 1, 0))) }
+    }
+
+    private func scrolled(_ e: NSEvent) -> Bool {
+        guard over else { return false }
+        let d = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) ? e.scrollingDeltaX : e.scrollingDeltaY, fine = e.hasPreciseScrollingDeltas
+        go(fine ? at - d / 70 : at.rounded() - (d == 0 ? 0 : d > 0 ? 1 : -1), animated: !fine)
+        settle?.cancel()
+        settle = Task { try? await Task.sleep(for: .seconds(0.12)); if !Task.isCancelled { go(at.rounded()) } }
+        return true
+    }
+}
+
+private struct ArtRow: View, Animatable {
+    var at: Double
+    let all: [Art], side: CGFloat, flat: Bool, tap: (Int) -> Void
+    var animatableData: Double { get { at } set { at = newValue } }
+
+    var body: some View {
+        ZStack {
+            ForEach(all.indices.filter { abs(Double($0) - at) < 6 }.map { (i: $0, a: all[$0]) }, id: \.a.id) { i, a in
+                ArtPicture(art: a, side: side).onTapGesture { tap(i) }.modifier(Lean(d: Double(i) - at, side: side, flat: flat))
+            }
+        }
+    }
+}
+
+/// Whole, as a booklet's pages are wide.
+private struct ArtPicture: View {
+    let art: Art, side: CGFloat
+    @State private var image: CGImage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let image { Image(image, scale: 1, label: Text(art.name)).resizable().scaledToFit() }
+            else { Rectangle().fill(Color(white: 0.24)).overlay { if failed { Image(systemName: "photo").font(.largeTitle).foregroundStyle(.white.opacity(0.7)) } } }
+        }
+        .shadow(color: .black.opacity(0.4), radius: 8, y: 3).frame(width: side, height: side).contentShape(Rectangle())
+        .task { let a = art; image = await onThread { a.image() }; failed = image == nil }
+    }
 }
 
 /// The library's folders, to add, read again and remove: for the bar of a player with a SearchBubble, too. A wheel beside it says that the library is busy, the menu with what.

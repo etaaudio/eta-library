@@ -38,12 +38,22 @@ struct Covers: View, Animatable {
                         .shadow(color: a.id == lit ? Color(glow) : .black.opacity(scheme == .dark ? 0.6 : 0.45), radius: side * 0.1, y: a.id == lit ? 0 : side * 0.02)   // a blur of 0.05: SwiftUI counts it twice
                 }
                 .contentShape(Rectangle()).onTapGesture { tap(i) }
-                .rotation3DEffect(.degrees(flat ? 0 : -c * 62), axis: (0, 1, 0), perspective: 0.45)
-                .scaleEffect(1 - 0.16 * abs(c))
-                .offset(x: side * (c * 0.68 + (d - c) * 0.24))
-                .zIndex(-abs(d))
+                .modifier(Lean(d: d, side: side, flat: flat))
             }
         }
+    }
+}
+
+/// Where a cover stands in a row, `d` places from the middle.
+struct Lean: ViewModifier {
+    let d: Double, side: CGFloat, flat: Bool
+    func body(content: Content) -> some View {
+        let c = min(max(d, -1), 1)
+        content
+            .rotation3DEffect(.degrees(flat ? 0 : -c * 62), axis: (0, 1, 0), perspective: 0.45)
+            .scaleEffect(1 - 0.16 * abs(c))
+            .offset(x: side * (c * 0.68 + (d - c) * 0.24))
+            .zIndex(-abs(d))
     }
 }
 
