@@ -185,7 +185,7 @@ struct Shelves: View {
             .background {
                 if #available(macOS 26, iOS 26, *) { Color.white.opacity(tint).clipShape(Capsule()).glassEffect(.clear, in: Capsule()) } else if width > 40 { Capsule().fill(.white.opacity(0.12)) } else { Capsule().fill(.regularMaterial) }
             }
-            .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.95), .white.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5) }
+            .overlay { if #unavailable(macOS 26, iOS 26) { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.95), .white.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5) } }   // Apple's glass has its own light
             .shadow(color: .black.opacity(0.3), radius: 3, y: 1.5)
     }
 
