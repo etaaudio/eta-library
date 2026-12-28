@@ -151,7 +151,7 @@ final class FolderScan<Item>: @unchecked Sendable {   // the queue and what is b
                                                                      options: .skipsHiddenFiles) else { return nil }
         var dirs: [String] = [], files: [File] = []
         for u in all where !Self.clutter.contains(u.lastPathComponent.lowercased()) {
-            guard var v = try? u.resourceValues(forKeys: Set(keys)) else { continue }
+            guard var v = try? u.resourceValues(forKeys: Set(keys)) else { if access(folder, X_OK) != 0 { return nil }; continue }   // without permission for more than the names, nothing in it counts as gone
             if v.isSymbolicLink == true, kinds.contains(u.pathExtension.lowercased()), let to = try? u.resolvingSymlinksInPath().resourceValues(forKeys: Set(keys)), to.isRegularFile == true { v = to }
             let path = (folder as NSString).appendingPathComponent(u.lastPathComponent)
             if v.isDirectory == true { dirs.append(path) }
