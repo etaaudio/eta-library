@@ -9,10 +9,10 @@ struct LibraryView: View {
     var drop: (([URL]) -> Void)?
     /// Told of a folder that was removed from the library, such as to take its songs off a playlist.
     var removed: ((String) -> Void)?
-    /// False for a player with a SearchBubble in its bar: with LibraryFolders and OrderSlider there too, the covers have the whole height, and the bubble's field floats over them while something is searched for.
+    /// False for a player with a SearchBar in its bar: with LibraryFolders and OrderSlider there too, the covers have the whole height.
     var field = true
-    /// Opens that bubble, from the field over the covers; nil while it is open and has the field itself.
-    var search: (() -> Void)?
+    /// A SearchBubble is over the covers: the wheel is its own.
+    var covered = false
 
     @AppStorage("libraryOrder") private var order = Order.tempo
     @State private var found: [Album] = []   // the whole row: what the search finds, in order
@@ -46,8 +46,8 @@ struct LibraryView: View {
         VStack(spacing: 0) {
             if field { top }
             if let opened { page(opened).id(opened.cover).transition(.opacity) } else if let album {
-                if order.named { heading }
-                GeometryReader { g in row(side: min(g.size.height / (order.named ? 1.24 : 1.3), g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
+                if order != .colour { heading }
+                GeometryReader { g in row(side: min(g.size.height / (order == .colour ? 1.3 : 1.24), g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
                     .frame(minHeight: 150)
                 about(album).frame(maxWidth: .infinity).overlay(alignment: .bottomLeading) { if !library.chosen.isEmpty { selection } }
                 Shelves(albums: found, order: order, strip: strip, chosen: library.chosen, shelf: order.shelfID(album), middle: place, look: order == .colour ? album.look : ground, roll: roll, go: jump) { follow($0) } drag: { library.drag($0, of: found, middle: place) }
@@ -55,10 +55,9 @@ struct LibraryView: View {
                 VStack(spacing: 0) {   // the names and the heading take their room from the songs, not from the covers
                     if order.named { ShelfNames(strip: strip, widths: widths, middle: place, go: jump).padding(.horizontal, 28) }
                     songs(album).padding(.horizontal, 14).padding(.top, 8)
-                }.frame(minHeight: order.named ? 92 : 70, idealHeight: order.named ? 134 : 170, maxHeight: order.named ? 154 : 190)
+                }.frame(minHeight: order.named ? 92 : 70, idealHeight: order == .colour ? 170 : 134, maxHeight: order == .colour ? 190 : 154)
             } else { empty.frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
-        .overlay(alignment: .topTrailing) { if let search, !query.isEmpty { SearchField(library: library, open: search).padding(.trailing, 28).padding(.top, 4) } }
         .background { floor.ignoresSafeArea() }
         .task(id: album?.look) {
             if ground != nil { try? await Task.sleep(for: .seconds(0.3)) }   // the next cover starts this anew
@@ -149,11 +148,11 @@ struct LibraryView: View {
             .accessibilityAction { open() }
     }
 
-    /// The section you are in, large: the genre, the format, the artist's letter or the decade. Beside the search's field, if that floats here.
+    /// The section you are in, large: the genre, the format, the artist's letter or the decade; by tempo or key the album's own.
     private var heading: some View {
-        let beside = search != nil && !query.isEmpty, name = strip.names.first { $0.albums.contains(place) }?.text ?? ""
+        let name = order.keyed ? album.map { a in order == .key ? order.shelf(a) : a.bpm.map { bpm($0, false) } ?? order.shelf(a) } ?? "" : strip.names.first { $0.albums.contains(place) }?.text ?? ""
         return Text(name).font(.system(size: 28, weight: .semibold)).monospacedDigit().lineLimit(1).contentTransition(.opacity).animation(still ? nil : .easeOut(duration: 0.2), value: name)
-            .frame(maxWidth: .infinity, alignment: beside ? .leading : .center).frame(height: 38).padding(.leading, 28).padding(.trailing, beside ? 430 : 28).accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity).frame(height: 38).padding(.horizontal, 28).accessibilityAddTraits(.isHeader)
     }
 
     /// The name leads to all of the artist's albums.
@@ -168,7 +167,6 @@ struct LibraryView: View {
                 Text(a.title).font(.title2.bold())
             }
             artist(a).font(.title3)
-            facts(a).font(.callout)
         }.lineLimit(1).padding(.horizontal, 28)
     }
 
@@ -188,7 +186,7 @@ struct LibraryView: View {
     /// By format all of it, else only the rate, where that has a colour.
     private func rate(_ a: Album) -> String? {
         if !order.rated { return SoundFormat.tint(a.section) == nil ? nil : a.section }
-        return (a.format.isEmpty ? "No format" : a.format) + (a.section == "Other" || a.kind.isEmpty ? "" : " · " + a.kind)
+        return (a.format.isEmpty ? "No format" : a.format) + (a.section == a.kind ? "" : " · " + a.kind)
     }
 
     private func line(_ a: Album) -> String {
@@ -327,7 +325,7 @@ struct LibraryView: View {
 
     /// Over the covers, two fingers or a wheel move the row, faster after 20 albums, over the bar the bubble; it comes to rest on a cover.
     private func scrolled(_ e: NSEvent) -> Bool {
-        guard over || bar, opened == nil, let first = shown.first, let last = shown.last else { return false }
+        guard over || bar, !covered, opened == nil, let first = shown.first, let last = shown.last else { return false }
         let across = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY), d = across ? e.scrollingDeltaX : e.scrollingDeltaY
         if bar {
             let ends = [first, last].map { a in strip.at[found.firstIndex { $0.id == a.id } ?? 0] }

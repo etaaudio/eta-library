@@ -20,7 +20,7 @@ void eta_sound_label(eta_sound f, char *out, size_t cap)
 }
 void eta_sound_section(eta_sound f, char *out, size_t cap)
 {
-    if (f.bits == 1) eta_sound_label(f, out, cap); else if (!f.kind[0] || f.rate <= 0) out[0] = 0; else if (!f.bits) snprintf(out, cap, "Other"); else khz(f.rate, out, cap);
+    if (f.bits == 1) eta_sound_label(f, out, cap); else if (!f.kind[0] || f.rate <= 0) out[0] = 0; else if (!f.bits) snprintf(out, cap, "%s", f.kind); else khz(f.rate, out, cap);
 }
 void eta_sound_quality(eta_sound f, char *out, size_t cap)
 {
@@ -31,6 +31,12 @@ static const char *const KINDS[] = { "DSF", "DFF", "FLAC", "ALAC", "WAV", "AIFF"
 double eta_sound_worth(eta_sound f)
 {
     size_t i = 0;
+    if (!f.bits) {   /* type by type, as they stand in sections: AAC, MP3 */
+        double n = 0;
+        const char *k = f.kind;
+        for (int c = 0; c < 3 && f.kind[0]; c++) { n = n * 128 + 127 - (*k & 127); if (*k) k++; }
+        return n * 4e6 + (f.rate > 0 && f.rate < 4000000 ? f.rate : 0);
+    }
     while (i < MANY(KINDS) && strcmp(KINDS[i], f.kind)) i++;
     return (f.bits == 1 ? 2e13 : f.bits > 0 ? 1e13 : 0) + f.rate * 1e4 + (double)(MANY(KINDS) - i) * 100 + f.bits;
 }

@@ -67,7 +67,7 @@ void eta_date_name(int year, int day, char *out);                       /* "Aug 
 void eta_clean(char *name);   /* without rate labels ("(DSD256)", "[DSD64]", "_DSD128"), underscores and doubled spaces */
 
 void eta_sound_label(eta_sound f, char *out, size_t cap);     /* "DSD256", "96 kHz / 24-bit" or "AAC 44.1 kHz". cap: 40 is enough */
-void eta_sound_section(eta_sound f, char *out, size_t cap);   /* where it stands in the library: "DSD256", "96 kHz", "Other" for MP3 and the like, "" for not known */
+void eta_sound_section(eta_sound f, char *out, size_t cap);   /* where it stands in the library: "DSD256", "96 kHz", "MP3" or "AAC" for what has no bits, "" for not known */
 void eta_sound_quality(eta_sound f, char *out, size_t cap);   /* what format: calls it: "DSD256", "Hi-Res" for lossless above 48 kHz or 16 bits, "CD", "Other" */
 double eta_sound_worth(eta_sound f);                          /* higher comes first: DSD, then lossless, then MP3 and the like; in each by sample rate, then type, bits last */
 bool eta_sound_fits(eta_sound f, const char *value);          /* does format: with this find it? The start of its quality or its type, or exactly its rate: "44.1", "44.1khz", also "44" */
