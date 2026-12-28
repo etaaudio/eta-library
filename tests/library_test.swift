@@ -282,6 +282,15 @@ import ImageIO
             check(one([on("a", "Volume 1", ["A"], cd), on("b", "Volume 10", ["B"], cd, pic: pic(1, 9))]).count == 2, "Volume 10 isn't Volume 1")
             check(one([plain, on("b", "Other", ["X"], cd, artist: "Shop"), on("c", "Third", ["Y"], cd, artist: "Else")]).count == 3, "the same picture on everything makes no one album")
             check(one([plain, on("b", "Blue", ["B"], cd, pic: pic(2)), on("e", "Blue", ["E"], cd, pic: Data())]).count == 3, "another cover is another album")
+            do {   // copies in one folder
+                let mp3 = SoundFormat(kind: "MP3", rate: 44100)
+                func song(_ file: String, _ title: String, _ track: Int?, _ kbps: Int?, _ f: SoundFormat? = nil, longer: Double = 0) -> LibrarySong { LibrarySong(path: "/m/f/\(file)", changed: 0, title: title, artist: "Miles", album: "Blue", track: track, seconds: 200 + longer, format: f ?? mp3, kbps: kbps) }
+                func names(_ s: [LibrarySong]) -> [String] { let a = Album(id: s[0].albumID, songs: s, look: nil); let o = one([a]); return o.count == 1 ? o[0].songs.map(\.name) : [] }
+                check(names([song("1", "A", 1, 256), song("1b", "A", 1, 320, longer: 1), song("2", "B", 2, 256)]) == ["1b", "2"] && names([song("1", "A", 1, 320), song("1b", "A", 1, 256)]) == ["1"], "of two copies in a folder the one with the higher bitrate")
+                check(names([song("1", "A", 1, 256), song("1b", "B", 1, 320), song("1c", "A", 1, 320, longer: 60), song("2", "A", 2, 320), song("3", "C", nil, 256), song("3b", "C", nil, 320), song("4", "A", 1, nil, cd)]).count == 7, "but not another song, length, number or format, nor without a number")
+                let a = Album(id: "x", songs: [song("1", "A", 1, 256), song("1b", "A", 1, 320)], look: Look(hue: nil, light: 0.5, small: pic(1))), o = one([a])[0]
+                check(o.pictured.lastPathComponent == "1" && o.twin(of: a.songs[0])?.name == "1b", "its cover stays, and the hidden copy leads to the one that shows")
+            }
             for c in ["0", "c"] {
                 let a = one([plain, on("b", "Blue", ["B"], cd, pic: pic(2)), on(c, "Blue", ["So What", "Freddie"], cd, pic: nil)])
                 check(a.count == 2 && a.allSatisfy { $0.look != nil && !$0.pictured.path.hasPrefix("/m/\(c)/") }, "a copy without its picture joins one of them, shows that cover, and keeps different ones apart")
