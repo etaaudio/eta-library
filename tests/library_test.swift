@@ -99,6 +99,19 @@ import ImageIO
             check(lights() == ["Open": 0.7, "New": 0.7], "and gets its new one when it is back: \(lights())")
         }
 
+        // Music starts and stops while a folder is read.
+        do {
+            let d = MusicLibrary(file: dir.appending(path: "busy.json")), many = dir.appending(path: "music/Many"), one = NSLock(); nonisolated(unsafe) var heard: [String] = []
+            d.look = { _, _ in Look(hue: 0, light: 0.5, small: Data()) }; d.hear = { u, _ in one.withLock { heard.append(u.path) }; try? await Task.sleep(for: .seconds(0.3)); return Heard(bpm: 99, key: 3) }
+            d.add([music.appending(path: "Open")]); await d.done(); heard = []
+            for i in 0..<16 { try song("Many/\(i)/1.wav") }
+            d.add([many]); while one.withLock({ heard.isEmpty }) { try await Task.sleep(for: .seconds(0.02)) }
+            d.playing = ["/other/song.flac"]; try await Task.sleep(for: .seconds(0.1))
+            check(d.doing != nil, "what the library is busy with stays there when music starts")
+            d.playing = nil; await d.done(); check(heard.count == 16 && d.parts.count == 17, "and no song is heard twice: 16 in \(heard.count)")
+            try fm.removeItem(at: many)
+        }
+
         // A damaged index is out of the way, and then there is no room for the new one.
         signal(SIGXFSZ, SIG_IGN)
         for closing in [false, true] {

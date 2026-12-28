@@ -349,7 +349,7 @@ private final class First<T>: @unchecked Sendable {
         folders = kept.folders
         if again { for k in kept.songs.keys { kept.songs[k]?.changed = -1 } }   // songs that can't be reached now stay as they are, and so do their covers' colours
         let before = work
-        before?.cancel(); filling?.cancel()   // it starts again after this
+        before?.cancel(); filling?.cancel(); looked = false   // it starts again after this
         work = Task { await before?.value; if !Task.isCancelled { await look() } }
     }
 
