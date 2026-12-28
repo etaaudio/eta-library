@@ -196,7 +196,7 @@ static void genre(tags *t, const char *s)   /* "(17)Rock", "(17)", "17" or "Rock
     if (v) set(&t->genre, v, strlen(v));
 }
 
-/* A text frame as UTF-8: enc 0 Latin-1, 1 UTF-16 with a mark, 2 UTF-16BE, 3 UTF-8. The first of several values. */
+/* A text frame as UTF-8: enc 0 Latin-1, 1 UTF-16 with a mark, 2 UTF-16BE, 3 UTF-8, 4 UTF-16LE (WMA: its first letter is no mark). The first of several values. */
 static char *text(const uint8_t *b, size_t n, int enc)
 {
     char *o = malloc(3 * n + 1), *p = o;
@@ -204,7 +204,7 @@ static char *text(const uint8_t *b, size_t n, int enc)
     if (enc == 3) { size_t l = 0; while (l < n && b[l]) l++; memcpy(o, b, l); o[l] = 0; return o; }
     bool big = enc == 2;
     if (enc == 1 && n >= 2 && (b[0] | b[1] << 8) != 0xFEFF && b[0] == 0xFE) big = true;
-    size_t i = enc == 1 && n >= 2 && ((b[0] == 0xFF && b[1] == 0xFE) || (b[0] == 0xFE && b[1] == 0xFF)) ? 2 : 0;
+    size_t i = n >= 2 && (((enc == 1 || enc == 4) && b[0] == 0xFF && b[1] == 0xFE) || (enc == 1 && b[0] == 0xFE && b[1] == 0xFF)) ? 2 : 0;
     for (size_t w = enc ? 2 : 1; i + w <= n; i += w) {
         uint32_t c = !enc ? b[i] : big ? (uint32_t)(b[i] << 8 | b[i + 1]) : (uint32_t)(b[i] | b[i + 1] << 8);
         if (!c) break;
@@ -490,7 +490,7 @@ static void asf_entry(source *f, const char *name, int type, int64_t at, uint64_
     for (size_t k = 0; k < sizeof AS / sizeof *AS; k++) if (!_stricmp(name, AS[k].name)) {
         uint8_t *b = n && n <= 65536 ? part(f, at, n) : NULL;
         char num[24], *v = NULL;
-        if (b && type == 0) v = text(b, (size_t)n, 1);
+        if (b && type == 0) v = text(b, (size_t)n, 4);
         else if (b && type >= 3 && type <= 5) { snprintf(num, sizeof num, "%llu", (unsigned long long)le(b, n > 8 ? 8 : (int)n)); v = strdup(num); }
         if (v && !strcmp(AS[k].as, "GENRE")) genre(t, v);
         else if (v) {
@@ -540,7 +540,7 @@ static void asf_objects(source *f, int64_t at, int64_t end, bool deep, bool pic,
                 int type = (int)le(e + (lib ? 6 : 0), 2);
                 uint64_t n = lib ? le(e + 8, 4) : le(e + 2, 2);
                 if (n > (uint64_t)(to - v)) break;
-                char *s = text(w, 78, 1);
+                char *s = text(w, 78, 4);
                 if (s) asf_entry(f, s, type, v, n, pic, t);
                 free(s);
                 a = v + (int64_t)n;
