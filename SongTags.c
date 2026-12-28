@@ -361,6 +361,8 @@ static bool dsf(source *f, bool pic, tags *t)
 
 /* ---- MP3 ---- */
 
+static int average(int64_t bytes, double seconds) { double k = (double)bytes * 8 / seconds / 1000; return k > 0 && k < 1e6 ? (int)(k + .5) : 0; }
+
 static bool mp3(source *f, bool pic, tags *t)
 {
     strcpy(t->f.kind, "MP3");
@@ -382,6 +384,7 @@ static bool mp3(source *f, bool pic, tags *t)
         size_t x = i + 4 + (v == 3 ? (mono ? 17 : 32) : mono ? 9 : 17);
         if (x + 12 <= n && (!memcmp(b + x, "Xing", 4) || !memcmp(b + x, "Info", 4)) && b[x + 7] & 1) t->seconds = (double)be(b + x + 8, 4) * per / rate;
         else if (!seek64(f->f, 0, SEEK_END)) t->seconds = (double)(tell64(f->f) - at - (int64_t)i) * 8 / (kbps * 1000.0);
+        if (t->seconds > 0 && !seek64(f->f, 0, SEEK_END)) t->kbps = average(tell64(f->f) - at - (int64_t)i, t->seconds);
         ok = true;
     }
     free(b);
@@ -458,6 +461,7 @@ static bool m4a(source *f, bool pic, tags *t)
             uint8_t *b = part(f, at + head, len - (uint64_t)head);
             if (b) boxes(b, (size_t)len - (size_t)head, 0, pic, t);
             free(b);
+            if (!t->f.bits && t->seconds > 0 && !seek64(f->f, 0, SEEK_END)) t->kbps = average(tell64(f->f) - (int64_t)len, t->seconds);   /* the picture is in this box, too */
             return t->f.rate > 0;
         }
         at += (int64_t)len;
