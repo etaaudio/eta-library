@@ -519,6 +519,7 @@ static void asf_objects(source *f, int64_t at, int64_t end, bool deep, bool pic,
             if (!rate || rate > 1000000) continue;
             strcpy(t->f.kind, "WMA");
             t->f.rate = (int)rate; t->f.channels = (int)le(b + 56, 2); t->f.bits = le(b + 54, 2) == 0x163 ? (int)le(b + 68, 2) : 0;   /* WMA Lossless has bits */
+            if (!t->f.bits) t->kbps = (int)((le(b + 62, 4) + 62) / 125 % 100000);
         } else if (is_guid(h, "\x33\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C")) {   /* title and artist */
             if (to - in < 10 || !get(f, in, b, 10)) continue;
             int64_t a = in + 10, n = (int64_t)le(b, 2), m = (int64_t)le(b + 2, 2);

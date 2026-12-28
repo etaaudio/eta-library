@@ -177,7 +177,7 @@ static void test_tags(void)
     }
     f = m4a_file(); assert(read_it(&f, "m4a", false, &t) && !strcmp(t.title, "Hello") && t.seconds == 61.5 && t.f.bits == 24 && t.f.rate == 192000 && !strcmp(t.f.kind, "ALAC")); eta_tags_free(&t);
     f = wma_file(); assert(read_it(&f, "wma", true, &t) && !strcmp(t.title, "So What") && !strcmp(t.artist, "Miles") && !strcmp(t.album, "Kind of Blue") && !strcmp(t.album_artist, "Miles Davis") && !strcmp(t.genre, "Jazz"));
-    assert(t.year == 1959 && t.track == 7 && fabs(t.seconds - 120) < 1e-9 && t.npic == 4 && t.front && !memcmp(t.pic, "\xFF\xD8\xFF\xE0", 4));
+    assert(t.year == 1959 && t.track == 7 && t.kbps == 128 && fabs(t.seconds - 120) < 1e-9 && t.npic == 4 && t.front && !memcmp(t.pic, "\xFF\xD8\xFF\xE0", 4));
     eta_sound_label(t.f, l, sizeof l); assert(!strcmp(l, "WMA 44.1 kHz")); eta_tags_free(&t);
     buf all[] = { flac_file(), dsf_file(), wav_file(), m4a_file(), wma_file() };
     static const char *const EXT[] = { "flac", "dsf", "wav", "m4a", "wma", "mp3", "dff", "aiff" };
