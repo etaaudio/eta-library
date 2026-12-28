@@ -77,7 +77,7 @@ shelf|tempo|Liege & Lief|No tempo
 shelf|key|Homogenic|8A
 shelf|key|Liege & Lief|No key
 shelf|genre|Discovery|House
-shelf|format|Moon Safari|Other
+shelf|format|Moon Safari|MP3
 shelf|format|Kind of Blue|96 kHz
 shelf|both|Kind of Blue|Jazz · 96 kHz
 shelf|artist|Homogenic|B

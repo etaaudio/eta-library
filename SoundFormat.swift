@@ -20,7 +20,7 @@ struct SoundFormat: Codable, Hashable {
     /// "DSD256", "96 kHz / 24-bit" or "AAC 44.1 kHz".
     var label: String { text(eta_sound_label) }
 
-    /// Where it stands in the library, by its sample rate: "DSD256", "96 kHz", and "Other" for MP3 and the like; empty: not known.
+    /// Where it stands in the library, by its sample rate: "DSD256", "96 kHz", and "MP3" or "AAC" for those; empty: not known.
     var section: String { text(eta_sound_section) }
 
     /// What `format:` calls it: "DSD256" and the like, "Hi-Res" for lossless above 48 kHz or 16 bits, "CD", "Other"; empty: not known.

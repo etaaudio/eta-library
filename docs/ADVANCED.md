@@ -35,9 +35,9 @@ This app plays through macOS, so not bit-perfect.
 
 The glass bar below the covers is the whole library. By color it runs round the color wheel, then from white to black; by tempo from slow to fast, by key round the Camelot wheel. By genre and by format one stands after the other. Each album has the same share, so the bar is always full, and a color, a genre or a sample rate is as long as the part of your albums that have it. The bubble is where you are: drag it or scroll on the bar, and the covers follow.
 Click the bar to go there. Drag beside the bubble to show only those albums: it stretches over them. Drag beside it again, or click ✕, to show all of them.
-By genre, format, artist and decade, the section you are in stands large above the covers, and the names of the sections stand along the bar: click one to go to its first album. Where there isn't room for all, the largest sections keep theirs, and the one you are in always shows.
+By genre, format, artist and decade, the section you are in stands large above the covers, and the names of the sections stand along the bar: click one to go to its first album. Where there isn't room for all, the largest sections keep theirs, and the one you are in always shows. By tempo and by key, the album's own stands large there.
 In every order but Color, the 10 BPM, key, genre, format, letter or decade you are in is lit, and the bubble is as long as it: drag it to go through them. By tempo and by key, each album has the color of its key on the Camelot wheel, grey without one; by genre, the covers of each genre run through their colors; by format, also within genres, each part has the color of its sample rate.
-Below a cover, one drop is the color of its sample rate and the other that of the cover: 44.1 kHz red, 48 orange, 88.2 yellow, 96 green, 176.4 light blue, 192 blue, 352.8 magenta, 384 purple, 705.6 and 768 pale pink, DSD white. MP3 and the like have none. By tempo and by key there is also one for the key, with its Camelot number.
+Below a cover are only its name and artist. Its format, genre, tempo, color and year are on the album's own page, where one drop is the color of its sample rate and the other that of the cover: 44.1 kHz red, 48 orange, 88.2 yellow, 96 green, 176.4 light blue, 192 blue, 352.8 magenta, 384 purple, 705.6 and 768 pale pink, DSD white. MP3 and the like have none. By tempo and by key there is also one for the key, with its Camelot number.
 Scrolling over the covers goes faster once you have passed 20 albums in one go, up to ten times. Rest for half a second or turn back, and it goes album by album again.
 The bar keeps its colors while you scroll. The window takes the color of a cover once you stop there.
 
@@ -61,14 +61,14 @@ Fields narrow it down: `artist:"miles davis"` `title:` `album:` `genre:` `compos
 `color:blue` (red, orange, yellow, green, cyan, blue, purple, pink, white, grey, black) `cover:hat` `format:dsd` (`dsd256`, `hi-res`, `cd`, a sample rate such as `44.1`, or a file type such as `flac`; `format:` alone lists yours).
 
 A sample rate is exact: `format:48` doesn't find 384 kHz. `format:44.1`, `44.1k`, `44.1khz` and `44.1 kHz` are the same, and so is `44`, as `88` is 88.2 and `176` is 176.4.
-MP3 and AAC count too, though the Format order has them under "Other": `format:44.1 format:flac` leaves them out. DSD goes by its own names, such as `dsd64`.
+MP3 and AAC count too, though the Format order has them under their own names: `format:44.1 format:flac` leaves them out. DSD goes by its own names, such as `dsd64`.
 Without `format:`, a number is a word like any other, for titles and years; the search bubble then suggests the sample rate, if your library has it.
 
 A color, with `color:` or without, finds blue covers first, then albums with "blue" in any tag or file name.
 
 `color:` alone shows a color wheel: drag the drop, and the albums below follow. Let go, and it rests on the nearest color your covers have. White, grey and black stand below it. Click the color's name to keep it and search on.
 
-`SearchBubble.swift` is the same search for a player's bar. It suggests filters while you type and lists what your library has for each,
+`SearchBubble.swift` is the same search for a player's bar: `SearchBar` is a looking glass that grows into the field and stays as wide as the filter, and `SearchBubble` goes below it. It suggests filters while you type and lists what your library has for each,
 the most albums first, and adds what it finds to a playlist. An album is one line; a song stands alone when no other song of its album fits.
 
 When nothing fits as it is written, words may have a letter wrong, missing or too many: one from 5 letters, two from 8.

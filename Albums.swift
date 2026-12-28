@@ -417,7 +417,7 @@ enum Order: String, CaseIterable, Identifiable {
     var shelved: Bool { self != .colour }
     var rated: Bool { self == .format || self == .both }   // in the colours of the sample rates
     var keyed: Bool { self == .tempo || self == .key }   // the two halves of Tempo, both in the colours of the keys
-    var named: Bool { !keyed && self != .colour }   // the section you are in stands large above the covers, and the names of all along the bar
+    var named: Bool { !keyed && self != .colour }   // the section you are in stands large above the covers, and the names of all are along the bar
 
     /// The shelf an album stands on.
     func shelf(_ a: Album) -> String {

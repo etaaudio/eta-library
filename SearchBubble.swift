@@ -1,6 +1,67 @@
-// The search as a bubble, for a player's bar: suggests filters while you type, and adds what it finds to a playlist. SPDX-License-Identifier: MIT
+// The search for a player's bar: a looking glass that grows into the field, and what it finds below. Suggests filters while you type, and adds what it finds to a playlist. SPDX-License-Identifier: MIT
 import SwiftUI
 
+/// The looking glass in the bar. Its glass grows into the field while you search, and stays as wide as the filter afterwards: the one place that shows the search.
+struct SearchBar: View {
+    @ObservedObject var library: MusicLibrary
+    @Binding var open: Bool
+    /// How wide it may be: what the bar has left.
+    let room: CGFloat
+    @State private var filter: CGFloat = 0   // how wide the filter is by itself, and its boxes alone
+    @State private var boxed: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    private var fits: Bool { room >= 150 }   // else only the looking glass, marked
+    private var wide: CGFloat { !fits ? 0 : open ? min(room, 380) : library.query.isEmpty ? 0 : min(room, 300, filter + 62) }   // 62: the looking glass and the ✕
+
+    var body: some View {
+        let (boxes, text) = Search.boxes(library.query), head = String(library.query.dropLast(text.count)), on = !library.query.isEmpty
+        HStack(spacing: 8) {
+            Button { open.toggle() } label: { Image(systemName: "magnifyingglass").foregroundStyle(on && !fits ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary)).frame(width: 28, height: 28).contentShape(Rectangle()) }
+                .keyboardShortcut("f").help("Search your music (⌘F)").accessibilityLabel(on ? "Search: \(Search.shown(library.query))" : "Search")
+            if wide > 0 {
+                if open {
+                    if !boxes.isEmpty { ScrollView(.horizontal) { HStack(spacing: 8) { SearchBoxes(library: library) } }.defaultScrollAnchor(.trailing).frame(width: max(0, min(boxed, wide - 160))) }   // some room to type stays
+                    TextField("Search", text: Binding { text } set: { library.query = head + $0 }, prompt: Text(boxes.isEmpty ? "Songs, artists, colors…" : "")).textFieldStyle(.plain)
+                        .onKeyPress(characters: ["\u{7f}", "\u{8}"]) { _ in if !text.isEmpty || boxes.isEmpty { return .ignored }; library.query = boxes.dropLast().joined(); return .handled }
+                        .onExitCommand { open = false }.background { Typed() }
+                } else {
+                    ScrollView(.horizontal) { HStack(spacing: 8) { said }.frame(height: 28) }
+                }
+                if on { Button { library.query = "" } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(.secondary).help("Clear Search").accessibilityLabel("Clear Search").padding(.trailing, 8) }
+            }
+        }
+        .scrollIndicators(.never).buttonStyle(.plain).frame(width: max(wide, 28), height: 28, alignment: .leading)
+        .background { if #unavailable(macOS 26), wide > 0 { Capsule().fill(.primary.opacity(0.08)) } }   // the bar has no glass there
+        .background { HStack(spacing: 8) { said }.fixedSize().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { filter = $0 }.hidden() }
+        .background { HStack(spacing: 8) { SearchBoxes(library: library) }.fixedSize().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { boxed = $0 }.hidden() }
+        .animation(still ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.28), value: wide)
+    }
+
+    /// The filters and the words, when nobody types.
+    @ViewBuilder private var said: some View {
+        let text = Search.boxes(library.query).text
+        SearchBoxes(library: library)
+        if !text.isEmpty { Button { open = true } label: { Text(text).lineLimit(1).frame(maxHeight: .infinity).contentShape(Rectangle()) }.help("Search your music (⌘F)").accessibilityHidden(true) }
+    }
+}
+
+/// Gives the field it is behind the keyboard, once: in a window's bar, SwiftUI's own focus does nothing.
+private struct Typed: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async {
+            var up = v.superview, field: NSTextField?
+            func find(_ v: NSView) -> NSTextField? { (v as? NSTextField).flatMap { $0.isEditable ? $0 : nil } ?? v.subviews.lazy.compactMap(find).first }
+            while field == nil, let u = up { field = find(u); up = u.superview }
+            if let field { v.window?.makeFirstResponder(field); field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0) }
+        }
+        return v
+    }
+    func updateNSView(_ v: NSView, context: Context) {}
+}
+
+/// What the search finds, below its field in the bar.
 struct SearchBubble: View {
     @ObservedObject var library: MusicLibrary
     /// Is this song on the playlist already?
@@ -14,7 +75,6 @@ struct SearchBubble: View {
     @State private var tint: Look?   // the leading colour, on the bubble's glass
     @State private var tall: CGFloat = 0
     @State private var hue: Search.Hint?   // the colour the drop on the wheel is at; in the search once it is kept
-    @FocusState private var typing: Bool
     @Environment(\.accessibilityReduceMotion) private var still
     /// How tall the results are: a lazy list only knows it for what it has shown.
     private var lines: CGFloat { let s = [found.covers, found.albums, found.songs].filter { !$0.isEmpty }; return CGFloat(s.map(\.count).reduce(0, +) * 50 + s.count * 30) }
@@ -24,7 +84,6 @@ struct SearchBubble: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            field
             if wheel { ColourWheel(colours: hints, at: $hue, keep: keep) } else if !hints.isEmpty {
                 ScrollView { VStack(spacing: 0) { ForEach(hints, id: \.query) { hint($0) } }.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 } }.frame(height: min(tall, 380))
             }
@@ -41,9 +100,9 @@ struct SearchBubble: View {
                 Text("Nothing found").foregroundStyle(.secondary).padding(.horizontal, 14)
             }
         }
-        .buttonStyle(.plain).padding(16).frame(width: 420)
+        .buttonStyle(.plain).padding(16).frame(width: 380)
         .background { (tint?.ink ?? .clear).opacity(0.35).ignoresSafeArea().animation(still ? nil : .easeInOut(duration: 0.3), value: tint) }   // its arrow too
-        .onAppear { look(); typing = true }
+        .onAppear { look() }
         .onChange(of: library.query) { hue = nil; look() }
         .onChange(of: hue) { look() }
         .onChange(of: library.albums) { look() }
@@ -54,7 +113,7 @@ struct SearchBubble: View {
         hints = Search.hints(library.query, library.albums, words: library.words); tint = hue?.look ?? Search.tint(library.query, hints)
         if let h = hue { hue = hints.first { $0.label == h.label } }   // its number, while the library grows
     }
-    private func keep() { if let hue { library.query = hue.query; typing = true } }
+    private func keep() { if let hue { library.query = hue.query } }
 
     /// How much was found, and all of it for the playlist.
     private var footer: some View {
@@ -69,23 +128,9 @@ struct SearchBubble: View {
         }
     }
 
-    /// The magnifying glass, the filters in boxes, and the rest to type in.
-    private var field: some View {
-        let (boxes, text) = Search.boxes(library.query), head = String(library.query.dropLast(text.count))
-        return HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.title2.weight(.semibold))
-            SearchBoxes(library: library) { typing = true }
-            TextField("Search", text: Binding { text } set: { library.query = head + $0 }, prompt: Text(boxes.isEmpty ? "Songs, artists, colors…" : "")).textFieldStyle(.plain).font(.title3).focused($typing).onSubmit(keep)
-                .onKeyPress(characters: ["\u{7f}", "\u{8}"]) { _ in if !text.isEmpty || boxes.isEmpty { return .ignored }; library.query = boxes.dropLast().joined(); return .handled }
-            if !library.query.isEmpty {
-                Button { library.query = ""; typing = true } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(.secondary).accessibilityLabel("Clear Search")
-            }
-        }.padding(.horizontal, 14).frame(height: 40).background(.primary.opacity(0.08), in: Capsule())
-    }
-
     /// A filter with what it does, or one of its values with the number of albums.
     private func hint(_ h: Search.Hint) -> some View {
-        Button { library.query = h.query; typing = true } label: {
+        Button { library.query = h.query } label: {
             HStack(spacing: 14) {
                 Group {
                     if let l = h.look { Circle().fill(l.ink).overlay { Circle().strokeBorder(.primary.opacity(0.25)) }.frame(width: 16, height: 16) }
@@ -129,34 +174,16 @@ struct SearchBubble: View {
 /// The filters of the search in boxes; a click takes one away.
 private struct SearchBoxes: View {
     @ObservedObject var library: MusicLibrary
-    var then: () -> Void = {}
 
     var body: some View {
         let (boxes, text) = Search.boxes(library.query)
         ForEach(Array(boxes.enumerated()), id: \.offset) { i, b in
-            Button { library.query = boxes.enumerated().filter { $0.offset != i }.map(\.element).joined() + text; then() } label: {
+            Button { library.query = boxes.enumerated().filter { $0.offset != i }.map(\.element).joined() + text } label: {
                 HStack(spacing: 6) {
                     if let c = Look.names.firstIndex(where: { ["color:\($0)", "colour:\($0)"].contains(Search.shown(b).lowercased()) }) { Circle().fill(Look.samples[c].ink).frame(width: 12, height: 12); Text(Look.samples[c].name) } else { Text(Search.shown(b)) }
                 }.lineLimit(1).padding(.horizontal, 8).frame(height: 26).background(.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
             }.help("Remove").accessibilityLabel("Remove \(b)")
         }
-    }
-}
-
-/// The bubble's field, which stays over the covers while something is searched for. A click goes on with the search in the bubble.
-struct SearchField: View {
-    @ObservedObject var library: MusicLibrary
-    let open: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.title2.weight(.semibold)).accessibilityHidden(true)
-            SearchBoxes(library: library)
-            Button(action: open) { Text(Search.boxes(library.query).text).font(.title3).lineLimit(1).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle()) }
-                .help("Search your music (⌘F)").accessibilityLabel("Search: \(Search.shown(library.query))")
-            Button { library.query = "" } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(.secondary).help("Clear Search").accessibilityLabel("Clear Search")
-        }
-        .buttonStyle(.plain).padding(.horizontal, 14).frame(width: 388, height: 40).background(.regularMaterial, in: Capsule())
     }
 }
 
@@ -215,7 +242,7 @@ private struct ColourWheel: View {
             if !plain.isEmpty { HStack(spacing: 16) { ForEach(plain, id: \.label) { pick($0) } }.padding(.horizontal, 14).frame(height: 40).background(.primary.opacity(0.08), in: Capsule()) }
             Spacer()
             Button(action: keep) { HStack(spacing: 9) { if let at { bead(at, 14) }; Text(says).fontWeight(.semibold).monospacedDigit() }.padding(.horizontal, 16).frame(height: 40).background(.primary.opacity(0.08), in: Capsule()).contentShape(Capsule()) }
-                .disabled(at == nil).help("Keep this color and add another search word")
+                .keyboardShortcut(.defaultAction).disabled(at == nil).help("Keep this color and add another search word")
         }
     }
 
