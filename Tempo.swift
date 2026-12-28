@@ -8,10 +8,10 @@ struct Heard: Sendable { var bpm: Double?, key: Int? }   // the key as in Librar
 enum Tempo {
     static let rate = 22050.0, hop = 256, size = 1024
 
-    /// Beats per minute and key from a minute of the song, each nil if it isn't clear. Nil: a file macOS can't decode (DSD).
+    /// Beats per minute and key from a minute of the song, each nil if it isn't clear. Nil: a file macOS can't decode (DSD, WMA).
     /// Like all such guesses it can be half or double what a listener would tap.
     static func hear(_ url: URL, seconds: Double) async -> Heard? {
-        if !["dsf", "dff"].contains(url.pathExtension.lowercased()) { await onThread { fetch(url, seconds: seconds) } }
+        if !["dsf", "dff", "wma"].contains(url.pathExtension.lowercased()) { await onThread { fetch(url, seconds: seconds) } }
         let asset = AVURLAsset(url: url)
         guard let track = try? await asset.loadTracks(withMediaType: .audio).first else { return nil }
         return await onThread { samples(asset, track, seconds: seconds).map { Heard(bpm: of($0), key: key($0)) } }

@@ -1,4 +1,4 @@
-/* A music file's tags, length, format and cover, from its own bytes: FLAC, WAV, AIFF, DSF, DFF, MP3 and M4A. Part of LibraryCore.c.
+/* A music file's tags, length, format and cover, from its own bytes: FLAC, WAV, AIFF, DSF, DFF, MP3, M4A and WMA. Part of LibraryCore.c.
  * Every size in a file is checked against what was read, as files come from anywhere. SPDX-License-Identifier: MIT */
 #ifdef _WIN32
 #define seek64 _fseeki64
@@ -469,6 +469,94 @@ static bool m4a(source *f, bool pic, tags *t)
     return false;
 }
 
+/* ---- WMA (ASF): objects of a GUID, a size and what is in them; numbers are little-endian, text is UTF-16 ---- */
+
+static bool is_guid(const uint8_t *b, const char *g) { return !memcmp(b, g, 16); }
+static int64_t least64(int64_t a, int64_t b) { return a < b ? a : b; }
+
+/* One entry: type 0 text, 1 bytes, 2 yes or no, 3 to 5 numbers of 4, 8 and 2 bytes. */
+static void asf_entry(source *f, const char *name, int type, int64_t at, uint64_t n, bool pic, tags *t)
+{
+    static const struct { const char *name, *as; } AS[] = { { "WM/AlbumTitle", "ALBUM" }, { "WM/AlbumArtist", "ALBUMARTIST" }, { "WM/Composer", "COMPOSER" }, { "WM/Year", "DATE" }, { "WM/OriginalReleaseYear", "ORIGINALYEAR" },
+        { "WM/OriginalReleaseTime", "ORIGINALDATE" }, { "WM/TrackNumber", "TRACKNUMBER" }, { "WM/BeatsPerMinute", "BPM" }, { "Title", "TITLE" }, { "Author", "ARTIST" }, { "WM/Genre", "GENRE" } };
+    if (!_stricmp(name, "WM/Picture")) {
+        uint8_t *b = pic && type == 1 && n > 9 ? part(f, at, n) : NULL;
+        size_t i = 5;
+        for (int k = 0; b && k < 2; k++, i += 2) while (i + 2 <= n && (b[i] || b[i + 1])) i += 2;   /* its type and a remark */
+        if (b && i < n && le(b + 1, 4) <= n - i) picture(t, b + i, (size_t)le(b + 1, 4), b[0] == 3);
+        free(b);
+        return;
+    }
+    for (size_t k = 0; k < sizeof AS / sizeof *AS; k++) if (!_stricmp(name, AS[k].name)) {
+        uint8_t *b = n && n <= 65536 ? part(f, at, n) : NULL;
+        char num[24], *v = NULL;
+        if (b && type == 0) v = text(b, (size_t)n, 1);
+        else if (b && type >= 3 && type <= 5) { snprintf(num, sizeof num, "%llu", (unsigned long long)le(b, n > 8 ? 8 : (int)n)); v = strdup(num); }
+        if (v && !strcmp(AS[k].as, "GENRE")) genre(t, v);
+        else if (v) {
+            size_t a = strlen(AS[k].as), l = strlen(v);
+            char *c = malloc(a + l + 2);
+            if (c) { memcpy(c, AS[k].as, a); c[a] = '='; memcpy(c + a + 1, v, l + 1); comment(t, c, a + 1 + l); free(c); }
+        }
+        free(v); free(b);
+        return;
+    }
+}
+/* The objects from at to end. deep: within the extension. */
+static void asf_objects(source *f, int64_t at, int64_t end, bool deep, bool pic, tags *t)
+{
+    uint8_t h[24], b[80];
+    for (int many = 0; many < 1000 && end - at >= 24 && get(f, at, h, 24); many++) {
+        uint64_t size = le(h + 16, 8);
+        if (size < 24 || size > (uint64_t)(end - at)) return;
+        int64_t in = at + 24, to = at + (int64_t)size;
+        at = to;
+        if (is_guid(h, "\xA1\xDC\xAB\x8C\x47\xA9\xCF\x11\x8E\xE4\x00\xC0\x0C\x20\x53\x65")) {   /* the file */
+            if (to - in >= 64 && get(f, in, b, 64)) { t->seconds = (double)le(b + 40, 8) / 1e7 - (double)le(b + 56, 8) / 1e3; if (!(t->seconds > 0 && t->seconds < 1e7)) t->seconds = 0; }
+        } else if (is_guid(h, "\x91\x07\xDC\xB7\xB7\xA9\xCF\x11\x8E\xE6\x00\xC0\x0C\x20\x53\x65")) {   /* a stream: the sound */
+            if (to - in < 70 || !get(f, in, b, 70) || !is_guid(b, "\x40\x9E\x69\xF8\x4D\x5B\xCF\x11\xA8\xFD\x00\x80\x5F\x5C\x44\x2B") || t->f.rate) continue;
+            uint64_t rate = le(b + 58, 4);
+            if (!rate || rate > 1000000) continue;
+            strcpy(t->f.kind, "WMA");
+            t->f.rate = (int)rate; t->f.channels = (int)le(b + 56, 2); t->f.bits = le(b + 54, 2) == 0x163 ? (int)le(b + 68, 2) : 0;   /* WMA Lossless has bits */
+            if (!t->f.bits) t->kbps = (int)((le(b + 62, 4) + 62) / 125 % 100000);
+        } else if (is_guid(h, "\x33\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C")) {   /* title and artist */
+            if (to - in < 10 || !get(f, in, b, 10)) continue;
+            int64_t a = in + 10, n = (int64_t)le(b, 2), m = (int64_t)le(b + 2, 2);
+            if (n + m > to - a) continue;
+            asf_entry(f, "Title", 0, a, (uint64_t)n, pic, t);
+            asf_entry(f, "Author", 0, a + n, (uint64_t)m, pic, t);
+        } else if (!deep && is_guid(h, "\xB5\x03\xBF\x5F\x2E\xA9\xCF\x11\x8E\xE3\x00\xC0\x0C\x20\x53\x65")) {   /* the extension: more objects */
+            if (to - in > 22) asf_objects(f, in + 22, to, true, pic, t);
+        } else {   /* names and values; in the library (big pictures) also the language and the stream */
+            bool lib = is_guid(h, "\xEA\xCB\xF8\xC5\xAF\x5B\x77\x48\x84\x67\xAA\x8C\x44\xFA\x4C\xCA");
+            if ((!lib && !is_guid(h, "\x40\xA4\xD0\xD2\x07\xE3\xD2\x11\x97\xF0\x00\xA0\xC9\x5E\xA8\x50")) || !get(f, in, b, 2)) continue;
+            int64_t a = in + 2;
+            for (int k = (int)le(b, 2); k > 0; k--) {
+                uint8_t e[12], w[80] = { 0 };
+                if (!get(f, a, e, lib ? 12 : 2)) break;
+                int64_t l = (int64_t)le(e + (lib ? 4 : 0), 2), name = a + (lib ? 12 : 2), v = name + l + (lib ? 0 : 4);
+                if (v > to || !get(f, name, w, (size_t)least64(l, 78)) || (!lib && !get(f, name + l, e, 4))) break;
+                int type = (int)le(e + (lib ? 6 : 0), 2);
+                uint64_t n = lib ? le(e + 8, 4) : le(e + 2, 2);
+                if (n > (uint64_t)(to - v)) break;
+                char *s = text(w, 78, 1);
+                if (s) asf_entry(f, s, type, v, n, pic, t);
+                free(s);
+                a = v + (int64_t)n;
+            }
+        }
+    }
+}
+static bool wma(source *f, bool pic, tags *t)
+{
+    uint8_t h[30];
+    if (!get(f, 0, h, 30) || !is_guid(h, "\x30\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C")) return false;
+    uint64_t size = le(h + 16, 8);
+    asf_objects(f, 30, size < (uint64_t)1 << 40 ? (int64_t)size : (int64_t)1 << 40, false, pic, t);
+    return t->f.rate > 0;
+}
+
 static bool read_as(source *f, const char *ext, bool pic, tags *t)
 {
     uint8_t h[4];
@@ -484,6 +572,7 @@ static bool read_as(source *f, const char *ext, bool pic, tags *t)
     if (!strcmp(ext, "dsf")) return dsf(f, pic, t);
     if (!strcmp(ext, "mp3")) return mp3(f, pic, t);
     if (!strcmp(ext, "m4a") || !strcmp(ext, "alac")) return m4a(f, pic, t);
+    if (!strcmp(ext, "wma")) return wma(f, pic, t);
     return chunks(f, pic, t);
 }
 bool eta_tags_read(FILE *file, const char *ext, bool pic, tags *t)
