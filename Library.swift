@@ -167,7 +167,7 @@ private final class First<T>: @unchecked Sendable {
     private var home: [Album.ID: Album.ID] = [:]
     private var listing: Task<Void, Never>?
     @Published private(set) var doing: String?   // what it is busy with
-    @Published private(set) var missing: [String] = []   // folders that can't be read now: a NAS that is off
+    @Published private(set) var missing: [String] = []   // what can't be read now: a folder on a NAS that is off, or only a folder in it without permission
     @Published private(set) var folders: [String] = []
 
     var patience = 30.0   // seconds until a file counts as hung; a sleeping NAS disk needs about 15
@@ -304,9 +304,10 @@ private final class First<T>: @unchecked Sendable {
     }
     private var kept = Kept(), saved = Kept()
     private let file: URL
-    private var copy: URL { file.deletingPathExtension().appendingPathExtension("before.json") }   // the index as the last version left it, should this one spoil it
+    private nonisolated var copy: URL { file.deletingPathExtension().appendingPathExtension("before.json") }   // the index as the last version left it, should this one spoil it
     private enum Before { case copy, aside }
-    private var before: Before?   // what to do with the file there before the first save: keep it beside the new one, or, if it can't be read, move it out of the way
+    private let writing = NSLock()
+    private nonisolated(unsafe) var before: Before?, newest = 0   // guarded by `writing`: what to do with the file there before the first save (keep it beside the new one, or, if it can't be read, move it out of the way), and the number of the save that is in the file
     private var work: Task<Void, Never>?, shown = Date.distantPast
 
     /// What was found before shows at once and is taken to be right. Only after `wait`, with the player long open, are the
@@ -446,37 +447,37 @@ private final class First<T>: @unchecked Sendable {
     private func lookThrough() async {
         let old = kept.dates ?? [:], every = kept.dates == nil, had = kept.looks
         var dates: [String: Double] = [:], listed: Set<String> = []
-        var gone: [String] = [], unlisted: [String] = [], found: Set<String> = []
+        var gone: [String] = [], found: Set<String> = []   // gone: music folders that are away, and folders in the others that can't be listed
         for d in kept.folders.filter({ old[$0] == nil }) + kept.folders.filter({ old[$0] != nil }) {   // what was just added first
             do {
                 let f = try await read(d)
                 found.formUnion(f.files); listed.formUnion(f.listed); dates.merge(f.dates) { $1 }
-                if !f.unlisted.isEmpty { gone.append(d); unlisted += f.unlisted }
+                gone += f.unlisted.sorted()
                 if !f.listed.isEmpty { await show() }   // the next folder can take long: a NAS that is off
             } catch {
                 if Task.isCancelled { return }
-                gone.append(d); unlisted.append(d)
-                dates.merge(old.filter { $0.key == d || Self.inside($0.key, d) }) { $1 }
+                gone.append(d)
             }
         }
+        dates.merge(old.filter { o in gone.contains { o.key == $0 || Self.inside(o.key, $0) } }) { new, _ in new }   // what changes in there meanwhile is seen once it can be read
         missing = gone
         if listed.isEmpty, dates == old { return }   // as it was
         whole = false; failed = []
         let folders = kept.folders
-        kept.songs = kept.songs.filter { s in found.contains(s.key) || unlisted.contains { Self.inside(s.key, $0) } || !folders.contains { Self.inside(s.key, $0) } }   // a NAS that is off keeps its songs
+        kept.songs = kept.songs.filter { s in found.contains(s.key) || gone.contains { Self.inside(s.key, $0) } || !folders.contains { Self.inside(s.key, $0) } }   // a NAS that is off keeps its songs
         kept.dates = kept.dates?.filter { dates[$0.key] != nil }   // with their songs, or a folder that comes back would count as known
 
         let all = await gathered(), songs = kept.songs, ids = await Task.detached { Set(songs.values.map(\.albumID)) }.value
         kept.looks = kept.looks.filter { ids.contains($0.key) }
-        let here = { (a: Album) in !gone.contains { Self.inside(a.songs[0].path, $0) } }
+        let here = { (s: LibrarySong) in !gone.contains { Self.inside(s.path, $0) } }
         // When its folder changed, and with `everyFile`, an album gets another look: its cover may be new, or gone. Not if it was read just now, or its folder was only added again.
-        let again = all.filter { a in here(a) && a.songs.contains { listed.contains($0.folder) && (a.look == nil || had[a.id] != nil && (every || old[$0.folder] != nil)) } }
+        let again = all.filter { a in here(a.songs[0]) && a.songs.contains { listed.contains($0.folder) && (a.look == nil || had[a.id] != nil && (every || old[$0.folder] != nil)) } }
         await each(again, "Finding cover colors", limit: patience, { [look] a in await onThread { let u = a.songs[0].url, l = look(u, nil); return (l, l != nil || FileManager.default.isReadableFile(atPath: u.path)) } }) { a, seen in
             if let (l, read) = seen, read { self.kept.looks[a.id] = l } else { dates[a.songs[0].folder] = -1; self.failed.insert(a.songs[0].folder) }   // it hung, or the NAS went off: next time
         }
 
         // ponytail: three songs speak for an album without tempo tags; all of them if that ever sorts badly.
-        let quiet = all.filter { $0.bpm == nil && here($0) }.flatMap { $0.songs.prefix(3) }.filter { !$0.heard }
+        let quiet = all.filter { $0.bpm == nil }.flatMap { $0.songs.prefix(3) }.filter { !$0.heard && here($0) }
         await each(quiet, "Finding tempos", limit: 4 * patience, { [hear] s in await Self.listen(s, hear) }) { s, heard in   // a minute of a large file, over Wi-Fi
             if let (h, read) = heard, read { self.keep(h, s.path) } else { dates[s.folder] = -1; self.failed.insert(s.folder) }   // it hung, or the NAS went off: next time
         }
@@ -561,38 +562,43 @@ private final class First<T>: @unchecked Sendable {
     private func saveSome() async { if wrote.timeIntervalSinceNow < -30 { await save() } }
     private var wrote = Date.distantPast
 
-    /// One after the other: the first one has to do something with the old file.
+    /// One after the other, so that `saved` is the last one.
     private func save() async {
         let last = saving, t = Task { await last?.value; await write() }
         saving = t
         await t.value
         wrote = Date()
     }
-    private var saving: Task<Void, Never>?
+    private var saving: Task<Void, Never>?, saves = 0
 
-    private nonisolated static func write(_ k: Kept, _ whole: Bool, _ file: URL) throws { try JSONEncoder().encode(Columns(k, whole: whole)).write(to: file, options: .atomic) }
-
-    /// As the player closes: what isn't saved yet, at once. Not before the first save has done something with the old file.
-    private func close() { if before == nil, kept != saved { try? Self.write(kept, whole, file) } }
+    /// As the player closes: what isn't saved yet, at once.
+    private func close() { if kept != saved { saves += 1; try? put(kept, whole, saves) } }
 
     private func write() async {
-        let k = kept, file = file, copy = copy, before = before, whole = whole
-        do {
-            try await Task.detached {
-                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-                switch before {
-                case .copy:   // in one step, so that there always is one
-                    let new = copy.appendingPathExtension("new")
-                    try? FileManager.default.removeItem(at: new)
-                    try FileManager.default.copyItem(at: file, to: new)
-                    if rename(new.path, copy.path) != 0 { throw CocoaError(.fileWriteUnknown) }
-                case .aside: try FileManager.default.moveItem(at: file, to: file.deletingPathExtension().appendingPathExtension("damaged \(Int(Date().timeIntervalSince1970)).json"))
-                case nil: break
-                }
-                try Self.write(k, whole, file)
-            }.value
-            saved = k; self.before = nil
-        } catch { NSLog("ETA Library: can't save the index: \(error.localizedDescription)") }
+        saves += 1
+        let k = kept, whole = whole, n = saves
+        do { try await Task.detached { [self] in try put(k, whole, n) }.value; saved = k } catch { NSLog("ETA Library: can't save the index: \(error.localizedDescription)") }
+    }
+
+    /// Blocks the thread it is on. Closing may overtake a save that is still on its way: of two, the newer one stays in the file.
+    private nonisolated func put(_ k: Kept, _ whole: Bool, _ number: Int) throws {
+        let d = try JSONEncoder().encode(Columns(k, whole: whole))
+        try writing.withLock {
+            if number < newest { return }
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            switch before {
+            case .copy:   // in one step, so that there always is one
+                let new = copy.appendingPathExtension("new")
+                try? FileManager.default.removeItem(at: new)
+                try FileManager.default.copyItem(at: file, to: new)
+                if rename(new.path, copy.path) != 0 { throw CocoaError(.fileWriteUnknown) }
+            case .aside: try FileManager.default.moveItem(at: file, to: file.deletingPathExtension().appendingPathExtension("damaged \(Int(Date().timeIntervalSince1970)).json"))
+            case nil: break
+            }
+            before = nil   // done, even if the disk is too full for the new one
+            try d.write(to: file, options: .atomic)
+            newest = number
+        }
     }
 }
 
