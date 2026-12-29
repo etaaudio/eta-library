@@ -54,11 +54,11 @@ private struct Kept: Codable, Equatable {
     private static func madeUp(albums: Int) -> Kept {
         var k = Kept(folders: ["/Volumes/music"], dates: ["/Volumes/music": 1])
         for a in 0..<albums {
-            let folder = "/Volumes/music/The Artist \(a / 4)/\(1960 + a % 60) - An Album of Björk \(a)"
+            let folder = "/Volumes/music/The Artist \(a / 4)/\(1960 + a % 60) - An Album of Blöma \(a)"
             k.dates![folder] = 780_000_000.123 + Double(a)
             for n in 1...10 {
                 var s = LibrarySong(path: "\(folder)/\(n) - A Song With a Title \(a * n).flac", changed: 780_000_000.456 + Double(a))
-                s.title = "A Song With a Title \(a * n)"; s.artist = "The Artist \(a / 4)"; s.album = "An Album of Björk \(a)"; s.albumArtist = s.artist
+                s.title = "A Song With a Title \(a * n)"; s.artist = "The Artist \(a / 4)"; s.album = "An Album of Blöma \(a)"; s.albumArtist = s.artist
                 s.genre = "Electronic; Jazz"; s.composer = "A Composer"; s.year = 1960 + a % 60; s.track = n; s.seconds = 201.37 + Double(n); s.bpm = Double(80 + a % 90)
                 k.songs[s.path] = s
                 if n == 1 { k.looks[s.albumID] = Look(hue: Double(a % 360) / 360, light: 0.517) }

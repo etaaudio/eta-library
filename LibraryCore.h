@@ -26,7 +26,7 @@ int eta_find_folded(const uint8_t *_Nullable text, size_t n, const uint8_t *_Nul
 bool eta_near(const uint8_t *_Nullable text, size_t n, const uint8_t *_Nullable word, size_t m, int typos);
 
 /* Does what was typed mean this name? Both plain. 0: it is the name, 1: the name begins with it, 2: a word of it does, 3: it is inside, 4: with a letter
- * or two wrong, 5: letters that begin words or follow each other, as "bgees" for "bee gees"; spaces don't count there. -1: no. Under 3 bytes only the name itself. */
+ * or two wrong, 5: letters that begin words or follow each other, as "saveline" for "sol aveline"; spaces don't count there. -1: no. Under 3 bytes only the name itself. */
 int eta_name_fit(const uint8_t *_Nullable name, size_t n, const uint8_t *_Nullable typed, size_t m);
 
 /* For each of `count` words, one after the other in `text` from starts[i] to starts[i + 1]: how many letters it is away from having `word` in it, 3 for
@@ -110,7 +110,7 @@ typedef struct {
 } eta_sortable;
 int eta_compare(int order, const eta_sortable *a, const eta_sortable *b);   /* below 0: a comes first. 0 only for the same id */
 
-const char *eta_filed(const char *artist);          /* a plain name from where it is sorted: "beatles" in "the beatles" */
+const char *eta_filed(const char *artist);          /* a plain name from where it is sorted: "beacons" in "the beacons" */
 void eta_initial(const char *filed, char *out);     /* room for 8. The artist's shelf: "B"; "#" for digits and signs, "" for no name */
 const char *eta_colour(double hue, double light);   /* "Red" to "Pink", "White", "Grey" or "Black"; hue below 0: without colour */
 double eta_place(double hue, double light);   /* a cover's: red first, round the colour wheel; then those without colour (hue below 0), light to dark */
@@ -125,7 +125,7 @@ typedef struct {
 } eta_label;
 void eta_labels(eta_label *all, int n, double length, int here);   /* length: of the bar */
 
-/* A search, plain, cut into its terms: "miles blue", artist:"miles davis" title: album: genre: composer: cover: year:1950-1960 bpm:>140 color:blue format:dsd */
+/* A search, plain, cut into its terms: "odalys blue", artist:"odalys verne" title: album: genre: composer: cover: year:1950-1960 bpm:>140 color:blue format:dsd */
 enum { ETA_WORD, ETA_THING, ETA_SOUND, ETA_TITLE, ETA_ALBUM, ETA_SONG_GENRE, ETA_COMPOSER, ETA_ARTIST, ETA_BPM, ETA_YEAR, ETA_COLOURED, ETA_TERMS = 32 };
 typedef struct {
     int kind;
@@ -137,7 +137,7 @@ int eta_terms(const char *query, eta_term *out);   /* room for ETA_TERMS; how ma
 
 /* Albums that are one: for each of n albums in root[] the number of one of those it belongs together with, the same for all of them, or its own. False: no memory.
  *   The same cover: only of the same artist or with the same title, as a shop's logo on everything must not make one album of it all.
- *   The same album tag: of the same artist, unless their songs say otherwise: two albums called "Weezer" have other songs with the same numbers. For loose songs of several artists the tag is enough.
+ *   The same album tag: of the same artist, unless their songs say otherwise: two albums called "Kaleido" have other songs with the same numbers. For loose songs of several artists the tag is enough.
  *   The same songs, as long: whatever the album is called.
  *   Nearly the same songs of the same artist, nearly as long: also in a box, where the album has a longer name.
  *   Another edition: the same artist, title (eta_without_edition) and songs, whatever the cover and however long: mono and stereo differ by seconds.
@@ -165,21 +165,21 @@ bool eta_together_if(const eta_cover *all, int n, int *root, bool editions);   /
 typedef struct { double gone, last; } eta_momentum;   /* all 0 to begin with */
 double eta_scroll(eta_momentum *m, double albums, double now);   /* how far to go for a scroll of so many albums, `now` in seconds */
 
-/* "kind of blue (legacy edition)" begins with "kind of blue", but "volume 10" not with "volume 1". Both plain. */
+/* "harbour of blue (legacy edition)" begins with "harbour of blue", but "volume 10" not with "volume 1". Both plain. */
 bool eta_begins(const char *longer, const char *shorter);
 
-/* How many bytes of "The Wall (Disc 1)" are left without the disc: 8. All of them if there is none, or nothing else. */
+/* How many bytes of "The Pier (Disc 1)" are left without the disc: 8. All of them if there is none, or nothing else. */
 size_t eta_without_disc(const char *title);
-int eta_disc_number(const char *title);   /* of "The Wall (Disc 1)" 1, of "Quadrophenia, disc two" and "Quadrophenia 2/2 [Mono]" 2, and so of "Volume 2 1982-1984"; 0: none */
+int eta_disc_number(const char *title);   /* of "The Pier (Disc 1)" 1, of "Ultramarine, disc two" and "Ultramarine 2/2 [Mono]" 2, and so of "Volume 2 1982-1984"; 0: none */
 
-/* How many bytes of "Revolver [2009 Mono Remaster]" or "Taxman - Remastered 2009" are left without the edition: 8 and 6. All of them if there is none, or
- * nothing else. "(Live)", "(Disc 1)" and "(Taylor's Version)" are no editions. */
+/* How many bytes of "Undertow [2009 Mono Remaster]" or "Canopy - Remastered 2009" are left without the edition: 8 and 6. All of them if there is none, or
+ * nothing else. "(Live)", "(Disc 1)" and "(Marlow's Version)" are no editions. */
 size_t eta_without_edition(const char *title);
-/* And without "(Live at Leeds)", "(Demos)", "(2018 Mix)": for albums. */
+/* And without "(Live at Dover)", "(Demos)", "(2018 Mix)": for albums. */
 size_t eta_without_take(const char *title);
-/* What a title says of its mastering, to compare: 0 for "Revolver" and "Revolver (Deluxe Edition)", another number for "[2009 Mono Remaster]" and "[2014 Mono Remaster]" each.
+/* What a title says of its mastering, to compare: 0 for "Undertow" and "Undertow (Deluxe Edition)", another number for "[2009 Mono Remaster]" and "[2014 Mono Remaster]" each.
  * ETA_MFSL is in it for "[MFSL]", "[MoFi]" and the like: Mobile Fidelity's.
- * One of ETA_TAKE is in it for a concert or a special mix: "(Live at Leeds)", "(Demos)", "(2018 Mix)". */
+ * One of ETA_TAKE is in it for a concert or a special mix: "(Live at Dover)", "(Demos)", "(2018 Mix)". */
 #define ETA_MFSL 1u
 #define ETA_TAKE 0xFC00u
 uint32_t eta_mastering(const char *title);

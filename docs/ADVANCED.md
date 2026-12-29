@@ -28,7 +28,7 @@ This app plays through macOS, so not bit-perfect.
 *   **Format**: DSD first, DSD1024 to DSD64. Then lossless by sample rate, the highest first: 192 kHz, 96 kHz, 48 kHz and so on. Albums with the same rate stand by file type
     (FLAC, ALAC, WAV, AIFF), then by bits, then by artist and year. MP3 and the like come after that. `format:hi-res` finds lossless above 48 kHz or 16 bits, `format:cd` 44.1 or 48 kHz with 16 bits. An album counts as the format most of its songs have.
 *   **Genre + Format** (double-click Genre or Format): A to Z, and within each genre by format as above.
-*   **Artist**: A to Z, "The Beatles" under B, and each artist's albums from the first to the last.
+*   **Artist**: A to Z, "The Beacons" under B, and each artist's albums from the first to the last.
 *   **Decade**: by when an album first came out, the oldest first, to the day where the tags have it. An original date in the tags (`ORIGINALDATE` or `ORIGINALYEAR`, in ID3 `TDOR` or `TORY`) wins over the file's date,
     so a 2004 remaster of an album from 1977 stands in the 1970s, shows 1977 and is found by `year:1977`. Of several years in an album the earliest counts.
     January 1 counts as the year alone, as many programs write it so. Albums without a year come last. Its sections are decades, "1970s", and by artist letters.
@@ -48,11 +48,11 @@ Dropping an album that is in the library already, its folder or its songs, opens
 
 ## Albums that are one
 
-Albums with the same album tag and artist show as one, whatever their covers; not if their songs have the same numbers but other titles, as on two albums called "Weezer". Albums with the same songs, each as long, are one too, whatever they are called.
-Editions of an album by the same artist are one too, whatever their covers: "Revolver", "Revolver [2009 Mono Remaster]" and "Revolver (Deluxe Edition)", if at least half the songs of the shorter one are in the other, by title or as long in the same order. The album's page lists each edition under its own heading, and Play plays one of them. So are "Revolver (Live at Leeds)", "(Demos)", "(Acoustic)" or "(2018 Mix)" if they have the same songs; "(Taylor's Version)" is another album.
-Punctuation, "The", the year or artist before the title and "&" don't matter, and "White Album (Disk 2) [MFSL]" goes with "The Beatles (White Album) [Disc 2] [2009 Mono Remaster]". "Volume 1 (1980-1982)", "Volume 2 1982-1984" and so on of one artist, with no name of their own, are one box if they have no covers.
-The name after the year in a box's title counts as the album's. Also, an album from a box, such as "The Complete Studio Recordings - 1971 Led Zeppelin IV", goes with "Led Zeppelin IV" if three quarters of the longer one's songs are in the other and about as long.
-A label, a catalogue number or "Live" at the end of the title, as in "Easy Living - RCA", needs most songs to be the same. A bonus disc, "(Side 4)", or a deluxe or live edition with none of the album's songs still goes with it, if there is only one album of that name and it isn't the artist's own: "Weezer" can be any of several. "Tom Petty" and "Tom Petty and the Heartbreakers", or "Holmes, Rupert" and "Rupert Holmes", are the same artist here.
+Albums with the same album tag and artist show as one, whatever their covers; not if their songs have the same numbers but other titles, as on two albums called "Kaleido". Albums with the same songs, each as long, are one too, whatever they are called.
+Editions of an album by the same artist are one too, whatever their covers: "Undertow", "Undertow [2009 Mono Remaster]" and "Undertow (Deluxe Edition)", if at least half the songs of the shorter one are in the other, by title or as long in the same order. The album's page lists each edition under its own heading, and Play plays one of them. So are "Undertow (Live at Dover)", "(Demos)", "(Acoustic)" or "(2018 Mix)" if they have the same songs; "(Marlow's Version)" is another album.
+Punctuation, "The", the year or artist before the title and "&" don't matter, and "Paper Album (Disk 2) [MFSL]" goes with "The Beacons (Paper Album) [Disc 2] [2009 Mono Remaster]". "Volume 1 (1980-1982)", "Volume 2 1982-1984" and so on of one artist, with no name of their own, are one box if they have no covers.
+The name after the year in a box's title counts as the album's. Also, an album from a box, such as "The Complete Studio Recordings - 1971 Velvet Parallax IV", goes with "Velvet Parallax IV" if three quarters of the longer one's songs are in the other and about as long.
+A label, a catalogue number or "Live" at the end of the title, as in "Early Lighting - RCA", needs most songs to be the same. A bonus disc, "(Side 4)", or a deluxe or live edition with none of the album's songs still goes with it, if there is only one album of that name and it isn't the artist's own: "Kaleido" can be any of several. "Sol Aveline" and "Sol Aveline and the Harbourmasters", or "Finch, Marlow" and "Marlow Finch", are the same artist here.
 `EditionsButton`, the round button beside the orders, is lit while editions are one; a click shows each by itself instead; copies and other formats of one edition are still one album. The library remembers it. In a player's bar: `EditionsButton(on: $library.editions)`.
 In `Unsorted`, where ETA Meta puts what it can't sort, the album tag is enough for songs of different artists. Songs that are still alone then are in one album, **Singles**, at the end in every order; one that an album has already, as good or better, isn't shown again. It is the same song if title, length and artist are the same, or if it has no artist and only one artist has such a song. This is only how it looks: no file moves.
 
@@ -67,7 +67,7 @@ The cover may be another size or quality. If neither title begins with the other
 
 Every word must be in the song's title, artist, album, genre, composer, year or file name; capitals and accents don't matter.
 Click beside the covers, or press Escape, to leave the search: the album in the middle stays there.
-Fields narrow it down: `artist:"miles davis"` `title:` `album:` `genre:` `composer:` `year:1959` `year:1970-1979` `bpm:118-126` `bpm:>140`
+Fields narrow it down: `artist:"odalys verne"` `title:` `album:` `genre:` `composer:` `year:1959` `year:1970-1979` `bpm:118-126` `bpm:>140`
 `color:blue` (red, orange, yellow, green, cyan, blue, purple, pink, white, grey, black) `cover:hat` `format:dsd` (`dsd256`, `hi-res`, `cd`, a sample rate such as `44.1`, or a file type such as `flac`; `format:` alone lists yours).
 
 A sample rate is exact: `format:48` doesn't find 384 kHz. `format:44.1`, `44.1k`, `44.1khz` and `44.1 kHz` are the same, and so is `44`, as `88` is 88.2 and `176` is 176.4.
@@ -98,7 +98,7 @@ The word list (`WordList.swift`) is made again after each change, in about half 
 can't, C does the search. With fewer than 20,000 different words C is faster, and does it always. The list knows single words: with a typo, a match no longer runs
 from the end of one word into the next.
 
-A click on an artist's name shows only their albums: `artist:"=air"`, with the `=` for the whole name. Without it, `artist:air` finds Fairport Convention too.
+A click on an artist's name shows only their albums: `artist:"=arlo"`, with the `=` for the whole name. Without it, `artist:arlo` finds Marlow Finch Trio too.
 
 `cover:hat` finds albums with a hat on the cover; `cover:` alone lists what is on yours. macOS's own picture recognition names it, on the Mac itself. Only what it is
 at least half sure of counts: with 50 jazz covers it then named nothing that wasn't there, but it missed most trumpets.
