@@ -21,7 +21,7 @@ jobs:
     if: github.event_name == 'push' && (github.ref_name == 'main' || startsWith(github.ref_name, 'release/'))
     uses: etaaudio/ETA/.github/workflows/tested.yml@main
   scope:
-    uses: etaaudio/eta-protocol/.github/workflows/mac-scope.yml@6fdc4ab3161a7bb0052effe31c7b622aceda0b59
+    uses: etaaudio/eta-protocol/.github/workflows/mac-scope.yml@6e7d8d8dd23cd499dea41ae8fe89b2657f9fe3fb
     with: { ignore: '*.md .github/workflows/[!c]*' }
   mac:
     needs: [tested, scope]

@@ -1,0 +1,21 @@
+name: Probe tempo search (not for merging)
+on: { push: { branches: [claude/etaaudio-macos-ci-pzz4ya] } }
+permissions: { contents: read }
+jobs:
+  tempo:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    env: { DEVELOPER_DIR: /Applications/Xcode_26.3.app }
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          swiftc --version; mkdir -p p/tests; cp Albums.swift SameCover.swift SoundFormat.swift LibraryCore.* SongTags.c SongSound.c p/; cp tests/answers.txt p/tests/; cd p
+          echo 'final class WordList { let albums = 0, first: [Int] = [], place: [Order: [Album.ID: Int]] = [:]; func away(_ w: String) -> [UInt8]? { nil } }' > W.swift
+          (echo 'import Foundation
+          @MainActor func check(_ ok: Bool, _ what: String) { print(ok ? "ok   " : "FAIL ", what) }
+          @main struct Test { @MainActor static func main() throws { for q in ["bpm:<100", "bpm:90", "year:1959"] { print(q, Search(q).terms) }
+            let o: Double? = 90, n: Double? = nil, r = 88.0...92.0; print((o ?? n).map(r.contains) as Any, (n ?? o).map(r.contains) as Any, (o ?? n).map { r.contains($0) } as Any); try answers() }'; sed -n 12,34p ../tests/library_test.swift; echo '}') > tests/t.swift
+          cc -O2 -target x86_64-apple-macos14.0 -c LibraryCore.c -o core.o
+          sed 's/(s.bpm ?? a.bpm).map(r.contains) ?? false/(s.bpm ?? a.bpm).map { r.contains($0) } ?? false/' Albums.swift > B.swift; cmp -s Albums.swift B.swift && echo "NO CHANGE"
+          b() { swiftc -swift-version 5 -parse-as-library -target x86_64-apple-macos14.0 -import-objc-header LibraryCore.h $1 $2 SameCover.swift SoundFormat.swift W.swift tests/t.swift core.o -o t$3 2>&1 | grep error: ; echo "== $1 $2"; ./t$3; }
+          b -O Albums.swift 1 > 1.txt 2>&1 & b -Onone Albums.swift 2 > 2.txt 2>&1 & b -O B.swift 3 > 3.txt 2>&1 & wait; cat ?.txt
