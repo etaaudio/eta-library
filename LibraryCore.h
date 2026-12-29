@@ -174,9 +174,13 @@ int eta_disc_number(const char *title);   /* of "The Wall (Disc 1)" 1, of "Quadr
 /* How many bytes of "Revolver [2009 Mono Remaster]" or "Taxman - Remastered 2009" are left without the edition: 8 and 6. All of them if there is none, or
  * nothing else. "(Live)", "(Disc 1)" and "(Taylor's Version)" are no editions. */
 size_t eta_without_edition(const char *title);
+/* And without "(Live at Leeds)", "(Demos)", "(2018 Mix)": for albums. */
+size_t eta_without_take(const char *title);
 /* What a title says of its mastering, to compare: 0 for "Revolver" and "Revolver (Deluxe Edition)", another number for "[2009 Mono Remaster]" and "[2014 Mono Remaster]" each.
- * ETA_MFSL is in it for "[MFSL]", "[MoFi]" and the like: Mobile Fidelity's. */
+ * ETA_MFSL is in it for "[MFSL]", "[MoFi]" and the like: Mobile Fidelity's.
+ * One of ETA_TAKE is in it for a concert or a special mix: "(Live at Leeds)", "(Demos)", "(2018 Mix)". */
 #define ETA_MFSL 1u
+#define ETA_TAKE 0xFC00u
 uint32_t eta_mastering(const char *title);
 /* Which edition a disc is of, to compare: "Box [Disc 2] [Mono]" and "Box [Mono] (Disc 1)" are the same, "box mono". "volume" of all that are only that. */
 void eta_edition(const char *title, char *out, size_t room);

@@ -326,12 +326,19 @@ import ImageIO
                 g = one([on("a", "Abbey Road", four, cd), on("MFSL/b", "Abbey Road", four, cd)]); check(g.count == 1 && g[0].versions == [0, 4] && g[0].songs[0].path.contains("MFSL") && g[0].heading(0).hasSuffix("MFSL"), "also if only the folder says it is MFSL")
                 g = one([on("a", "Led Zeppelin - The Complete Studio Recordings -1971 Led Zeppelin IV", four, cd, pic: nil, longer: 3), on("b", "Led Zeppelin IV", four, cd, pic: pic(2))])
                 check(g.count == 1 && g[0].title == "Led Zeppelin IV" && g[0].versions == [0, 4], "an album from a box is the same, and has the shorter name: \(g.map(\.title))")
+                for other in ["Bossa Antigua [RM 1999]", "Bossa Antigua (Gold)", "Bossa Antigua - RCA", "Bossa Antigua (Black)"] {
+                    g = one([on("a", "Bossa Antigua", four, cd), on("b", other, four, cd)]); check(g.count == 1 && g[0].title == "Bossa Antigua" && g[0].versions == [0, 4] && g[0].songs[0].album == other && g[0].heading(4).hasSuffix("Bossa Antigua"), "\(other) stays whole, before the normal one: \(g[0].versions.map(g[0].heading))")
+                }
+                g = one([on("a", "Bossa Antigua", four, cd), on("b", "Bossa Antigua", four, cd)]); check(g.count == 1 && g[0].songs.count == 4, "a copy with the same title is still hidden")
                 g = one([on("a", "Led Zeppelin - The Complete Studio Recordings -1971 Led Zeppelin IV", four, cd), on("b", "Led Zeppelin IV (Deluxe Edition)", (four + two).map { "x " + $0 }.enumerated().map { "\($0.offset + 1) " + $0.element.dropFirst(2) }, cd, pic: pic(2), longer: 9)])
                 check(g.count == 1 && g[0].title == "Led Zeppelin IV", "also by the name after the year, with other lengths and numbers before the songs: \(g.map(\.title))")
                 g = one([on("a", "1967: Sunshine Tomorrow 1/2", four, cd), on("b", "Sunshine Tomorrow - Disc 2", two, cd, pic: pic(2))]); check(g.count == 1 && titles(g[0]) == four + two, "a disc with the year before its name and one without: \(g.map(\.title))")
                 g = one([on("a1", "1967: Sunshine Tomorrow 1/2", four, cd), on("a2", "1967: Sunshine Tomorrow 2/2", two, cd), on("b", "1967 - Sunshine Tomorrow", four + two, cd, pic: pic(2), longer: 3)]); check(g.count == 1 && g[0].versions == [0, 8] && g[0].title.hasSuffix("Tomorrow"), "1/2 is a disc: \(g.map(\.title)) \(g[0].versions)")
             }
-            check(one([st, on("t", "Revolver (Live)", four, cd, pic: pic(2), longer: 60)]).count == 2, "a concert is no edition")
+            let concert = on("t", "Revolver (Live)", four.map { $0 + " (Live)" }, hires, pic: pic(2), longer: 60), remixed = on("u", "Revolver (2022 Mix)", four, cd, pic: pic(3))
+            g = one([concert, st, remixed]); check(g.count == 1 && g[0].title == "Revolver" && g[0].versions == [0, 4, 8] && g[0].songs[0].album == st.songs[0].album && g[0].heading(8).count > 8, "a concert and a special mix are in the album, after it: \(g.map(\.title)) \(g[0].versions.map(g[0].heading))")
+            check(Album.together([concert, st, remixed], editions: false).albums.count == 3, "and by themselves with the switch")
+            check(one([st, on("t", "Revolver (Live)", ["P", "Q", "R", "S"], cd, pic: pic(2))]).count == 2, "a concert with other songs is another album")
             g = one([on("w2", "The Wall [Disc 2 of 2]", ["C"], cd), on("w1", "The Wall (Disc 1)", ["A", "B"], cd)]); check(g.count == 1 && g[0].title == "The Wall" && titles(g[0]) == ["A", "B", "C"], "discs with their number in the title are one album: \(g.map(\.title))")
             check(one([on("a", "CD 1", ["A"], cd), on("b", "CD 2", ["B"], cd)])[0].title == "CD 1", "a name that is nothing else stays")
             func old(_ a: Album, _ light: Double) -> Album { Album(id: a.id, songs: a.songs, look: Look(hue: 0.1, light: light)) }
