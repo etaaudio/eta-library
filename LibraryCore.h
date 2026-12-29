@@ -141,6 +141,7 @@ int eta_terms(const char *query, eta_term *out);   /* room for ETA_TERMS; how ma
  *   The same songs, as long: whatever the album is called.
  *   Nearly the same songs of the same artist, nearly as long: also in a box, where the album has a longer name.
  *   Another edition: the same artist, title (eta_without_edition) and songs, whatever the cover and however long: mono and stereo differ by seconds.
+ *   A bonus disc, a side, a deluxe or live edition, even with no song in common, if one album has that title and it isn't the artist's name.
  *   Another disc of the same edition: whatever the cover. Also "Volume 1 (1980-1982)" and "Volume 2 1982-1984" of the same artist, if they have no covers. */
 enum { ETA_SPOTS = 12 * 12 * 3, ETA_CONTENTS = 3 };   /* of fewer songs the contents say nothing */
 typedef struct { const char *title; double seconds; int track; } eta_content;   /* title: plain; track 0: none */

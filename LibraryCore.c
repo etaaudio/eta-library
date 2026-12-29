@@ -401,10 +401,10 @@ uint32_t eta_mastering(const char *t)
 enum { NO_EDITION, SOME_NAME, EDITION };
 static int edition(const char *s, size_t n, bool only, bool takes)   /* only: every word must belong to it; takes: also "(Live at Leeds)" and "(2018 Mix)" */
 {
-    static const char YES[] = " remaster remastered remasters mono stereo deluxe edition expanded anniversary bonus reissue reissued mastered mastering mfsl mofi mobile ultradisc udcd dcc gold rm sacd hdcd xrcd shm vinyl ";
+    static const char YES[] = " remaster remastered remasters mono stereo deluxe edition expanded anniversary bonus reissue reissued promo release mastered mastering mfsl mofi mobile ultradisc udcd dcc gold rm sacd hdcd xrcd shm vinyl ";
     static const char NOT[] = " live demo demos acoustic instrumental instrumentals karaoke unplugged remix remixes remixed session sessions outtakes tribute covers disc disk cd vol volume part parts pt act ";
     static const char WITH[] = " digital digitally super original master version the and in st nd rd th ";
-    bool yes = false, other = false, version = false, made = false;
+    bool yes = false, other = false, version = false, made = false, bonus = false;
     if (banner(s, n)) return EDITION;
     for (size_t i = 0; i < n;) {
         size_t k = i;
@@ -414,7 +414,7 @@ static int edition(const char *s, size_t n, bool only, bool takes)   /* only: ev
         size_t m = k - i, d = 0;
         i = k;
         while (d < m && digit(w[d])) d++;   /* "50th", "2009" */
-        if (made && word_in(w, m, " cd ")) {   /* "[MFSL Gold CD]", "[SHM-CD]"; but "[Remaster CD 2]" is a disc */
+        if ((made && word_in(w, m, " cd ")) || (bonus && takes && word_in(w, m, " cd disc disk "))) {   /* "[MFSL Gold CD]", "[SHM-CD]", "[Bonus CD]"; but "[Remaster CD 2]" is a disc */
             while (k < n && s[k] == ' ') k++;
             if (k == n || !digit(s[k])) continue;
         }
@@ -426,6 +426,7 @@ static int edition(const char *s, size_t n, bool only, bool takes)   /* only: ev
         }
         if (word_in(w, m, NOT)) return NO_EDITION;
         made |= is != 0;
+        bonus |= word_in(w, m, " bonus ");
         if (word_in(w, m, YES)) yes = true;
         else if (word_in(w, m, " version ")) version = true;
         else if (d < m && !word_in(w + d, m - d, WITH)) other = true;
@@ -575,9 +576,12 @@ typedef struct {
     const char *name;    /* and without the edition: "beatles white album" */
     const char *key;     /* and without what is in brackets, the year or the artist before it: "beatles" */
     const char *also;    /* what is in brackets: "white album"; or "" */
+    const char *cut;     /* what the key may be without a label, a number or "live" at its end: "easy living" of "Easy Living - RCA"; or "" */
     const char *artist;  /* "beatles" */
     const uint64_t *songs;   /* of their titles without an edition; 0: none, or only "Track 1" */
     int disc, year;      /* before the name: "1967: Sunshine Tomorrow" */
+    bool live;           /* "live" was cut */
+    bool extra;          /* "(Bonus Disc)", "(Deluxe Edition)", "(Side 4)", "(Live)", but not only a mastering: it may have no song of the album */
     bool volume;         /* that is the volume, and the names are only "volume" */
 } parted;
 /* "Led Zeppelin IV" in "The Complete Studio Recordings -1971 Led Zeppelin IV": what a box says after a line and a year; or all of it */
@@ -594,6 +598,23 @@ static const char *in_box(const char *t)
         if (letter(*y) || *y & 0x80) at = y;
     }
     return at;
+}
+static size_t cut_at(const char *s, size_t n, bool *live)   /* n: nothing to cut */
+{
+    *live = false;
+    for (size_t i = n; i-- > 1;) if (s[i] == '-' && s[i - 1] == ' ' && i + 1 < n && s[i + 1] == ' ') return edition(s + i, n - i, false, true) == NO_EDITION ? n : i;
+    for (size_t i = 1; i + 5 <= n; i++) if (s[i] == ' ' && word_in(s + i + 1, 4, " live ") && (i + 5 == n || s[i + 5] == ' ')) { *live = true; return i; }
+    if (n && s[n - 1] != ')' && s[n - 1] != ']')
+        for (size_t i = 2; i < n; i++) if ((s[i] == '(' || s[i] == '[') && s[i - 1] == ' ') return edition(s + i, n - i, false, true) == NO_EDITION ? n : i;   /* "Rumours [1990 Warner Bros.] Germany" */
+    size_t i = n, digits = 0, letters = 0;
+    while (i && s[i - 1] != ' ') { i--; digits += digit(s[i]); letters += letter(s[i]) && !digit(s[i]); }
+    return i && digits >= 4 && letters ? i : n;   /* "Blakroc VVR-725582J" */
+}
+static const char *without_year(const char *key, int *year)
+{
+    if (strspn(key, "0123456789") != 4 || (strncmp(key, "19", 2) && strncmp(key, "20", 2)) || key[4] != ' ' || !key[5]) return key;
+    *year = atoi(key);
+    return after(key + 5, "the");
 }
 static char *take_apart(const char *t, const char *artist, parted *p, char *b)   /* b: room for 32 times both and 16 more; what is left of it */
 {
@@ -620,13 +641,22 @@ static char *take_apart(const char *t, const char *artist, parted *p, char *b)  
     const char *key = p->key;
     p->key = after(after(p->key, p->artist), "the");
     p->year = 0;
-    if (p->key[0] && strspn(p->key, "0123456789") == 4 && (!strncmp(p->key, "19", 2) || !strncmp(p->key, "20", 2)) && p->key[4] == ' ' && p->key[5]) { p->year = atoi(p->key); p->key += 5; }
+    p->key = without_year(p->key, &p->year);
     p->name += p->key - key;   /* they begin the same */
     if (!box) p->full += p->key - key;
     p->also = "";
     if (bare < n) PUT(also, own + bare, n - bare);
+    p->cut = "";
+    size_t c = cut_at(own, bare, &p->live);
+    if (c < bare) {
+        int year;
+        PUT(cut, own, c);
+        p->cut = without_year(after(after(p->cut, p->artist), "the"), &year);
+        if (!p->cut[strspn(p->cut, "0123456789 ")] || !strcmp(p->cut, p->artist)) p->cut = "";
+    }
+    p->extra = !box && ((strcmp(p->full, p->name) && !(eta_mastering(t) & 0xFFFF & ~ETA_TAKE)) || (!strncmp(p->also, "side ", 5) && digit(p->also[5])));
 #undef PUT
-    if ((p->volume = !p->disc && volume(t))) { p->full = p->name = p->key = "volume"; p->also = ""; p->disc = volume(t); }
+    if ((p->volume = !p->disc && volume(t))) { p->full = p->name = p->key = "volume"; p->also = p->cut = ""; p->extra = false; p->disc = volume(t); }
     return b;
 }
 int eta_disc_number(const char *t)
@@ -648,15 +678,53 @@ void eta_edition(const char *title, char *out, size_t room)
     free(b);
 }
 
-/* They have the same key. The songs of the shorter one, or most of them, must be in the other: by title, or by number and length, as one may have no titles.
+static bool related(const char *a, const char *b)   /* "Tom Petty" and "Tom Petty and the Heartbreakers", "Holmes, Rupert" and "Rupert Holmes" */
+{
+    if (!*a || !*b) return false;
+    if (!strcmp(a, b) || eta_begins(a, b) || eta_begins(b, a)) return true;
+    size_t n = strlen(a);
+    if (n != strlen(b)) return false;
+    for (size_t i = 1; i < n; i++) if (a[i] == ' ' && !strncmp(a + i + 1, b, n - i - 1) && b[n - i - 1] == ' ' && !strncmp(a, b + n - i, i)) return true;
+    return false;
+}
+static int by_place(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
+/* How many songs are as long, in the same order, whatever they are called: "Stairway ToHeaven", "ODB; Ludacris  Coochie". 0: too few to say, or the order isn't known */
+static int in_order(const eta_cover *a, const eta_cover *b)
+{
+    enum { MOST = 64 };
+    double at[2][MOST][2];
+    int best[MOST + 1] = { 0 };
+    const eta_cover *c[2] = { a, b };
+    for (int k = 0; k < 2; k++) {
+        if (c[k]->count < 5 || c[k]->count > MOST) return 0;
+        for (int i = 0; i < c[k]->count; i++) {
+            const eta_content *s = &c[k]->songs[i];
+            int place = s->track ? s->track : atoi(s->title);
+            if (place <= 0) return 0;
+            at[k][i][0] = place; at[k][i][1] = s->seconds;
+        }
+        qsort(at[k], (size_t)c[k]->count, sizeof at[k][0], by_place);
+    }
+    for (int i = 0; i < a->count; i++) for (int j = 0, was = 0; j < b->count; j++) {
+        int here = best[j + 1];
+        if (fabs(at[0][i][1] - at[1][j][1]) <= 4 && was + 1 > best[j + 1]) best[j + 1] = was + 1;
+        if (best[j] > best[j + 1]) best[j + 1] = best[j];
+        was = here;
+    }
+    return best[b->count];
+}
+/* They have the same key. Half the songs of the shorter one must be in the other, as a copy may lack some; two thirds if one has more in its name, as "Easy Living - RCA". By title, or by number and length, as one may have no titles.
  * A name in brackets that is no edition's, "(White Album)", must be missing in the other title, and the songs about as long: "(1955)" and "(1981)" are two.
  * Discs of the same edition need no song in common, nor a cover. Volumes without a name are a box only if they have no covers: "Volume 1" and "Volume 2" can be two albums. */
 static bool same_edition(const eta_cover *a, const parted *p, const eta_cover *b, const parted *q, bool editions)
 {
-    if (strcmp(p->artist, q->artist)) return false;
-    bool full = !strcmp(p->full, q->full), same = !strcmp(p->name, q->name);
-    if (full && (!p->year || !q->year || p->year == q->year) && p->disc != q->disc && (p->disc > 1 || q->disc > 1)) return !p->volume || (!a->seen && !b->seen);
+    bool key = !strcmp(p->key, q->key), cut = !key && ((p->cut[0] && !strcmp(p->cut, q->key)) || (q->cut[0] && !strcmp(q->cut, p->key)));
+    if (!key && !cut && strcmp(p->also, q->key) && strcmp(p->key, q->also)) return false;
+    if (!related(p->artist, q->artist)) return false;
+    bool full = !strcmp(p->full, q->full), also = key && p->also[0] && !strcmp(p->also, q->also), same = also || !strcmp(p->name, q->name), own = !strcmp(p->key, p->artist);   /* own: "Weezer" is several albums */
+    if ((full || (editions && same && !own)) && (!p->year || !q->year || p->year == q->year) && p->disc != q->disc && (p->disc > 1 || q->disc > 1)) return !p->volume || (!a->seen && !b->seen);
     if (!editions && !full) return false;
+    if (also) return true;   /* "Weezer (Red Album)" and "Weezer (The Red Album)": the title says which it is */
     if (!same && strcmp(p->name, p->key) && strcmp(q->name, q->key)) return false;
     if (a->count > b->count) { const eta_cover *c = a; const parted *r = p; a = b; b = c; p = q; q = r; }
     if (!a->count) return false;
@@ -670,7 +738,9 @@ static bool same_edition(const eta_cover *a, const parted *p, const eta_cover *b
         }
         shared += in; near += close;
     }
-    return (same ? shared : near) * 4 >= a->count * 3;
+    if (same || (cut && (p->live || q->live)) ? shared * 2 >= a->count : near * 3 >= a->count * 2) return true;
+    int order = in_order(a, b);
+    return order >= 5 && order * 3 >= a->count * 2;
 }
 /* Whatever they are called: "Led Zeppelin IV" and "The Complete Studio Recordings - 1971 Led Zeppelin IV". Three quarters of the longer one are in the other, about as long, so no concert and no best-of. */
 static bool same_album(const eta_cover *a, const parted *p, const eta_cover *b, const parted *q)
@@ -698,7 +768,7 @@ static uint64_t song_name(const eta_content *s, const char *artist, bool take, c
     }
     return summed(SUM, after(t, "the"));
 }
-static bool other_edition(const parted *p, const parted *q) { return strcmp(p->full, q->full) && (!strcmp(p->key, q->key) || !strcmp(p->also, q->key) || !strcmp(p->key, q->also)); }   /* "x" and "x [mono]", whatever else they share */
+static bool other_edition(const parted *p, const parted *q) { return strcmp(p->full, q->full) && (!strcmp(p->key, q->key) || !strcmp(p->also, q->key) || !strcmp(p->key, q->also) || !strcmp(p->cut, q->key) || !strcmp(p->key, q->cut)); }   /* "x" and "x [mono]", whatever else they share */
 
 enum { BY_TITLE, BY_ARTIST, BY_SONGS, BY_EDITION, BY_LONGEST };
 typedef struct { const char *key; const eta_cover *c; int by, i; } named;
@@ -723,8 +793,8 @@ static bool fits(int by, const eta_cover *a, const parted *p, const eta_cover *b
 bool eta_together(const eta_cover *all, int n, int *root) { return eta_together_if(all, n, root, true); }
 bool eta_together_if(const eta_cover *all, int n, int *root, bool editions)
 {
-    named *g = malloc(((size_t)n + 1) * 7 * sizeof *g);
-    int *firsts = malloc(((size_t)n + 1) * 7 * sizeof *firsts), k = 0, nf = 0;
+    named *g = malloc(((size_t)n + 1) * 8 * sizeof *g);
+    int *firsts = malloc(((size_t)n + 1) * 8 * sizeof *firsts), k = 0, nf = 0;
     size_t room = 1, songs = 1, longest = 0;
     for (int i = 0; i < n; i++) {
         room += 32 * (strlen(all[i].title) + strlen(all[i].artist)) + 16; songs += (size_t)all[i].count;
@@ -765,6 +835,7 @@ bool eta_together_if(const eta_cover *all, int n, int *root, bool editions)
         if (all[i].artist[0] && all[i].count) {
             g[k++] = (named){ p[i].key, &all[i], BY_EDITION, i };
             if (p[i].also[0] && strcmp(p[i].also, p[i].key)) g[k++] = (named){ p[i].also, &all[i], BY_EDITION, i };
+            if (editions && p[i].cut[0] && strcmp(p[i].cut, p[i].key)) g[k++] = (named){ p[i].cut, &all[i], BY_EDITION, i };
         }
     }
 #define FITS(f) fits(g[i].by, g[firsts[f]].c, &p[g[firsts[f]].i], g[i].c, &p[g[i].i], editions)
@@ -784,6 +855,23 @@ bool eta_together_if(const eta_cover *all, int n, int *root, bool editions)
             if (f < nf) placed[g[i].i] = placed[g[firsts[f]].i] = true;
         }
         if (f < nf) root[root_of(root, g[i].i)] = root_of(root, g[firsts[f]].i); else firsts[nf++] = i;
+    }
+    /* "X&Y (Bonus Disc)" and "Paranoid (Deluxe Edition)" with only what the album lacks: they go with "X&Y" and "Paranoid" if there is one such album. Not with "Weezer", which can be any. */
+    for (int from = 0, to; ok && editions && from < k; from = to) {
+        for (to = from + 1; to < k && g[to].by == g[from].by && !strcmp(g[to].key, g[from].key); to++) { }
+        if (g[from].by != BY_EDITION) continue;
+        for (int e = from; e < to; e++) {
+            const parted *x = &p[g[e].i];
+            int home = -1;
+            if (!x->extra || strcmp(x->key, g[e].key) || !strcmp(x->key, x->artist)) continue;
+            for (int i = from; i < to && home != -2; i++) {
+                const parted *y = &p[g[i].i];
+                if (y->extra || strcmp(y->name, x->key) || !related(x->artist, y->artist)) continue;
+                int at = root_of(root, g[i].i);
+                home = home == -1 || home == at ? at : -2;
+            }
+            if (home >= 0) root[root_of(root, g[e].i)] = home;
+        }
     }
     for (int i = 0; ok && i < n; i++) root[i] = root_of(root, i);
     free(g); free(firsts); free(sums); free(placed); free(text); free(one); free(p); free(sung); free(longest_song);
