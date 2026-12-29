@@ -318,7 +318,7 @@ import ImageIO
                 g = one(set)
                 check(g.count == 1 && g[0].versions == [0, 8, 16] && [0, 8, 16].allSatisfy { i in titles(g[0])[i..<(i + 8)] == (four + two)[...] && Set(g[0].songs[i..<(i + 8)].map { $0.album.suffix(8) }).count == 1 }, "the Paper Album is one, with both discs of each edition together: \(g.map(\.title)) \(g[0].versions) \(titles(g[0]))")
                 let own = Album.together(set, editions: false).albums.map(\.title).sorted()
-                check(own == [w + " [2009 Mono Remaster]", w + " [2009 Stereo Remaster]", "Paper Album [MFSL]"], "or three, by name: \(own)")
+                check(own == ["Paper Album [MFSL]", w + " [2009 Mono Remaster]", w + " [2009 Stereo Remaster]"], "or three, by name: \(own)")
                 g = one([on("a", "Green Room", four, dsd), on("b", "Green Room [2009 Remaster]", four, hires, pic: pic(2)), on("c", "Green Room [MFSL]", four, cd, pic: pic(3)), on("d", "Green Room (Deluxe Edition)", four, cd)])
                 check(g.count == 1 && g[0].title == "Green Room" && g[0].look?.small == pic(3) && g[0].versions.map { g[0].songs[$0].album } == ["Green Room [MFSL]", "Green Room [2009 Remaster]", "Green Room", "Green Room (Deluxe Edition)"], "MFSL is first with its cover, then the remaster, the normal ones last: \(g[0].versions.map { g[0].heading($0) })")
                 check(g[0].heading(0).hasSuffix("Green Room [MFSL]"), "and says so, though no other has its format")
