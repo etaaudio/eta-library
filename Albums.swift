@@ -236,7 +236,7 @@ struct Search {
             case .field(let k, let v): hasPlain(s[keyPath: k], v)
             case .artist(let v) where v.hasPrefix("="): [s.artist, s.albumArtist, a.artist].contains { let n = Self.plain($0); return n == v.dropFirst() || n.split(separator: ";").contains { $0.trimmingCharacters(in: .whitespaces) == v.dropFirst() } }   // the whole name: "Arlo" isn't Marlow Finch Trio
             case .artist(let v): hasPlain(s.artist, v) || hasPlain(s.albumArtist, v)
-            case .bpm(let r): (s.bpm ?? a.bpm).map(r.contains) ?? false
+            case .bpm(let r): (s.bpm ?? a.bpm).map { r.contains($0) } ?? false   // with map(r.contains) Swift 6.2.4's optimizer found nothing on Intel Macs
             case .year(let r): s.year.map { r.contains(Double($0)) } ?? false
             case .colour(let c, let w): Self.isColour(a, c) || w.map { has(n, $0, a, i, song) } ?? false
             }
