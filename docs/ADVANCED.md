@@ -49,6 +49,7 @@ Dropping an album that is in the library already, its folder or its songs, opens
 ## Albums that are one
 
 Albums with the same album tag and artist show as one, whatever their covers; not if their songs have the same numbers but other titles, as on two albums called "Weezer". Albums with the same songs, each as long, are one too, whatever they are called.
+Editions of an album by the same artist are one too, whatever their covers: "Revolver", "Revolver [2009 Mono Remaster]" and "Revolver (Deluxe Edition)", if most songs of the shorter one are in the other. The album's page lists each edition under its own heading, and Play plays one of them. "(Live)" or "(Taylor's Version)" is no edition.
 In `Unsorted`, where ETA Meta puts what it can't sort, the album tag is enough for songs of different artists. Songs that are still alone then are in one album, **Singles**, at the end in every order; one that an album has already, as good or better, isn't shown again. It is the same song if title, length and artist are the same, or if it has no artist and only one artist has such a song. This is only how it looks: no file moves.
 
 Albums with the same cover show as one as well, if they have the same artist or the same title: a copy in another folder, a deluxe edition, or a compilation kept in a folder for each artist.

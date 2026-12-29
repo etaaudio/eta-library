@@ -307,7 +307,7 @@ int main(void)
             size_t n = any(sizeof w);
             for (size_t i = 0; i < n; i++) w[i] = "\"\"  ::<>-0129abcdeilmoprtuy\xE2\x80\x9C\xC2\xA0"[any(33)];
             char *b = malloc(n + 1); memcpy(b, w, n); b[n] = 0;
-            assert(eta_terms(b, q) <= ETA_TERMS && eta_without_disc(b) <= n && eta_disc_number(b) >= 0);
+            assert(eta_terms(b, q) <= ETA_TERMS && eta_without_disc(b) <= n && eta_without_edition(b) <= n && eta_disc_number(b) >= 0);
             eta_sound_fits(flac, b); eta_sound_suggests("44.1 kHz", b);
             free(b);
         }
@@ -330,6 +330,24 @@ int main(void)
                 for (int i = 0; i < 7; i++) u[i] = t[(i + turn) % 7];
                 assert(eta_together(u, 7, r));
                 for (int i = 0; i < 7; i++) for (int k = 0; k < i; k++) assert((r[i] == r[k]) == (in[(i + turn) % 7] == in[(k + turn) % 7]));
+            }
+        }
+        {   /* editions: the title without them, and albums that are one whatever the cover */
+#define LEFT(t, n) assert(eta_without_edition(t) == (n))
+            LEFT("Revolver [2009 Mono Remaster]", 8); LEFT("Revolver (Deluxe Edition) [MFSL]", 8); LEFT("Taxman - Remastered 2009", 6); LEFT("Help! (50th Anniversary Super Deluxe Version)", 5);
+            LEFT("Revolver", 8); LEFT("Alive (Live) [Remastered]", 12); LEFT("Box (Disc 1)", 12); LEFT("1989 (Taylor's Version)", 23); LEFT("[Mono]", 6); LEFT("The Beatles (White Album)", 25); LEFT("Trip - Mono Lake", 16); LEFT("a) [mono", 8); LEFT("", 0); LEFT(" - mono", 7); LEFT("-", 1);
+            const eta_content st[] = { { "a", 100, 1 }, { "b", 200, 2 }, { "c", 300, 3 }, { "d", 400, 4 } }, mo[] = { { "a", 104, 1 }, { "b - remastered 2009", 195, 2 }, { "c", 306, 3 }, { "d", 440, 4 }, { "e", 90, 5 } },
+                              re[] = { { "a", 160, 1 }, { "b", 260, 2 }, { "c", 390, 3 }, { "d", 480, 4 } }, no[] = { { "p", 100, 1 }, { "q", 200, 2 }, { "r", 300, 3 }, { "s", 400, 4 } };
+            uint8_t p[2][ETA_SPOTS]; memset(p[0], 20, ETA_SPOTS); memset(p[1], 220, ETA_SPOTS);
+            const struct { const char *a, *b, *by; int n; const eta_content *s; bool one; } T[] = {
+                { "x [2009 mono remaster]", "x [2009 stereo remaster]", "y", 5, mo, true }, { "x", "x [mfsl]", "y", 5, mo, true }, { "x (deluxe edition)", "x", "y", 4, re, true }, { "x", "x (white album)", "y", 5, mo, true },
+                { "x", "x [mono]", "z", 5, mo, false }, { "x", "x [mono]", "y", 4, no, false }, { "x", "x (live)", "y", 5, mo, false }, { "x", "x (y's version)", "y", 5, mo, false },
+                { "x", "x (1981)", "y", 4, re, false }, { "x (1955)", "x (1981)", "y", 5, mo, false }, { "x", "x ii", "y", 5, mo, false } };
+            for (size_t i = 0; i < sizeof T / sizeof *T; i++) for (int turn = 0; turn < 2; turn++) {
+                eta_cover c[2]; int r[2];
+                c[turn] = (eta_cover){ T[i].a, "y", "0", p[0], -1, .5, true, false, true, false, 4, st };
+                c[!turn] = (eta_cover){ T[i].b, T[i].by, "1", p[1], -1, .5, true, false, true, false, T[i].n, T[i].s };
+                assert(eta_together(c, 2, r) && (r[0] == r[1]) == T[i].one);
             }
         }
         {   /* track numbers that look wrong, and those that only look so */

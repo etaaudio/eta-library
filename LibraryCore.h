@@ -138,7 +138,8 @@ int eta_terms(const char *query, eta_term *out);   /* room for ETA_TERMS; how ma
 /* Albums that are one: for each of n albums in root[] the number of one of those it belongs together with, the same for all of them, or its own. False: no memory.
  *   The same cover: only of the same artist or with the same title, as a shop's logo on everything must not make one album of it all.
  *   The same album tag: of the same artist, unless their songs say otherwise: two albums called "Weezer" have other songs with the same numbers. For loose songs of several artists the tag is enough.
- *   The same songs, as long: whatever the album is called. */
+ *   The same songs, as long: whatever the album is called.
+ *   Another edition: the same artist, title (eta_without_edition) and songs, whatever the cover and however long: mono and stereo differ by seconds. */
 enum { ETA_SPOTS = 12 * 12 * 3, ETA_CONTENTS = 3 };   /* of fewer songs the contents say nothing */
 typedef struct { const char *title; double seconds; int track; } eta_content;   /* title: plain; track 0: none */
 typedef struct {
@@ -166,6 +167,10 @@ bool eta_begins(const char *longer, const char *shorter);
 /* How many bytes of "The Wall (Disc 1)" are left without the disc: 8. All of them if there is none, or nothing else. */
 size_t eta_without_disc(const char *title);
 int eta_disc_number(const char *title);   /* of "The Wall (Disc 1)" 1, of "Quadrophenia, disc two" 2; 0: none */
+
+/* How many bytes of "Revolver [2009 Mono Remaster]" or "Taxman - Remastered 2009" are left without the edition: 8 and 6. All of them if there is none, or
+ * nothing else. "(Live)", "(Disc 1)" and "(Taylor's Version)" are no editions. */
+size_t eta_without_edition(const char *title);
 
 /* Do the track numbers of an album look wrong? For a player that then offers to look its tags up. Only for songs with an album's name, and at least two.
  * ETA_ODD_HIGH: one above 30 that comes more than 10 after the one before it, as 1403 does in an album that begins there. A long album, a box or an audiobook

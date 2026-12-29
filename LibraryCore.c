@@ -344,6 +344,60 @@ size_t eta_without_disc(const char *t)
     return i ? i : n;
 }
 
+/* The words of an edition; those that make it another recording or another part, whatever else is there; and those that say nothing by themselves. */
+static bool word_in(const char *w, size_t n, const char *list)   /* " a b " */
+{
+    char s[20] = " ";
+    if (!n || n > sizeof s - 3) return false;
+    for (size_t i = 0; i < n; i++) s[i + 1] = (char)small((uint8_t)w[i]);
+    s[n + 1] = ' '; s[n + 2] = 0;
+    return strstr(list, s);
+}
+enum { NO_EDITION, SOME_NAME, EDITION };
+static int edition(const char *s, size_t n, bool only)   /* only: every word must belong to it */
+{
+    static const char YES[] = " remaster remastered remasters mono stereo deluxe edition expanded anniversary bonus reissue reissued mfsl mofi sacd vinyl ";
+    static const char NOT[] = " live demo demos acoustic instrumental instrumentals karaoke unplugged remix remixes remixed session sessions outtakes tribute covers disc disk cd vol volume part parts pt act ";
+    static const char WITH[] = " digital digitally super original master version the and in st nd rd th ";
+    bool yes = false, other = false, version = false;
+    for (size_t i = 0; i < n;) {
+        size_t k = i;
+        while (k < n && (letter(s[k]) || (s[k] & 0x80))) k++;
+        if (k == i) { i++; continue; }
+        const char *w = s + i;
+        size_t m = k - i, d = 0;
+        i = k;
+        while (d < m && digit(w[d])) d++;   /* "50th", "2009" */
+        if (word_in(w, m, NOT)) return NO_EDITION;
+        if (word_in(w, m, YES)) yes = true;
+        else if (word_in(w, m, " version ")) version = true;
+        else if (d < m && !word_in(w + d, m - d, WITH)) other = true;
+    }
+    return yes && !(only && other) ? EDITION : version ? NO_EDITION : SOME_NAME;
+}
+static size_t without(const char *t, int least)   /* SOME_NAME: also "(White Album)" */
+{
+    size_t all = strlen(t), n = all;
+    for (;;) {
+        while (n && t[n - 1] == ' ') n--;
+        size_t i = n;
+        if (n && (t[n - 1] == ')' || t[n - 1] == ']')) {
+            int deep = 0;
+            while (i) { i--; if (t[i] == ')' || t[i] == ']') deep++; else if ((t[i] == '(' || t[i] == '[') && !--deep) break; }
+            if (deep || edition(t + i, n - i, false) < least) break;
+        } else {
+            while (i && !(t[i - 1] == '-' && i > 1 && t[i - 2] == ' ' && t[i] == ' ')) i--;
+            if (!i || edition(t + i, n - i, true) != EDITION) break;
+            i--;
+        }
+        while (i && t[i - 1] == ' ') i--;
+        if (!i) break;
+        n = i;
+    }
+    return n ? n : all;
+}
+size_t eta_without_edition(const char *t) { return without(t, EDITION); }
+
 /* ponytail: each song with each other one, only for the album that is open; sort them first if every album is ever asked for at once */
 eta_odd eta_odd_tracks(const int *track, const int *title, size_t n)
 {
@@ -421,7 +475,30 @@ static bool same_tag(const eta_cover *a, const eta_cover *b)   /* the titles are
     return (guest || !strcmp(a->artist, b->artist)) && agree(a, b);
 }
 
-enum { BY_TITLE, BY_ARTIST, BY_SONGS };
+/* The titles are the same without what is in brackets. A name there that is no edition's, "(White Album)", must be missing in the other title, and the songs about as long: "(1955)" and "(1981)" are two. */
+static bool same_edition(const eta_cover *a, const eta_cover *b)
+{
+    if (strcmp(a->artist, b->artist)) return false;
+    size_t bare = without(a->title, SOME_NAME), x = eta_without_edition(a->title), y = eta_without_edition(b->title);
+    bool same = x == y && !strncmp(a->title, b->title, x);
+    if (!same && x != bare && y != bare) return false;
+    if (a->count > b->count) { const eta_cover *c = a; a = b; b = c; }
+    int shared = 0, near = 0;
+    for (int i = 0; i < a->count; i++) {
+        const eta_content *s = &a->songs[i];
+        size_t n = eta_without_edition(s->title);
+        bool in = false, close = false;
+        for (int j = 0; j < b->count && !close; j++) {
+            const eta_content *o = &b->songs[j];
+            if (strncmp(s->title, o->title, n) || eta_without_edition(o->title) != n) continue;
+            in = true; close = fabs(s->seconds - o->seconds) <= 10;
+        }
+        shared += in; near += close;
+    }
+    return (same ? shared : near) * 4 >= a->count * 3;
+}
+
+enum { BY_TITLE, BY_ARTIST, BY_SONGS, BY_EDITION };
 typedef struct { const char *key; const eta_cover *c; int by, i; } named;
 static int by_name(const void *a, const void *b)   /* loose ones last, those with a cover first, then the shortest title: the others may begin with it */
 {
@@ -437,11 +514,14 @@ static int by_name(const void *a, const void *b)   /* loose ones last, those wit
 static int root_of(const int *into, int i) { while (into[i] != i) i = into[i]; return i; }
 bool eta_together(const eta_cover *all, int n, int *root)
 {
-    named *g = malloc(((size_t)n + 1) * 3 * sizeof *g);
-    int *firsts = malloc(((size_t)n + 1) * 3 * sizeof *firsts), k = 0, nf = 0;
+    named *g = malloc(((size_t)n + 1) * 4 * sizeof *g);
+    int *firsts = malloc(((size_t)n + 1) * 4 * sizeof *firsts), k = 0, nf = 0;
+    size_t room = 1;
+    for (int i = 0; i < n; i++) room += strlen(all[i].title) + 1;
+    char *bare = malloc(room), *next = bare;                     /* the titles without what is in brackets */
     char (*sums)[20] = malloc(((size_t)n + 1) * sizeof *sums);   /* of all titles: only albums with the same one are compared */
     bool *placed = calloc((size_t)n + 1, sizeof *placed);        /* by its tag alone: a loose one or a single song then doesn't join that album with one that has its cover */
-    bool ok = g && firsts && sums && placed;
+    bool ok = g && firsts && sums && placed && bare;
     for (int i = 0; i < n; i++) {
         root[i] = i;
         if (!ok) continue;
@@ -453,13 +533,19 @@ bool eta_together(const eta_cover *all, int n, int *root)
             snprintf(sums[i], sizeof sums[i], "%016llx", (unsigned long long)h);
             g[k++] = (named){ sums[i], &all[i], BY_SONGS, i };
         }
+        if (all[i].count && all[i].artist[0]) {
+            size_t m = without(all[i].title, SOME_NAME);
+            memcpy(next, all[i].title, m); next[m] = 0;
+            g[k++] = (named){ next, &all[i], BY_EDITION, i };
+            next += m + 1;
+        }
     }
     if (ok) qsort(g, (size_t)k, sizeof *g, by_name);
     for (int i = 0; ok && i < k; i++) {
         if (i && (g[i].by != g[i - 1].by || strcmp(g[i].key, g[i - 1].key))) nf = 0;
         if (g[i].by != BY_TITLE && (g[i].c->loose || g[i].c->count == 1) && placed[g[i].i]) continue;
         int f = 0;
-        while (f < nf && !(g[i].by == BY_SONGS ? same_songs : alike)(g[firsts[f]].c, g[i].c)) f++;
+        while (f < nf && !(g[i].by == BY_SONGS ? same_songs : g[i].by == BY_EDITION ? same_edition : alike)(g[firsts[f]].c, g[i].c)) f++;
         if (f == nf && g[i].by == BY_TITLE) {   /* the cover knows better than the tag */
             for (f = 0; f < nf && !same_tag(g[firsts[f]].c, g[i].c);) f++;
             if (f < nf) placed[g[i].i] = placed[g[firsts[f]].i] = true;
@@ -467,7 +553,7 @@ bool eta_together(const eta_cover *all, int n, int *root)
         if (f < nf) root[root_of(root, g[i].i)] = root_of(root, g[firsts[f]].i); else firsts[nf++] = i;
     }
     for (int i = 0; ok && i < n; i++) root[i] = root_of(root, i);
-    free(g); free(firsts); free(sums); free(placed);
+    free(g); free(firsts); free(sums); free(placed); free(bare);
     return ok;
 }
 

@@ -3,6 +3,8 @@ import Foundation
 
 extension LibrarySong {
     var plainName: String { Search.plain(title) + "\n" + Search.plain(artist) }
+    /// "Taxman - Remastered 2009" and "Taxman" are the same song in two editions.
+    var anyEdition: String { Album.withoutEdition(Search.plain(title)) + "\n" + Search.plain(artist) }
     /// The same type, sample rate and bits, and as long.
     func alike(_ s: LibrarySong) -> Bool { format == s.format && format?.kind.isEmpty == false && abs(seconds - s.seconds) <= 2 }
     func same(as s: LibrarySong) -> Bool { alike(s) && plainName == s.plainName }
@@ -37,6 +39,9 @@ extension Album {
         let f = of(songs[i])
         return versions.contains { $0 != i && of(songs[$0]) == f } && !songs[i].album.isEmpty ? [f, songs[i].album].filter { !$0.isEmpty }.joined(separator: " · ") : f
     }
+
+    static func withoutEdition(_ s: String) -> String { String(decoding: s.utf8.prefix(eta_without_edition(s)), as: UTF8.self) }
+    private static func mono(_ s: String) -> Bool { s.split { !$0.isLetter }.contains("mono") }
 
     static let singles = "\nSingles"   // no folder has this ID
     var isSingles: Bool { id == Self.singles }
@@ -107,14 +112,19 @@ extension Album {
         var there: [String: [(song: LibrarySong, album: String)]] = [:], versions: [(names: Set<String>, parts: [(disc: Int32, songs: [LibrarySong])])] = []
         for p in parts {
             let album = Search.plain(p.title), disc = eta_disc_number(p.title)
-            let new = p.songs.map { ($0.plainName, $0) }.filter { n, s in !(there[n] ?? []).contains { o, title in
-                o.alike(s) && (eta_begins(title, album) || eta_begins(album, title))   // not "(Mono)" and "(Stereo)"
+            func copy(_ n: String, _ s: LibrarySong) -> Bool { (there[n] ?? []).contains { o, title in
+                o.alike(s) && (eta_begins(title, album) || eta_begins(album, title)) && mono(title) == mono(album)   // not "(Mono)" and "(Stereo)", nor "(Mono)" and one that doesn't say
             } }
+            let all = p.songs.map { ($0.plainName, $0) }
+            // A song of another edition in the same format that is longer or shorter: it was made anew, and stays whole, also with the songs that are as long by chance.
+            let anew = all.contains { n, s in !copy(n, s) && (there[n] ?? []).contains { $0.album != album && $0.song.format == s.format } }
+            let new = anew ? all : all.filter { !copy($0, $1) }
             if new.isEmpty { continue }
             for (n, s) in new { there[n, default: []].append((s, album)) }
             // The same songs in another format are another version; other songs belong to the first: a compilation kept in a folder for each artist, or disc 2.
-            if let i = versions.firstIndex(where: { v in new.filter { v.names.contains($0.0) }.count * 2 < new.count }) { versions[i].names.formUnion(new.map(\.0)); versions[i].parts.append((disc, new.map(\.1))) }
-            else { versions.append((Set(new.map(\.0)), [(disc, new.map(\.1))])) }
+            let names = new.count == all.count ? new.map(\.1.anyEdition) : new.map(\.0)   // what a deluxe edition has besides the album, such as "Taxman (Mono)", belongs to it
+            if let i = versions.firstIndex(where: { v in names.filter(v.names.contains).count * 2 < names.count }) { versions[i].names.formUnion(names + new.map(\.0)); versions[i].parts.append((disc, new.map(\.1))) }
+            else { versions.append((Set(names + new.map(\.0)), [(disc, new.map(\.1))])) }
         }
         var songs: [LibrarySong] = [], starts: [Int] = []
         for v in versions {
@@ -128,7 +138,9 @@ extension Album {
         if a.look == nil, let p = parts.first(where: { $0.look != nil }) { a.look = p.look; a.face = p.pictured }
         else { a.face = parts[0].pictured }
         a.versions = starts
-        if Set(parts.map(\.title)).count > 1 { a.title = String(decoding: a.title.utf8.prefix(eta_without_disc(a.title)), as: UTF8.self) }   // "The Wall (Disc 1)" and its others are "The Wall"
+        if Set(parts.map(\.title)).count > 1 {   // "The Wall (Disc 1)" and its others are "The Wall", and the editions of "Revolver" too
+            let t = withoutEdition(a.title); a.title = withoutEdition(String(decoding: t.utf8.prefix(eta_without_disc(t)), as: UTF8.self))
+        }
         return a
     }
 }
