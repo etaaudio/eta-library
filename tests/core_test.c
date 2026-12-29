@@ -336,13 +336,41 @@ int main(void)
 #define LEFT(t, n) assert(eta_without_edition(t) == (n))
             LEFT("Revolver [2009 Mono Remaster]", 8); LEFT("Revolver (Deluxe Edition) [MFSL]", 8); LEFT("Taxman - Remastered 2009", 6); LEFT("Help! (50th Anniversary Super Deluxe Version)", 5);
             LEFT("Revolver", 8); LEFT("Alive (Live) [Remastered]", 12); LEFT("Box (Disc 1)", 12); LEFT("1989 (Taylor's Version)", 23); LEFT("[Mono]", 6); LEFT("The Beatles (White Album)", 25); LEFT("Trip - Mono Lake", 16); LEFT("a) [mono", 8); LEFT("", 0); LEFT(" - mono", 7); LEFT("-", 1);
+            assert(eta_disc_number("The Beatles (White Album) [Disc 2] [2009 Mono Remaster]") == 2 && eta_disc_number("White Album (Disk 1) [MFSL]") == 1 && eta_disc_number("1967: Sunshine Tomorrow 1/2") == 1 && eta_disc_number("X (2/2)") == 2);
+            assert(!eta_disc_number("8 1/2") && eta_disc_number("Volume 2 1982-1984") == 2 && eta_disc_number("Vol. 3") == 3 && !eta_disc_number("Volumes 1") && !eta_disc_number("Volume 2nd") && !eta_disc_number("1/2") && !eta_disc_number("X 3/2") && !eta_disc_number("X 9/11/01") && eta_without_disc("1967: Sunshine Tomorrow 1/2") == 23 && eta_without_disc("8 1/2") == 5);
             const eta_content st[] = { { "a", 100, 1 }, { "b", 200, 2 }, { "c", 300, 3 }, { "d", 400, 4 } }, mo[] = { { "a", 104, 1 }, { "b - remastered 2009", 195, 2 }, { "c", 306, 3 }, { "d", 440, 4 }, { "e", 90, 5 } },
-                              re[] = { { "a", 160, 1 }, { "b", 260, 2 }, { "c", 390, 3 }, { "d", 480, 4 } }, no[] = { { "p", 100, 1 }, { "q", 200, 2 }, { "r", 300, 3 }, { "s", 400, 4 } };
+                              re[] = { { "a", 160, 1 }, { "b", 260, 2 }, { "c", 390, 3 }, { "d", 480, 4 } }, no[] = { { "p", 130, 1 }, { "q", 170, 2 }, { "r", 300, 3 }, { "s", 440, 4 } };
             uint8_t p[2][ETA_SPOTS]; memset(p[0], 20, ETA_SPOTS); memset(p[1], 220, ETA_SPOTS);
             const struct { const char *a, *b, *by; int n; const eta_content *s; bool one; } T[] = {
                 { "x [2009 mono remaster]", "x [2009 stereo remaster]", "y", 5, mo, true }, { "x", "x [mfsl]", "y", 5, mo, true }, { "x (deluxe edition)", "x", "y", 4, re, true }, { "x", "x (white album)", "y", 5, mo, true },
                 { "x", "x [mono]", "z", 5, mo, false }, { "x", "x [mono]", "y", 4, no, false }, { "x", "x (live)", "y", 5, mo, false }, { "x", "x (y's version)", "y", 5, mo, false },
                 { "x", "x (1981)", "y", 4, re, false }, { "x (1955)", "x (1981)", "y", 5, mo, false }, { "x", "x ii", "y", 5, mo, false } };
+            {   /* as they are in a real library: two discs in three editions, one of them without a cover */
+                const eta_content a1[] = { { "a", 100, 1 }, { "b & c", 200, 2 }, { "don't", 300, 3 } }, a2[] = { { "p", 100, 1 }, { "q", 200, 2 }, { "r", 300, 3 } }, b1[] = { { "a", 106, 1 }, { "b and c", 195, 2 }, { "dont", 303, 3 } }, b2[] = { { "p", 92, 1 }, { "q", 203, 2 }, { "r", 301, 3 } },
+                                  z1[] = { { "a", 103, 1 }, { "b & c", 201, 2 }, { "don't", 304, 3 } }, li[] = { { "a", 30, 1 }, { "b & c", 150, 2 }, { "don't", 500, 3 } }, un[] = { { "track 1", 101, 1 }, { "track 2", 201, 2 }, { "track 3", 299, 3 } };
+                const struct { const char *title, *by; const eta_content *s; int is, own; } W[] = {   /* own: each edition by itself */
+                    { "the beatles (white album) [disc 1] [2009 stereo remaster]", "the beatles", a1, 0, 0 }, { "the beatles (white album) [disc 2] [2009 stereo remaster]", "the beatles", a2, 0, 0 },
+                    { "the beatles (white album) [disc 1] [2009 mono remaster]", "the beatles", b1, 0, 1 }, { "the beatles (white album) [disc 2] [2009 mono remaster]", "the beatles", b2, 0, 1 },
+                    { "white album (disk 1) [mfsl]", "the beatles", a1, 0, 2 }, { "white album (disk 2) [mfsl]", "beatles", a2, 0, 2 },
+                    { "1967: sunshine tomorrow 1/2", "the beach boys", a1, 3, 3 }, { "1967: sunshine tomorrow 2/2", "the beach boys", a2, 3, 3 }, { "1967 - sunshine tomorrow", "beach boys", b1, 3, 3 },
+                    { "emmerdale", "the cardigans", a1, 4, 4 }, { "the cardigans - emmerdale (1994)", "cardigans", un, 4, 5 },
+                    { "live 1/2", "the beatles", a1, 6, 6 }, { "white album (disk 1)", "phish", a1, 7, 7 },
+                    { "volume 1 (1980-1982)", "eighties complete", a1, 8, 2 + 8 }, { "volume 2 1982-1984", "eighties complete", a2, 8, 2 + 8 }, { "volume 5 more german artists", "eighties complete", b1, 8, 2 + 8 }, { "volume 1", "she & him", a1, 9, 9 }, { "volume 2", "she & him", a2, 11, 11 },
+                    { "led zeppelin iv", "led zeppelin", a1, 12, 12 }, { "led zeppelin - the complete studio recordings -1971 led zeppelin iv", "led zeppelin", z1, 12, 13 }, { "the song remains the same", "led zeppelin", li, 14, 14 }, { "the very best of elvis costello [disc 1]", "elvis costello", a1, 15, 15 }, { "the very best of elvis costello [disc 2]", "elvis costello", a2, 15, 15 } };
+                enum { N = sizeof W / sizeof *W };
+                for (int turn = 0; turn < N; turn++) for (int own = 0; own < 2; own++) {
+                    eta_cover c[N]; int r[N]; char id[N][4];
+                    uint8_t pics[N][ETA_SPOTS]; eta_content sung[N][3];
+#define W_(i) W[((i) + turn) % N]
+                    for (int i = 0; i < N; i++) { memset(pics[i], ((i + turn) % N) * 10, ETA_SPOTS); snprintf(id[i], 4, "%d", (i * 5) % N); c[i] = (eta_cover){ W_(i).title, W_(i).by, id[i], W_(i).own == 2 || W_(i).own == 10 ? NULL : pics[i], -1, .1 * i, W_(i).own != 2 && W_(i).own != 10, false, true, false, 3, sung[i] }; for (int j = 0; j < 3; j++) { sung[i][j] = W_(i).s[j]; sung[i][j].seconds += 50 * W_(i).is; } }   /* others have other songs */
+                    assert(eta_together_if(c, N, r, !own));
+                    for (int i = 0; i < N; i++) for (int k = 0; k < i; k++) {
+                        bool want = own ? W_(i).own == W_(k).own : W_(i).is == W_(k).is;
+                        if ((r[i] == r[k]) != want) fprintf(stderr, "%d %d: %s | %s\n", turn, own, c[i].title, c[k].title);
+                        assert((r[i] == r[k]) == want);
+                    }
+                }
+            }
             for (size_t i = 0; i < sizeof T / sizeof *T; i++) for (int turn = 0; turn < 2; turn++) {
                 eta_cover c[2]; int r[2];
                 c[turn] = (eta_cover){ T[i].a, "y", "0", p[0], -1, .5, true, false, true, false, 4, st };
