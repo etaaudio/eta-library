@@ -350,22 +350,22 @@ int main(void)
                 { "x", "x (1981)", "y", 4, re, false }, { "x (1955)", "x (1981)", "y", 5, mo, false }, { "x", "x ii", "y", 5, mo, false } };
             {   /* as they are in a real library: two discs in three editions, one of them without a cover */
                 const eta_content a1[] = { { "a", 100, 1 }, { "b & c", 200, 2 }, { "don't", 300, 3 } }, a2[] = { { "p", 100, 1 }, { "q", 200, 2 }, { "r", 300, 3 } }, b1[] = { { "a", 106, 1 }, { "b and c", 195, 2 }, { "dont", 303, 3 } }, b2[] = { { "p", 92, 1 }, { "q", 203, 2 }, { "r", 301, 3 } },
-                                  z1[] = { { "a", 103, 1 }, { "b & c", 201, 2 }, { "don't", 304, 3 } }, li[] = { { "a", 30, 1 }, { "b & c", 150, 2 }, { "don't", 500, 3 } }, un[] = { { "track 1", 101, 1 }, { "track 2", 201, 2 }, { "track 3", 299, 3 } };
+                                  x2[] = { { "u", 111, 1 }, { "v", 222, 2 }, { "w", 333, 3 } }, dx[] = { { "01 a", 90, 1 }, { "led zeppelin - b & c", 220, 2 }, { "03 don't", 320, 3 } }, z1[] = { { "a", 103, 1 }, { "b & c", 201, 2 }, { "don't", 304, 3 } }, li[] = { { "a", 30, 1 }, { "b & c", 150, 2 }, { "don't", 500, 3 } }, un[] = { { "track 1", 101, 1 }, { "track 2", 201, 2 }, { "track 3", 299, 3 } };
                 const struct { const char *title, *by; const eta_content *s; int is, own; } W[] = {   /* own: each edition by itself */
                     { "the beatles (white album) [disc 1] [2009 stereo remaster]", "the beatles", a1, 0, 0 }, { "the beatles (white album) [disc 2] [2009 stereo remaster]", "the beatles", a2, 0, 0 },
                     { "the beatles (white album) [disc 1] [2009 mono remaster]", "the beatles", b1, 0, 1 }, { "the beatles (white album) [disc 2] [2009 mono remaster]", "the beatles", b2, 0, 1 },
                     { "white album (disk 1) [mfsl]", "the beatles", a1, 0, 2 }, { "white album (disk 2) [mfsl]", "beatles", a2, 0, 2 },
                     { "1967: sunshine tomorrow 1/2", "the beach boys", a1, 3, 3 }, { "1967: sunshine tomorrow 2/2", "the beach boys", a2, 3, 3 }, { "1967 - sunshine tomorrow", "beach boys", b1, 3, 3 },
-                    { "emmerdale", "the cardigans", a1, 4, 4 }, { "the cardigans - emmerdale (1994)", "cardigans", un, 4, 5 },
+                    { "sunshine tomorrow - disc 2", "the beach boys", x2, 3, 3 }, { "emmerdale", "the cardigans", a1, 4, 4 }, { "the cardigans - emmerdale (1994)", "cardigans", un, 4, 5 },
                     { "live 1/2", "the beatles", a1, 6, 6 }, { "white album (disk 1)", "phish", a1, 7, 7 },
                     { "volume 1 (1980-1982)", "eighties complete", a1, 8, 2 + 8 }, { "volume 2 1982-1984", "eighties complete", a2, 8, 2 + 8 }, { "volume 5 more german artists", "eighties complete", b1, 8, 2 + 8 }, { "volume 1", "she & him", a1, 9, 9 }, { "volume 2", "she & him", a2, 11, 11 },
-                    { "led zeppelin iv", "led zeppelin", a1, 12, 12 }, { "led zeppelin - the complete studio recordings -1971 led zeppelin iv", "led zeppelin", z1, 12, 13 }, { "the song remains the same", "led zeppelin", li, 14, 14 }, { "the very best of elvis costello [disc 1]", "elvis costello", a1, 15, 15 }, { "the very best of elvis costello [disc 2]", "elvis costello", a2, 15, 15 } };
+                    { "led zeppelin iv", "led zeppelin", a1, 12, 12 }, { "led zeppelin - the complete studio recordings -1971 led zeppelin iv", "led zeppelin", z1, 12, 13 }, { "led zeppelin iv (deluxe edition)", "led zeppelin", dx, 12, 16 }, { "the complete studio recordings - 1970 led zeppelin iii", "led zeppelin", a2, 17, 17 }, { "the song remains the same", "led zeppelin", li, 14, 14 }, { "the very best of elvis costello [disc 1]", "elvis costello", a1, 15, 15 }, { "the very best of elvis costello [disc 2]", "elvis costello", a2, 15, 15 } };
                 enum { N = sizeof W / sizeof *W };
                 for (int turn = 0; turn < N; turn++) for (int own = 0; own < 2; own++) {
                     eta_cover c[N]; int r[N]; char id[N][4];
                     uint8_t pics[N][ETA_SPOTS]; eta_content sung[N][3];
 #define W_(i) W[((i) + turn) % N]
-                    for (int i = 0; i < N; i++) { memset(pics[i], ((i + turn) % N) * 10, ETA_SPOTS); snprintf(id[i], 4, "%d", (i * 5) % N); c[i] = (eta_cover){ W_(i).title, W_(i).by, id[i], W_(i).own == 2 || W_(i).own == 10 ? NULL : pics[i], -1, .1 * i, W_(i).own != 2 && W_(i).own != 10, false, true, false, 3, sung[i] }; for (int j = 0; j < 3; j++) { sung[i][j] = W_(i).s[j]; sung[i][j].seconds += 50 * W_(i).is; } }   /* others have other songs */
+                    for (int i = 0; i < N; i++) { memset(pics[i], ((i + turn) % N) * 8, ETA_SPOTS); snprintf(id[i], 4, "%d", (i * 5) % N); c[i] = (eta_cover){ W_(i).title, W_(i).by, id[i], W_(i).own == 2 || W_(i).own == 10 ? NULL : pics[i], -1, .1 * i, W_(i).own != 2 && W_(i).own != 10, false, true, false, 3, sung[i] }; for (int j = 0; j < 3; j++) { sung[i][j] = W_(i).s[j]; sung[i][j].seconds += 50 * W_(i).is; } }   /* others have other songs */
                     assert(eta_together_if(c, N, r, !own));
                     for (int i = 0; i < N; i++) for (int k = 0; k < i; k++) {
                         bool want = own ? W_(i).own == W_(k).own : W_(i).is == W_(k).is;

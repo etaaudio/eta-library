@@ -326,6 +326,9 @@ import ImageIO
                 g = one([on("a", "Abbey Road", four, cd), on("MFSL/b", "Abbey Road", four, cd)]); check(g.count == 1 && g[0].versions == [0, 4] && g[0].songs[0].path.contains("MFSL") && g[0].heading(0).hasSuffix("MFSL"), "also if only the folder says it is MFSL")
                 g = one([on("a", "Led Zeppelin - The Complete Studio Recordings -1971 Led Zeppelin IV", four, cd, pic: nil, longer: 3), on("b", "Led Zeppelin IV", four, cd, pic: pic(2))])
                 check(g.count == 1 && g[0].title == "Led Zeppelin IV" && g[0].versions == [0, 4], "an album from a box is the same, and has the shorter name: \(g.map(\.title))")
+                g = one([on("a", "Led Zeppelin - The Complete Studio Recordings -1971 Led Zeppelin IV", four, cd), on("b", "Led Zeppelin IV (Deluxe Edition)", (four + two).map { "x " + $0 }.enumerated().map { "\($0.offset + 1) " + $0.element.dropFirst(2) }, cd, pic: pic(2), longer: 9)])
+                check(g.count == 1 && g[0].title == "Led Zeppelin IV", "also by the name after the year, with other lengths and numbers before the songs: \(g.map(\.title))")
+                g = one([on("a", "1967: Sunshine Tomorrow 1/2", four, cd), on("b", "Sunshine Tomorrow - Disc 2", two, cd, pic: pic(2))]); check(g.count == 1 && titles(g[0]) == four + two, "a disc with the year before its name and one without: \(g.map(\.title))")
                 g = one([on("a1", "1967: Sunshine Tomorrow 1/2", four, cd), on("a2", "1967: Sunshine Tomorrow 2/2", two, cd), on("b", "1967 - Sunshine Tomorrow", four + two, cd, pic: pic(2), longer: 3)]); check(g.count == 1 && g[0].versions == [0, 8] && g[0].title.hasSuffix("Tomorrow"), "1/2 is a disc: \(g.map(\.title)) \(g[0].versions)")
             }
             check(one([st, on("t", "Revolver (Live)", four, cd, pic: pic(2), longer: 60)]).count == 2, "a concert is no edition")
