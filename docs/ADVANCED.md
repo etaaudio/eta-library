@@ -41,7 +41,7 @@ Below a cover are only its name and artist. Its format, genre, tempo, color and 
 Scrolling over the covers goes faster once you have passed 20 albums in one go, up to ten times. Rest for half a second or turn back, and it goes album by album again.
 The bar keeps its colors while you scroll. The window takes the color of a cover once you stop there.
 
-Click the middle cover, or press Return, to open the album: its songs, and a button to play it. Click beside it, or press Escape, to go back to the covers.
+Click the middle cover, or press Return, to open the album: its songs, and a button to play it. Click beside it, or press Escape, to go back to the covers. Another order leads back to them too, with that album in the middle.
 Double-click a cover, also one at the side, to play its album.
 On the album's page, double-click the cover to go through all its pictures: those in its folder and in folders there without music, such as "Scans", and those inside the songs.
 Dropping an album that is in the library already, its folder or its songs, opens it too.
@@ -66,6 +66,7 @@ The cover may be another size or quality. If neither title begins with the other
 ## Search
 
 Every word must be in the song's title, artist, album, genre, composer, year or file name; capitals and accents don't matter.
+Click beside the covers, or press Escape, to leave the search: the album in the middle stays there.
 Fields narrow it down: `artist:"miles davis"` `title:` `album:` `genre:` `composer:` `year:1959` `year:1970-1979` `bpm:118-126` `bpm:>140`
 `color:blue` (red, orange, yellow, green, cyan, blue, purple, pink, white, grey, black) `cover:hat` `format:dsd` (`dsd256`, `hi-res`, `cd`, a sample rate such as `44.1`, or a file type such as `flac`; `format:` alone lists yours).
 

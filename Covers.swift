@@ -14,7 +14,7 @@ extension Image { init(_ p: Picture) { self.init(nsImage: p) } }
 /// The covers: the middle one faces you, the others lean against each other at its sides. Only those in view exist.
 struct Covers: View, Animatable {
     var at: Double, floor: Color.Resolved, glow: Color.Resolved   // all glide: the reflections and the glow go with the window
-    let albums: [Album], side: CGFloat, flat: Bool, lit: Album.ID?, tap: (Int) -> Void   // lit: the one that plays
+    let albums: [Album], side: CGFloat, flat: Bool, lit: Album.ID?, hover: (Album.ID, Bool) -> Void, tap: (Int) -> Void   // lit: the one that plays
     @Environment(\.colorScheme) private var scheme
     var animatableData: AnimatablePair<Double, AnimatablePair<Color.Resolved.AnimatableData, Color.Resolved.AnimatableData>> {
         get { .init(at, .init(floor.animatableData, glow.animatableData)) }
@@ -37,7 +37,7 @@ struct Covers: View, Animatable {
                     Rectangle().fill(.black).frame(width: side, height: side)
                         .shadow(color: a.id == lit ? Color(glow) : .black.opacity(scheme == .dark ? 0.6 : 0.45), radius: side * 0.1, y: a.id == lit ? 0 : side * 0.02)   // a blur of 0.05: SwiftUI counts it twice
                 }
-                .contentShape(Rectangle()).onTapGesture { tap(i) }
+                .contentShape(Rectangle()).onTapGesture { tap(i) }.onHover { hover(a.id, $0) }
                 .modifier(Lean(d: d, side: side, flat: flat))
             }
         }
@@ -253,6 +253,9 @@ private extension Order { var half: Bool { self == .genre || self == .format } }
 
 /// The library's orders on a glass slider, for the bar of a player, too: click one, or drag the glass. Another click on Tempo changes between tempo and key. A double-click on Genre or Format sorts by both, with the glass over the two.
 struct OrderSlider: View {
+    /// The covers don't show: a click leads to them, and Tempo doesn't change to key.
+    var away = false
+    var then: () -> Void = {}   // after each click, also on the order that is chosen already
     @AppStorage("libraryOrder") private var order = Order.tempo
     @AppStorage("libraryByKey") private var byKey = false   // which half of Tempo was used last
     @GestureState private var moved: CGFloat?
@@ -268,8 +271,8 @@ struct OrderSlider: View {
             ChosenGlass().frame(width: order == .both && moved == nil ? 2 * w : w, height: h).scaleEffect(moved == nil ? 1 : 1.06).offset(x: place(moved ?? 0))
             HStack(spacing: 0) {
                 ForEach(all) { o in
-                    Button { if o == .tempo && order.keyed { byKey.toggle() }; pick(o.half && twice ? .both : o); last = .now } label: { Text(o == .tempo && byKey ? Order.key.label : o.label).fontWeight(on(o) ? .semibold : .regular).frame(width: w, height: h).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).accessibilityAddTraits(on(o) ? .isSelected : []).help(o.half ? "Double-click to sort by genre and format" : o == .tempo && order.keyed ? "Click for \(byKey ? "tempo" : "key")" : "")
+                    Button { if o == .tempo && order.keyed && !away { byKey.toggle() }; pick(o.half && twice ? .both : o); last = .now } label: { Text(o == .tempo && byKey ? Order.key.label : o.label).fontWeight(on(o) ? .semibold : .regular).frame(width: w, height: h).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).accessibilityAddTraits(on(o) ? .isSelected : []).help(o.half ? "Double-click to sort by genre and format" : o == .tempo && order.keyed && !away ? "Click for \(byKey ? "tempo" : "key")" : "")
                 }
             }
         }
@@ -278,10 +281,10 @@ struct OrderSlider: View {
             .onEnded { v in pick(all[Int((place(v.translation.width) / w).rounded())]) })
         .animation(still ? nil : .spring(duration: 0.35, bounce: 0.25), value: order).animation(still ? nil : .spring(duration: 0.3), value: moved == nil)
         .padding(3).background(.primary.opacity(0.09), in: Capsule()).fixedSize()
-        .accessibilityElement(children: .contain).accessibilityLabel("Sort by").accessibilityAction(named: "Genre and Format") { order = .both }
+        .accessibilityElement(children: .contain).accessibilityLabel("Sort by").accessibilityAction(named: "Genre and Format") { order = .both; then() }
     }
 
-    private func pick(_ o: Order) { order = o == .tempo && byKey ? .key : o }
+    private func pick(_ o: Order) { order = o == .tempo && byKey ? .key : o; then() }
     private func on(_ o: Order) -> Bool { o == order || o == .tempo && order == .key || order == .both && o.half }
     #if os(macOS)
     private var twice: Bool { NSApp.currentEvent.map { [.leftMouseDown, .leftMouseUp].contains($0.type) && $0.clickCount == 2 } ?? false }

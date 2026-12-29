@@ -27,6 +27,8 @@ struct LibraryView: View {
     @State private var wheel: Any?
     @State private var clicked: Album?     // the cover of the last click, for a second one
     @State private var over = false
+    @State private var under = Set<Album.ID>()   // the covers below the pointer
+    @State private var beside = false      // the pointer is over the heading or the names
     @State private var bar = false         // the pointer is over the bar
     @State private var roll: Double?       // while scrolling on the bar: where the bubble is on it, 0 to 1
     @State private var turn = 0            // one more when covers may have changed
@@ -46,18 +48,21 @@ struct LibraryView: View {
         VStack(spacing: 0) {
             if field { top }
             if let opened { page(opened).id(opened.cover).transition(.opacity) } else if let album {
-                if order != .colour { heading }
+                if order != .colour { heading.modifier(Empty(leave: leave, over: $beside)) }
                 GeometryReader { g in row(side: min(g.size.height / (order == .colour ? 1.3 : 1.24), g.size.width * 0.4)).frame(width: g.size.width, height: g.size.height) }
                     .frame(minHeight: 150)
-                about(album).frame(maxWidth: .infinity).overlay(alignment: .bottomLeading) { if !library.chosen.isEmpty { selection } }
+                about(album).frame(maxWidth: .infinity).modifier(Empty(leave: leave, over: $beside)).overlay(alignment: .bottomLeading) { if !library.chosen.isEmpty { selection } }
                 Shelves(albums: found, order: order, strip: strip, chosen: library.chosen, shelf: order.shelfID(album), middle: place, roll: roll, go: jump) { follow($0) } drag: { library.drag($0, of: found, middle: place) }
                     .frame(height: 34).onHover { bar = $0 }.padding(.horizontal, 28).padding(.top, 14)
                 VStack(spacing: 0) {   // the names and the heading take their room from the songs, not from the covers
                     if order.named { ShelfNames(strip: strip, widths: widths, middle: place, go: jump).padding(.horizontal, 28) }
                     songs(album).padding(.horizontal, 14).padding(.top, 8)
                 }.frame(minHeight: order.named ? 92 : 70, idealHeight: order == .colour ? 170 : 134, maxHeight: order == .colour ? 190 : 154)
-            } else { empty.frame(maxWidth: .infinity, maxHeight: .infinity) }
+            } else { empty.frame(maxWidth: .infinity, maxHeight: .infinity).modifier(Empty(leave: leave, over: $beside)) }
         }
+        // Escape: first what lies over the covers, then the open album, then the search. One button: with one for each, SwiftUI loses the key as they change places.
+        .background { if opened != nil || !query.isEmpty { Button("Back") { if opened != nil { close() } else { library.leave() } }.keyboardShortcut(.cancelAction).disabled(covered).opacity(0).accessibilityHidden(true) } }
+        .onChange(of: !query.isEmpty && !covered && opened == nil && (beside || over && under.isEmpty)) { library.leaving = $1 }
         .background { floor.ignoresSafeArea() }
         .task(id: album?.look) {
             if ground != nil { try? await Task.sleep(for: .seconds(0.3)) }   // the next cover starts this anew
@@ -75,7 +80,7 @@ struct LibraryView: View {
             if new != glow { withAnimation(still ? nil : .easeOut(duration: 0.25)) { glow = new } }
         }
         .onAppear { sort(); wheel = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown]) { ($0.type == .scrollWheel ? scrolled($0) : twice($0)) ? nil : $0 } }
-        .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil }
+        .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil; library.leaving = false }
         .onChange(of: library.albums) { sort(); turn += 1 }
         .onChange(of: order) { sort() }
         .onChange(of: library.query) { sort() }
@@ -114,23 +119,25 @@ struct LibraryView: View {
         HStack(spacing: 12) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").fontWeight(.semibold)
-                TextField("Search", text: $library.query, prompt: Text("Search, or bpm:118-126  color:blue  year:1970-1979")).textFieldStyle(.plain).onExitCommand { library.query = "" }
+                TextField("Search", text: $library.query, prompt: Text("Search, or bpm:118-126  color:blue  year:1970-1979")).textFieldStyle(.plain).onExitCommand { library.leave() }
                 if !query.isEmpty {
-                    Button { library.query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear Search")
+                    Button { library.leave() } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(library.leaving ? .primary : .secondary).accessibilityLabel("Clear Search")
                 }
             }
             .padding(.horizontal, 10).frame(maxWidth: 420, minHeight: 30).background(.primary.opacity(0.08), in: Capsule())
             .help("Type words from titles, artists, albums, genres, composers or file names.\nTo search one field, type its name first: artist: title: album: genre: composer: year: bpm: color: format:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959  format:44.1")
-            if !library.inAlbum { OrderSlider(); EditionsLens(on: $library.editions) }
+            OrderSlider(away: opened != nil) { if opened != nil { withAnimation(still ? nil : .easeOut(duration: 0.2)) { library.toCovers() } } }
+            EditionsLens(on: $library.editions)
             LibraryFolders(library: library, removed: removed).menuStyle(.borderlessButton).fixedSize()
             Spacer(minLength: 0)
         }.padding(.horizontal, 28).padding(.vertical, 12)
     }
 
     private func row(side: CGFloat) -> some View {
-        Covers(at: at, floor: floor.resolve(in: EnvironmentValues()), glow: light, albums: shown, side: side, flat: still, lit: playing) { i in clicked = shown[i]; if i == middle { open() } else { go(Double(i)) } }
+        Covers(at: at, floor: floor.resolve(in: EnvironmentValues()), glow: light, albums: shown, side: side, flat: still, lit: playing, hover: { if $1 { under.insert($0) } else { under.remove($0) } }) { i in clicked = shown[i]; if i == middle { open() } else { go(Double(i)) } }
             .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).mask { Rectangle().padding(.top, -side * 0.15) }   // the shadows and the glow reach above the row
-            .onHover { over = $0 }
+            .onTapGesture { leave() }   // beside the covers, which have their own
+            .onHover { over = $0; if !$0 { under = [] } }
             .gesture(DragGesture(minimumDistance: 4).onChanged {
                 let start = from ?? at
                 from = start
@@ -199,7 +206,6 @@ struct LibraryView: View {
     private func page(_ a: Album) -> some View {
         songs(a, large: true)
             .overlay { Beside(click: close).ignoresSafeArea(edges: .bottom) }
-            .background { Button("Close") { close() }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
     }
 
     private func header(_ a: Album) -> some View {
@@ -312,8 +318,11 @@ struct LibraryView: View {
         Task { keys = true }
     }
 
+    /// A click on empty space.
+    private func leave() { if !query.isEmpty, !again { library.leave() } }
+
     private func sort() {
-        let was = middle
+        let was = middle; under = []
         found = Search(query).albums(in: library.albums, words: library.words, by: order)
         strip = Strip(found, order); widths = ShelfNames.widths(strip)
         shown = library.narrow(found)
@@ -356,6 +365,13 @@ struct LibraryView: View {
     private func playSongs(_ a: Album, _ i: Int) { let v = a.version(of: i); play(a.songs[v].map(\.url), i - v.lowerBound) }
     private func playSong(_ a: Album, _ ids: Set<LibrarySong.ID>) { if let i = a.songs.firstIndex(where: { ids.contains($0.id) }) { playSongs(a, i) } }
 
+}
+
+/// Empty space around the covers: a click there leaves the search.
+private struct Empty: ViewModifier {
+    let leave: () -> Void
+    @Binding var over: Bool
+    func body(content: Content) -> some View { content.contentShape(Rectangle()).onTapGesture(perform: leave).onHover { over = $0 }.onDisappear { over = false } }
 }
 
 /// The cover on an album's page. A double-click shows all its pictures.
