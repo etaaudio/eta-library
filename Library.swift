@@ -655,16 +655,18 @@ private struct Read: Sendable {
     /// `read`: its header with the picture, if someone has it already.
     static func look(_ url: URL, _ read: SongTags? = nil) -> Look? {
         guard let h = read ?? SongTags(url, picture: true) else {
-            return wait { await Cover.large(url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map { Look.of($0, url) }   // not `of`: that may have the old one
+            return wait { await Cover.large(url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map { seen($0, url) }   // not `of`: that may have the old one
         }
         let dir = url.deletingLastPathComponent()   // the same names as in Cover.swift
-        if SongTags.chosen(url) { for n in ["cover.jpg", "cover.png"] { if let i = small(CGImageSourceCreateWithURL(dir.appendingPathComponent(n) as CFURL, nil)) { return Look.of(i, url) } } }
-        if let d = h.picture, let i = small(CGImageSourceCreateWithData(d as CFData, nil)) { return Look.of(i, url) }
+        if SongTags.chosen(url) { for n in ["cover.jpg", "cover.png"] { if let i = small(CGImageSourceCreateWithURL(dir.appendingPathComponent(n) as CFURL, nil)) { return seen(i, url) } } }
+        if let d = h.picture, let i = small(CGImageSourceCreateWithData(d as CFData, nil)) { return seen(i, url) }
         for n in ["cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg"] {   // not lazy…first: that opens the file twice, and stops the app if it is gone by then
-            if let i = small(CGImageSourceCreateWithURL(dir.appendingPathComponent(n) as CFURL, nil)) { return Look.of(i, url) }
+            if let i = small(CGImageSourceCreateWithURL(dir.appendingPathComponent(n) as CFURL, nil)) { return seen(i, url) }
         }
         return nil
     }
+
+    private static func seen(_ i: CGImage, _ url: URL) -> Look { let l = Look.of(i, url); Cover.store(i, url, l.mark); return l }
 
     /// Nil for more than 50 million pixels: some pictures of a few MB need gigabytes to open.
     private static func small(_ s: CGImageSource?) -> CGImage? {

@@ -14,7 +14,9 @@ extension Image { init(_ p: Picture) { self.init(nsImage: p) } }
 /// The covers: the middle one faces you, the others lean against each other at its sides. Only those in view exist.
 struct Covers: View, Animatable {
     var at: Double, floor: Color.Resolved, glow: Color.Resolved   // all glide: the reflections and the glow go with the window
-    let albums: [Album], side: CGFloat, flat: Bool, lit: Album.ID?, hover: (Album.ID, Bool) -> Void, tap: (Int) -> Void   // lit: the one that plays
+    let albums: [Album], side: CGFloat, flat: Bool, lit: Album.ID?   // lit: the one that plays
+    var sharp = 0   // how many in the middle are, once the row stands still; the others stay small pictures, which are softer as they are stretched: a blur that costs nothing
+    let hover: (Album.ID, Bool) -> Void, tap: (Int) -> Void
     @Environment(\.colorScheme) private var scheme
     var animatableData: AnimatablePair<Double, AnimatablePair<Color.Resolved.AnimatableData, Color.Resolved.AnimatableData>> {
         get { .init(at, .init(floor.animatableData, glow.animatableData)) }
@@ -23,22 +25,19 @@ struct Covers: View, Animatable {
 
     var body: some View {
         let floor = Color(floor), end = max(0, min(albums.count, Int(at) + 11)), near = min(max(0, Int(at) - 9), end)..<end   // still gliding, it can be past the end of a row that just got shorter
+        let rests = abs(at - at.rounded()) < 0.01   // the end of a spring takes long and can't be seen
         ZStack {
             ForEach(near.map { (i: $0, a: albums[$0]) }, id: \.a.cover) { i, a in   // a changed cover starts anew
-                let d = Double(i) - at, c = min(max(d, -1), 1)
-                VStack(spacing: 2) {
-                    CoverArt(album: a, side: side, sharp: false, wait: d == 0 ? 1 : nil)   // small, as the row moves; the middle one's large picture is saved once it stands still, for the open album
-                    CoverArt(album: a, side: side, sharp: false).scaleEffect(y: -1).opacity(0.28)   // the shiny floor
-                        .frame(height: side * 0.22, alignment: .top).clipped()
-                        .overlay { LinearGradient(colors: [floor.opacity(0.2), floor], startPoint: .top, endPoint: .bottom) }.background(floor)
-                }
-                .overlay { Color.black.opacity(a.id == lit ? 0 : 0.35 * abs(c)).padding(.bottom, side * 0.22 + 2) }   // the light is on the middle one, and on the one that plays
-                .background(alignment: .top) {   // each has a soft shadow, the one that plays a glow in its place
-                    Rectangle().fill(.black).frame(width: side, height: side)
-                        .shadow(color: a.id == lit ? Color(glow) : .black.opacity(scheme == .dark ? 0.6 : 0.45), radius: side * 0.1, y: a.id == lit ? 0 : side * 0.02)   // a blur of 0.05: SwiftUI counts it twice
-                }
-                .contentShape(Rectangle()).onTapGesture { tap(i) }.onHover { hover(a.id, $0) }
-                .modifier(Lean(d: d, side: side, flat: flat))
+                let d = Double(i) - at, c = min(max(d, -1), 1), middle = abs(d) < 0.5, few = abs(d) < Double(sharp) / 2
+                // Small while the row moves. Once it stands still, the middle one's large picture is read, for the open album too, then the others'.
+                CoverArt(album: a, side: side, sharp: few, wait: rests && (middle || few) ? few ? 0.1 : 1 : nil, floor: floor)
+                    .overlay { Color.black.opacity(a.id == lit ? 0 : 0.35 * abs(c)).padding(.bottom, side * 0.22 + 2) }   // the light is on the middle one, and on the one that plays
+                    .background(alignment: .top) {   // each has a soft shadow, the one that plays a glow in its place
+                        Rectangle().fill(.black).frame(width: side, height: side)
+                            .shadow(color: a.id == lit ? Color(glow) : .black.opacity(scheme == .dark ? 0.6 : 0.45), radius: side * 0.1, y: a.id == lit ? 0 : side * 0.02)   // a blur of 0.05: SwiftUI counts it twice
+                    }
+                    .contentShape(Rectangle()).onTapGesture { tap(i) }.onHover { hover(a.id, $0) }
+                    .modifier(Lean(d: d, side: side, flat: flat))
             }
         }
     }
@@ -59,29 +58,54 @@ struct Lean: ViewModifier {
 
 struct CoverArt: View {
     let album: Album, side: CGFloat, sharp: Bool
-    var wait: Double?   // seconds until the large picture is read and saved, from a NAS perhaps; nil: not now
+    var wait: Double?   // seconds until the large picture is read and saved, from a NAS perhaps; nil: not now, and the small one shows
+    var floor: Color?   // in the row: with its reflection, and read only in its turn
     @State private var image: Picture?
     @State private var large: Picture?
-    private static let kept: NSCache<NSString, Picture> = { let c = NSCache<NSString, Picture>(); c.countLimit = 60; return c }()
+    @Environment(\.accessibilityReduceMotion) private var still
+    private static let kept: NSCache<NSString, Picture> = { let c = NSCache<NSString, Picture>(); c.countLimit = 12; return c }()
 
     var body: some View {
+        VStack(spacing: 2) {
+            ZStack {
+                picture
+                if sharp, wait != nil, let large { Image(large).resizable().scaledToFill().transition(.asymmetric(insertion: .opacity, removal: .identity)) }
+            }.frame(width: side, height: side).clipped()
+            if let floor {   // the shiny floor
+                picture.frame(width: side, height: side).clipped().scaleEffect(y: -1).opacity(0.28)
+                    .frame(height: side * 0.22, alignment: .top).clipped()
+                    .overlay { LinearGradient(colors: [floor.opacity(0.2), floor], startPoint: .top, endPoint: .bottom) }.background(floor)
+            }
+        }
+        .task(id: album.cover) { image = await small() }
+        .task(id: image != nil ? wait : nil) {   // the small one first
+            guard let wait, image != nil else { large = nil; return }
+            let k = album.cover.absoluteString as NSString
+            guard (try? await Task.sleep(for: .seconds(wait))) != nil else { return }   // not for covers that rush by
+            var i = Self.kept.object(forKey: k)
+            if i == nil { i = await big(); if let i { Self.kept.setObject(i, forKey: k) } }
+            if let i, !Task.isCancelled { withAnimation(floor == nil || still ? nil : .easeOut(duration: 0.15)) { large = i } }
+        }
+    }
+
+    private var picture: some View {
         ZStack {
-            if let i = sharp ? large ?? image : image { Image(i).resizable().scaledToFill() } else {
+            if let image { Image(image).resizable().scaledToFill() } else {
                 Rectangle().fill(Color(white: 0.24))
                 if side < 80 { Image(systemName: "music.note").foregroundStyle(.white.opacity(0.7)) } else { VStack(spacing: 6) { Text(album.title).font(.system(size: side * 0.08, weight: .semibold)); Text(album.artist).font(.system(size: side * 0.055)).opacity(0.7) }
                     .multilineTextAlignment(.center).foregroundStyle(.white).padding(side * 0.08) }
             }
         }
-        .frame(width: side, height: side).clipped()
-        .task(id: album.cover) { image = await Cover.of(album.cover) }
-        .task(id: image != nil ? wait : nil) {   // the small one first
-            guard let wait, image != nil, large == nil else { return }
-            let k = album.cover.absoluteString as NSString
-            if let i = Self.kept.object(forKey: k) { large = i; return }
-            guard (try? await Task.sleep(for: .seconds(wait))) != nil, let i = await Cover.large(album.pictured) else { return }   // not for covers that rush by
-            Self.kept.setObject(i, forKey: k); large = i
-        }
     }
+
+    #if canImport(UIKit)   // the iPhone asks the Mac
+    private func small() async -> Picture? { await Cover.of(album.cover) }
+    private func big() async -> Picture? { await Cover.large(album.pictured) }
+    #else
+    private func small() async -> Picture? { await Cover.of(album.cover, turn: floor == nil ? nil : .row) }
+    /// An open album's as it is now; the row's as the library knows it, which asks nothing of the NAS once it is on this Mac.
+    private func big() async -> Picture? { floor == nil ? await Cover.large(album.pictured) : await Cover.large(album.cover, turn: .row) }
+    #endif
 }
 
 /// The covers' colours as glass: Apple's system colours, as they are in dark or in light mode, blended round the wheel.
