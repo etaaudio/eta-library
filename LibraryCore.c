@@ -363,13 +363,46 @@ static bool word_in(const char *w, size_t n, const char *list)   /* " a b " */
     s[n + 1] = ' '; s[n + 2] = 0;
     return strstr(list, s);
 }
+static uint32_t mastered(const char *w, size_t n)   /* what a word says of the mastering */
+{
+    static const struct { const char *words; uint32_t is; } M[] = {
+        { " mfsl mofi mobile ultradisc udcd ", ETA_MFSL }, { " remaster remastered remasters mastered mastering ", 2 }, { " mono ", 4 }, { " sacd ", 8 },
+        { " vinyl ", 16 }, { " dcc ", 32 }, { " hdcd ", 64 }, { " xrcd ", 128 }, { " shm ", 256 }, { " reissue reissued ", 512 } };
+    for (size_t i = 0; i < sizeof M / sizeof *M; i++) if (word_in(w, n, M[i].words)) return M[i].is;
+    return 0;
+}
+static bool banner(const char *s, size_t n)   /* what MFSL prints on its covers */
+{
+    static const char B[] = "original master recording";
+    for (size_t i = 0; i + sizeof B - 1 <= n; i++) {
+        size_t k = 0;
+        while (B[k] && small((uint8_t)s[i + k]) == B[k]) k++;
+        if (!B[k]) return true;
+    }
+    return false;
+}
+uint32_t eta_mastering(const char *t)
+{
+    size_t n = strlen(t), cut = eta_without_edition(t);
+    uint32_t is = banner(t, n) ? ETA_MFSL : 0, year = 0;
+    for (size_t i = 0; i < n;) {
+        size_t k = i;
+        while (k < n && (letter(t[k]) || (t[k] & 0x80))) k++;
+        if (k == i) { i++; continue; }
+        is |= mastered(t + i, k - i);
+        if (i >= cut && k - i == 4 && strspn(t + i, "0123456789") >= 4) year = (uint32_t)atoi(t + i);
+        i = k;
+    }
+    return is ? is | year << 16 : 0;
+}
 enum { NO_EDITION, SOME_NAME, EDITION };
 static int edition(const char *s, size_t n, bool only)   /* only: every word must belong to it */
 {
-    static const char YES[] = " remaster remastered remasters mono stereo deluxe edition expanded anniversary bonus reissue reissued mfsl mofi sacd vinyl ";
+    static const char YES[] = " remaster remastered remasters mono stereo deluxe edition expanded anniversary bonus reissue reissued mastered mastering mfsl mofi mobile ultradisc udcd dcc sacd hdcd xrcd shm vinyl ";
     static const char NOT[] = " live demo demos acoustic instrumental instrumentals karaoke unplugged remix remixes remixed session sessions outtakes tribute covers disc disk cd vol volume part parts pt act ";
     static const char WITH[] = " digital digitally super original master version the and in st nd rd th ";
-    bool yes = false, other = false, version = false;
+    bool yes = false, other = false, version = false, made = false;
+    if (banner(s, n)) return EDITION;
     for (size_t i = 0; i < n;) {
         size_t k = i;
         while (k < n && (letter(s[k]) || (s[k] & 0x80))) k++;
@@ -378,7 +411,12 @@ static int edition(const char *s, size_t n, bool only)   /* only: every word mus
         size_t m = k - i, d = 0;
         i = k;
         while (d < m && digit(w[d])) d++;   /* "50th", "2009" */
+        if (made && word_in(w, m, " cd ")) {   /* "[MFSL Gold CD]", "[SHM-CD]"; but "[Remaster CD 2]" is a disc */
+            while (k < n && s[k] == ' ') k++;
+            if (k == n || !digit(s[k])) continue;
+        }
         if (word_in(w, m, NOT)) return NO_EDITION;
+        made |= mastered(w, m) != 0;
         if (word_in(w, m, YES)) yes = true;
         else if (word_in(w, m, " version ")) version = true;
         else if (d < m && !word_in(w + d, m - d, WITH)) other = true;
