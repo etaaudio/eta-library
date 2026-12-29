@@ -165,6 +165,10 @@ private final class First<T>: @unchecked Sendable {
     /// The albums as they are in the folders, before those with the same cover are put together; and for each the one it is in.
     private(set) var parts: [Album] = []
     private var home: [Album.ID: Album.ID] = [:]
+    /// All editions of an album as one, or each by itself: for EditionsButton.
+    @Published var editions = UserDefaults.standard.object(forKey: "libraryEditions") as? Bool ?? true {
+        didSet { if editions != oldValue { UserDefaults.standard.set(editions, forKey: "libraryEditions"); Task { await show() } } }
+    }
     private var listing: Task<Void, Never>?
     @Published private(set) var doing: String?   // what it is busy with
     @Published private(set) var missing: [String] = []   // what can't be read now: a folder on a NAS that is off, or only a folder in it without permission
@@ -337,7 +341,7 @@ private final class First<T>: @unchecked Sendable {
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.close() } }
         folders = kept.folders
         parts = Album.gather(kept.current, looks: kept.looks); SongTags.shared = Self.shared(parts)
-        (albums, home) = Album.together(parts)
+        (albums, home) = Album.together(parts, editions: editions)
         if !folders.isEmpty { work = Task { try? await Task.sleep(for: wait); if !Task.isCancelled { await look() } } }
     }
 
@@ -571,8 +575,8 @@ private final class First<T>: @unchecked Sendable {
     private func show() async {
         shows += 1
         let turn = shows
-        let all = await gathered(), gone = missing
-        let (one, home) = await Task.detached { Album.together(all) { a in gone.contains { Self.inside(a.songs[0].path, $0) } } }.value
+        let all = await gathered(), gone = missing, editions = editions
+        let (one, home) = await Task.detached { Album.together(all, editions: editions) { a in gone.contains { Self.inside(a.songs[0].path, $0) } } }.value
         if turn < shows { return }   // a newer one is on its way, and may even be there already
         // Where you are stays, even if that album has just become part of another.
         parts = all; self.home = home

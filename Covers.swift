@@ -283,7 +283,6 @@ struct OrderSlider: View {
     @AppStorage("libraryOrder") private var order = Order.tempo
     @AppStorage("libraryByKey") private var byKey = false   // which half of Tempo was used last
     @GestureState private var moved: CGFloat?
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
     var h: CGFloat = 28
     @State private var last = Date.distantPast
@@ -293,7 +292,7 @@ struct OrderSlider: View {
     var body: some View {
         let start = CGFloat(all.firstIndex(of: order == .key ? .tempo : order == .both ? .genre : order) ?? 0) * w, place = { (by: CGFloat) in min(max(start + by, 0), CGFloat(all.count - 1) * w) }
         ZStack(alignment: .leading) {
-            glass.frame(width: order == .both && moved == nil ? 2 * w : w, height: h).scaleEffect(moved == nil ? 1 : 1.06).offset(x: place(moved ?? 0))
+            ChosenGlass().frame(width: order == .both && moved == nil ? 2 * w : w, height: h).scaleEffect(moved == nil ? 1 : 1.06).offset(x: place(moved ?? 0))
             HStack(spacing: 0) {
                 ForEach(all) { o in
                     Button { if o == .tempo && order.keyed && !away { byKey.toggle() }; pick(o.half && twice ? .both : o); last = .now } label: { Text(o == .tempo && byKey ? Order.key.label : o.label).fontWeight(on(o) ? .semibold : .regular).frame(width: w, height: h).contentShape(Rectangle()) }
@@ -316,12 +315,34 @@ struct OrderSlider: View {
     #else
     private var twice: Bool { last.timeIntervalSinceNow > -0.4 }   // the finger's click before this one
     #endif
+}
 
-    @ViewBuilder private var glass: some View {
+/// The glass over what is chosen.
+private struct ChosenGlass: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
         if #available(macOS 26, iOS 26, *) { Color.clear.glassEffect(.regular, in: Capsule()).allowsHitTesting(false) } else {
             Capsule().fill(scheme == .dark ? Color(white: 0.4) : .white)
                 .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.7), .white.opacity(0.1)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
                 .shadow(color: .black.opacity(0.22), radius: 5, y: 2).allowsHitTesting(false)
         }
+    }
+}
+
+/// One round button beside OrderSlider, as high: lit when all editions of an album are one, dim when each has its own cover. For MusicLibrary.editions.
+struct EditionsButton: View {
+    @Binding var on: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+    static let wide: CGFloat = 34   // as high as OrderSlider
+
+    var body: some View {
+        Button { on.toggle() } label: {
+            Image(systemName: "square.stack").fontWeight(on ? .semibold : .regular).foregroundStyle(on ? .primary : .secondary).frame(width: Self.wide - 6, height: Self.wide - 6)
+                .background { if on { ChosenGlass() } }
+                .padding(3).background(.primary.opacity(0.09), in: Circle()).contentShape(Circle())
+        }
+        .buttonStyle(.plain).fixedSize().animation(still ? nil : .easeOut(duration: 0.2), value: on)
+        .help(on ? "All editions of an album are one. Click to show each by itself" : "Each edition is an album by itself. Click to show them as one")
+        .accessibilityLabel("Editions as One Album").accessibilityValue(on ? "On" : "Off").accessibilityAddTraits(on ? .isSelected : [])
     }
 }

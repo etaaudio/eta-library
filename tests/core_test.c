@@ -307,7 +307,7 @@ int main(void)
             size_t n = any(sizeof w);
             for (size_t i = 0; i < n; i++) w[i] = "\"\"  ::<>-0129abcdeilmoprtuy\xE2\x80\x9C\xC2\xA0"[any(33)];
             char *b = malloc(n + 1); memcpy(b, w, n); b[n] = 0;
-            assert(eta_terms(b, q) <= ETA_TERMS && eta_without_disc(b) <= n && eta_disc_number(b) >= 0);
+            assert(eta_terms(b, q) <= ETA_TERMS && eta_without_disc(b) <= n && eta_without_edition(b) <= n && eta_disc_number(b) >= 0);
             eta_sound_fits(flac, b); eta_sound_suggests("44.1 kHz", b);
             free(b);
         }
@@ -330,6 +330,99 @@ int main(void)
                 for (int i = 0; i < 7; i++) u[i] = t[(i + turn) % 7];
                 assert(eta_together(u, 7, r));
                 for (int i = 0; i < 7; i++) for (int k = 0; k < i; k++) assert((r[i] == r[k]) == (in[(i + turn) % 7] == in[(k + turn) % 7]));
+            }
+        }
+        {   /* editions: the title without them, and albums that are one whatever the cover */
+#define LEFT(t, n) assert(eta_without_edition(t) == (n))
+            LEFT("Revolver [2009 Mono Remaster]", 8); LEFT("Revolver (Deluxe Edition) [MFSL]", 8); LEFT("Taxman - Remastered 2009", 6); LEFT("Help! (50th Anniversary Super Deluxe Version)", 5);
+            LEFT("Revolver", 8); LEFT("Alive (Live) [Remastered]", 12); LEFT("Box (Disc 1)", 12); LEFT("1989 (Taylor's Version)", 23); LEFT("[Mono]", 6); LEFT("The Beatles (White Album)", 25); LEFT("Trip - Mono Lake", 16); LEFT("a) [mono", 8); LEFT("", 0); LEFT(" - mono", 7); LEFT("-", 1);
+            assert(eta_disc_number("The Beatles (White Album) [Disc 2] [2009 Mono Remaster]") == 2 && eta_disc_number("White Album (Disk 1) [MFSL]") == 1 && eta_disc_number("1967: Sunshine Tomorrow 1/2") == 1 && eta_disc_number("X (2/2)") == 2);
+            assert(!eta_disc_number("8 1/2") && eta_disc_number("Volume 2 1982-1984") == 2 && eta_disc_number("Vol. 3") == 3 && !eta_disc_number("Volumes 1") && !eta_disc_number("Volume 2nd") && !eta_disc_number("1/2") && !eta_disc_number("X 3/2") && !eta_disc_number("X 9/11/01") && eta_without_disc("1967: Sunshine Tomorrow 1/2") == 23 && eta_without_disc("8 1/2") == 5);
+            assert(!eta_mastering("Revolver") && !eta_mastering("Revolver (Deluxe Edition)") && !eta_mastering("Revolver (Stereo)") && eta_mastering("Revolver [2009 Remaster]") == eta_mastering("revolver (remastered 2009)") && eta_mastering("Revolver [2009 Remaster]") != eta_mastering("Revolver [2015 Remaster]") && eta_mastering("Revolver [Mono]") != eta_mastering("Revolver [Mono Remaster]"));
+            assert(eta_mastering("White Album (Disk 2) [MFSL]") == ETA_MFSL && eta_mastering("X [Mobile Fidelity Sound Lab]") == ETA_MFSL && eta_mastering("X (Original Master Recording)") == ETA_MFSL && eta_mastering("/m/X MFSL/01.flac") & ETA_MFSL && !(eta_mastering("X [DCC Gold CD]") & ETA_MFSL));
+            assert(eta_without_edition("X [MFSL Gold CD]") == 1 && eta_without_edition("X (Japan SHM-CD)") == 1 && eta_without_edition("X (Original Master Recording)") == 1 && eta_without_edition("X (Remaster CD 2)") == 17 && eta_without_edition("X (Bonus CD)") == 12 && eta_without_edition("Hunky Dory [RM 1999]") == 10 && eta_without_edition("Metallica (Gold)") == 9 && eta_mastering("Metallica (Gold)"));
+            assert(eta_without_take("Pet Sounds (Live at Leeds) [2009 Remaster]") == 10 && eta_without_take("Pet Sounds - Live") == 10 && eta_without_take("Pet Sounds (Taylor's Version)") == 29 && eta_without_take("Live") == 4 && eta_without_take("X (Live Disc 2)") == 15 && eta_without_take("Long Live") == 9);
+            assert(eta_mastering("X (Live)") & ETA_TAKE && eta_mastering("X (2018 Mix)") & ETA_TAKE && !(eta_mastering("X (Mono Mix)") & ETA_TAKE) && !(eta_mastering("X (Stereo Mix)") & ETA_TAKE) && !eta_mastering("Live at Leeds") && !eta_mastering("The Remix Album"));
+            const eta_content st[] = { { "a", 100, 1 }, { "b", 200, 2 }, { "c", 300, 3 }, { "d", 400, 4 } }, mo[] = { { "a", 104, 1 }, { "b - remastered 2009", 195, 2 }, { "c", 306, 3 }, { "d", 440, 4 }, { "e", 90, 5 } },
+                              re[] = { { "a", 160, 1 }, { "b", 260, 2 }, { "c", 390, 3 }, { "d", 480, 4 } }, no[] = { { "p", 130, 1 }, { "q", 170, 2 }, { "r", 300, 3 }, { "s", 440, 4 } };
+            uint8_t p[2][ETA_SPOTS]; memset(p[0], 20, ETA_SPOTS); memset(p[1], 220, ETA_SPOTS);
+            const struct { const char *a, *b, *by; int n; const eta_content *s; bool one; } T[] = {
+                { "x [2009 mono remaster]", "x [2009 stereo remaster]", "y", 5, mo, true }, { "x", "x [mfsl]", "y", 5, mo, true }, { "x (deluxe edition)", "x", "y", 4, re, true }, { "x", "x (white album)", "y", 5, mo, true },
+                { "x", "x [mono]", "z", 5, mo, false }, { "x", "x [mono]", "y", 4, no, false }, { "x", "x (live)", "y", 5, mo, true }, { "x", "x - live at the y", "y", 5, mo, true }, { "x", "x (2018 mix)", "y", 5, mo, true }, { "x", "x (live)", "y", 4, no, true }, { "x", "x live", "y", 5, mo, true }, { "x", "x live", "y", 4, no, false }, { "x", "x (bonus disc)", "y", 4, no, true }, { "x", "x - rca", "y", 5, mo, true }, { "x", "x - rca", "y", 4, no, false }, { "y", "y (deluxe edition)", "y", 4, no, false }, { "x", "x (y's version)", "y", 5, mo, false },
+                { "x", "x (1981)", "y", 4, re, false }, { "x (1955)", "x (1981)", "y", 5, mo, false }, { "x", "x ii", "y", 5, mo, false } };
+            {   /* as they are in a real library: two discs in three editions, one of them without a cover */
+                const eta_content a1[] = { { "a", 100, 1 }, { "b & c", 200, 2 }, { "don't", 300, 3 } }, a2[] = { { "p", 100, 1 }, { "q", 200, 2 }, { "r", 300, 3 } }, b1[] = { { "a", 106, 1 }, { "b and c", 195, 2 }, { "dont", 303, 3 } }, b2[] = { { "p", 92, 1 }, { "q", 203, 2 }, { "r", 301, 3 } },
+                                  x2[] = { { "u", 111, 1 }, { "v", 222, 2 }, { "w", 333, 3 } }, dx[] = { { "01 a", 90, 1 }, { "led zeppelin - b & c", 220, 2 }, { "03 don't", 320, 3 } }, z1[] = { { "a", 103, 1 }, { "b & c", 201, 2 }, { "don't", 304, 3 } }, li[] = { { "a", 30, 1 }, { "b & c", 150, 2 }, { "don't", 500, 3 } }, un[] = { { "track 1", 101, 1 }, { "track 2", 201, 2 }, { "track 3", 299, 3 } };
+                const struct { const char *title, *by; const eta_content *s; int is, own; } W[] = {   /* own: each edition by itself */
+                    { "the beatles (white album) [disc 1] [2009 stereo remaster]", "the beatles", a1, 0, 0 }, { "the beatles (white album) [disc 2] [2009 stereo remaster]", "the beatles", a2, 0, 0 },
+                    { "the beatles (white album) [disc 1] [2009 mono remaster]", "the beatles", b1, 0, 1 }, { "the beatles (white album) [disc 2] [2009 mono remaster]", "the beatles", b2, 0, 1 },
+                    { "white album (disk 1) [mfsl]", "the beatles", a1, 0, 2 }, { "white album (disk 2) [mfsl]", "beatles", a2, 0, 2 },
+                    { "1967: sunshine tomorrow 1/2", "the beach boys", a1, 3, 3 }, { "1967: sunshine tomorrow 2/2", "the beach boys", a2, 3, 3 }, { "1967 - sunshine tomorrow", "beach boys", b1, 3, 3 },
+                    { "sunshine tomorrow - disc 2", "the beach boys", x2, 3, 3 }, { "emmerdale", "the cardigans", a1, 4, 4 }, { "the cardigans - emmerdale (1994)", "cardigans", un, 4, 5 },
+                    { "live 1/2", "the beatles", a1, 6, 6 }, { "white album (disk 1)", "phish", a1, 7, 7 },
+                    { "volume 1 (1980-1982)", "eighties complete", a1, 8, 2 + 8 }, { "volume 2 1982-1984", "eighties complete", a2, 8, 2 + 8 }, { "volume 5 more german artists", "eighties complete", b1, 8, 2 + 8 }, { "volume 1", "she & him", a1, 9, 9 }, { "volume 2", "she & him", a2, 11, 11 },
+                    { "led zeppelin iv", "led zeppelin", a1, 12, 12 }, { "led zeppelin - the complete studio recordings -1971 led zeppelin iv", "led zeppelin", z1, 12, 13 }, { "led zeppelin iv (deluxe edition)", "led zeppelin", dx, 12, 16 }, { "the complete studio recordings - 1970 led zeppelin iii", "led zeppelin", a2, 17, 17 }, { "the song remains the same", "led zeppelin", li, 14, 14 }, { "the very best of elvis costello [disc 1]", "elvis costello", a1, 15, 15 }, { "the very best of elvis costello [disc 2]", "elvis costello", a2, 15, 15 } };
+                enum { N = sizeof W / sizeof *W };
+                for (int turn = 0; turn < N; turn++) for (int own = 0; own < 2; own++) {
+                    eta_cover c[N]; int r[N]; char id[N][4];
+                    uint8_t pics[N][ETA_SPOTS]; eta_content sung[N][3];
+#define W_(i) W[((i) + turn) % N]
+                    for (int i = 0; i < N; i++) { memset(pics[i], ((i + turn) % N) * 8, ETA_SPOTS); snprintf(id[i], 4, "%d", (i * 5) % N); c[i] = (eta_cover){ W_(i).title, W_(i).by, id[i], W_(i).own == 2 || W_(i).own == 10 ? NULL : pics[i], -1, .1 * i, W_(i).own != 2 && W_(i).own != 10, false, true, false, 3, sung[i] }; for (int j = 0; j < 3; j++) { sung[i][j] = W_(i).s[j]; sung[i][j].seconds += 50 * W_(i).is; } }   /* others have other songs */
+                    assert(eta_together_if(c, N, r, !own));
+                    for (int i = 0; i < N; i++) for (int k = 0; k < i; k++) {
+                        bool want = own ? W_(i).own == W_(k).own : W_(i).is == W_(k).is;
+                        if ((r[i] == r[k]) != want) fprintf(stderr, "%d %d: %s | %s\n", turn, own, c[i].title, c[k].title);
+                        assert((r[i] == r[k]) == want);
+                    }
+                }
+            }
+            {   /* pairs as they are tagged in real libraries. one: they are one album */
+                const struct { bool one; const char *a, *by_a; eta_content sa[12]; const char *b, *by_b; eta_content sb[12]; } R[] = {
+                    { true, "led zeppelin - the complete studio recordings -1971 led zeppelin iv", "led zeppelin", { { "black dog", 297, 520 }, { "four stick", 285, 525 }, { "going to california", 211, 526 }, { "misty mountan hop", 278, 524 }, { "rock and roll", 220, 521 }, { "stairway toheaven", 483, 523 }, { "the battle of evermore", 352, 522 }, { "when the leeve breack", 427, 527 } }, "iv", "led zeppelin", { { "black dog", 297, 1 }, { "four sticks", 284, 6 }, { "going to california", 215, 7 }, { "misty mountain hop", 279, 5 }, { "rock and roll", 221, 2 }, { "stairway to heaven", 482, 4 }, { "the battle of evermore", 351, 3 }, { "when the levee breaks", 429, 8 } } },
+                    { true, "blakroc", "the black keys", { { "coochie (odb and ludacris)", 247, 1419 }, { "dollaz & sense (rza)", 224, 1422 }, { "hard times (noe)", 157, 1421 }, { "hoochie coo (mos def and jim jones)", 199, 1425 }, { "hope you're happy (q-tip)", 131, 1426 }, { "on the vista (mos def)", 160, 1420 }, { "stay off (raekwon)", 154, 1424 }, { "why can't i forget him (nicole wray)", 258, 1423 } }, "blakroc vvr-725582j", "the black keys", { { "mos def jim jones hoochie coo", 198, 1408 }, { "mos def on the vista", 158, 1404 }, { "nicole wray why can't i forget him", 256, 1406 }, { "noe hard times", 156, 1405 }, { "odb ludacris coochie", 247, 1403 }, { "q-tip hope you're happy", 129, 1409 }, { "raekwon stay off", 152, 1407 } } },
+                    { true, "getz/gilberto", "stan getz & joao gilberto", { { "corcovado (quiet nights)", 256, 5 }, { "desafinado (off key)", 255, 4 }, { "doralice", 166, 2 }, { "o grande amor", 327, 7 }, { "para machuchar meu coracao", 305, 3 }, { "so danco samba", 225, 6 }, { "the girl from ipanema", 324, 1 }, { "vivo sonhando", 184, 8 } }, "getz gilberto [sacd rip]", "stan getz", { { "corcovado", 257, 16 }, { "desafinado", 248, 15 }, { "doralice", 167, 13 }, { "o grande amor", 327, 18 }, { "p'ra machucar meu coracao", 307, 14 }, { "so danco samba", 221, 17 }, { "the girl from ipanema", 321, 12 }, { "vivo sonhando", 179, 19 } } },
+                    { true, "partners in crime", "holmes, rupert", { { "escape", 276, 1 }, { "lunch hour", 276, 4 }, { "nearsighted", 170, 3 }, { "partners in crime", 312, 2 } }, "partners in crime", "rupert holmes", { { "escape", 276, 1 }, { "lunch hour", 280, 4 }, { "nearsighted", 172, 3 }, { "partners in crime", 316, 2 } } },
+                    { true, "damn the torpedoes [mfsl]", "tom petty", { { "century city", 224, 5 }, { "even the losers", 240, 3 }, { "here comes my girl", 267, 2 }, { "refugee", 202, 1 } }, "damn the torpedoes", "tom petty and the heartbreakers", { { "century city", 224, 5 }, { "even the losers", 239, 3 }, { "here comes my girl", 266, 2 }, { "refugee", 201, 1 } } },
+                    { true, "easy living", "paul desmond", { { "all through the night", 395, 9 }, { "easy living", 428, 5 }, { "polka dots", 351, 3 }, { "rainy day", 345, 4 }, { "that old feeling", 349, 2 }, { "when joanna loved me", 344, 1 } }, "easy living - rca", "paul desmond", { { "easy living", 429, 371 }, { "polka dots", 352, 369 }, { "rainy day", 343, 370 }, { "rude old man", 342, 375 }, { "that old feeling", 348, 368 }, { "when joanna loves me", 348, 367 } } },
+                    { true, "rumours [1990 warner bros. 7599-27313-2] germany", "fleetwood mac", { { "don't stop", 192, 698 }, { "dreams", 257, 696 }, { "never going back again", 134, 697 }, { "second hand news", 166, 695 } }, "rumours", "fleetwood mac", { { "don't stop", 193, 4 }, { "dreams", 258, 2 }, { "go your own way", 223, 5 }, { "never going back again", 124, 3 }, { "second hand news", 168, 1 }, { "silver springs", 273, 6 }, { "the chain", 268, 7 } } },
+                    { true, "reptilians (10-year anniversary edition)", "strfkr", { { "astoria", 161, 6 }, { "born", 203, 1 }, { "bury us alive", 190, 3 }, { "death", 255, 5 }, { "julius", 228, 2 }, { "mystery cloud", 265, 4 }, { "reptilians", 168, 7 } }, "reptilians (delux edition)", "strfkr", { { "01 born", 203, 0 }, { "02 julius", 228, 0 }, { "03 bury us alive", 190, 0 }, { "05 death", 254, 0 }, { "06 astoria", 162, 0 }, { "07 reptilians", 168, 0 } } },
+                    { true, "the man who sold the world", "david bowie", { { "all the madmen", 341, 2 }, { "black country rock", 216, 3 }, { "saviour machine", 269, 6 }, { "she shook me cold", 256, 7 }, { "the supermen", 224, 9 }, { "width of a circle", 489, 1 } }, "the man who sold the world (remastered)", "david bowie", { { "after all", 235, 4 }, { "all the madmen", 340, 2 }, { "black country rock", 216, 3 }, { "running gun blues", 195, 5 }, { "she shook me cold", 256, 7 }, { "the width of a circle", 488, 1 } } },
+                    { true, "countdown to extinction", "megadeth", { { "countdown", 259, 7 }, { "foreclosure of a dream", 257, 4 }, { "sweating bullets", 302, 5 }, { "symphony of destruction", 242, 2 }, { "this was my life", 225, 6 } }, "countdown to extinction [mfsl]", "megadeth", { { "crown of worms", 198, 1641 }, { "foreclosure of a dream", 263, 1636 }, { "psychotron (demo)", 322, 1643 }, { "sweating bullets", 327, 1637 }, { "symphony of destruction", 248, 1635 }, { "this was my life", 223, 1638 } } },
+                    { true, "frampton comes alive! - disc 1 (mfsl)", "peter frampton", { { "doobie wah", 335, 1686 }, { "show me the way", 274, 1687 }, { "something's happening", 340, 1685 } }, "frampton comes alive cd2", "peter frampton", { { "money", 337, 1680 }, { "penny for your thoughts", 82, 1679 }, { "shine on", 214, 1681 } } },
+                    { true, "grace [bonus cd]", "jeff buckley", { { "alligator wine", 200, 1482 }, { "lost highway", 264, 1481 }, { "parchman farm blues", 378, 1484 } }, "grace", "jeff buckley", { { "last goodbye", 275, 3 }, { "lilac wine", 272, 4 }, { "mojo pin", 342, 1 } } },
+                    { true, "brothers (bonus cd - the akron sessions)", "the black keys", { { "chop", 100, 1 }, { "keep", 200, 2 }, { "ohio", 300, 3 } }, "brothers", "the black keys", { { "howlin'", 251, 3 }, { "next girl", 198, 1 }, { "tighten up", 211, 2 } } },
+                    { true, "gold (side 4)", "ryan adams", { { "fools", 241, 804 }, { "rosalie", 236, 803 }, { "sweet black magic", 155, 805 } }, "gold", "ryan adams", { { "answering bell", 184, 3 }, { "firecracker", 171, 2 }, { "new york", 227, 1 } } },
+                    { true, "weezer (red album)", "weezer", { { "greatest man (variations)", 352, 2 }, { "it's easy", 190, 11 }, { "the angel and the one", 406, 10 } }, "weezer (the red album)", "weezer", { { "pork and beans", 189, 2102 }, { "the greatest man", 352, 2101 }, { "troublemaker", 164, 2100 } } },
+                    { true, "weezer (the red album)", "weezer", { { "dangerous", 242, 2104 }, { "dreamin'", 311, 2105 }, { "greatest man", 352, 2101 }, { "heart songs", 245, 2103 }, { "thought i knew", 181, 2106 }, { "troublemaker", 164, 2100 } }, "weezer", "weezer", { { "dangerous", 242, 5 }, { "dreamin'", 311, 6 }, { "heart songs", 245, 4 }, { "miss sweeney", 242, 11 }, { "thought i knew", 181, 7 }, { "troublemaker", 164, 1 } } },
+                    { true, "armistice live", "mutemath", { { "backfire", 226, 2 }, { "control", 350, 4 }, { "spotlight", 351, 11 }, { "the nerve", 245, 1 }, { "typical", 252, 8 } }, "armistice", "mutemath", { { "backfire", 201, 2 }, { "clipping", 245, 3 }, { "no response", 241, 5 }, { "spotlight", 201, 4 }, { "the nerve", 177, 1 } } },
+                    { true, "ummagumma (studio)", "pink floyd", { { "grantchester meadows", 446, 348 }, { "sysyphus part one", 68, 344 }, { "sysyphus part three", 109, 346 }, { "sysyphus part two", 210, 345 } }, "ummagumma - studio album", "pink floyd", { { "grantchester meadows", 447, 5 }, { "sysyphus - part one", 69, 1 }, { "sysyphus - part three", 109, 3 }, { "sysyphus - part two", 210, 2 } } },
+                    { true, "wish you were here (promo)", "pink floyd", { { "have a cigar", 309, 3 }, { "shine on (part one)", 820, 1 }, { "welcome to the machine", 447, 2 }, { "wish you were here", 333, 4 } }, "wish you were here", "pink floyd", { { "have a cigar", 324, 3 }, { "shine on (parts i-v)", 818, 1 }, { "welcome to the machine", 449, 2 }, { "wish you were here", 317, 4 } } },
+                    { false, "weezer (rarities edition)", "weezer", { { "alpha", 200, 1 }, { "beta", 210, 2 }, { "gamma", 220, 3 } }, "weezer", "weezer", { { "buddy holly", 161, 3 }, { "my name is jonas", 205, 1 }, { "no one else", 187, 2 } } },
+                    { false, "weezer (the green album)", "weezer", { { "don't let go", 179, 1 }, { "hash pipe", 186, 3 }, { "photograph", 139, 2 } }, "weezer (the blue album)", "weezer", { { "buddy holly", 161, 3 }, { "my name is jonas", 205, 1 }, { "no one else", 187, 2 } } },
+                    { false, "the dark side of the moon", "the flaming lips", { { "on the run", 225, 2 }, { "speak to me", 80, 1 }, { "time", 420, 3 } }, "the dark side of the moon", "pink floyd", { { "on the run", 225, 2 }, { "speak to me", 68, 1 }, { "time", 413, 3 } } },
+                    { false, "risk of rain 2", "chris christodoulou", { { "one", 100, 1 }, { "three", 300, 3 }, { "two", 200, 2 } }, "risk of rain", "chris christodoulou", { { "five", 250, 2 }, { "four", 150, 1 }, { "six", 350, 3 } } },
+                    { false, "sublime - greatest hits", "sublime", { { "badfish", 184, 3 }, { "doin' time", 252, 4 }, { "smoke two joints", 174, 5 }, { "what i got", 171, 1 }, { "wrong way", 137, 2 } }, "sublime", "sublime", { { "garden grove", 261, 1 }, { "same in the end", 157, 4 }, { "what i got", 171, 2 }, { "wrong way", 137, 3 } } },
+                    { false, "live at the lyceum theatre", "metallica", { { "fight fire", 300, 1 }, { "four horsemen", 330, 3 }, { "phantom lord", 310, 2 }, { "whiplash", 280, 4 } }, "live at the kabuki theatre", "metallica", { { "fight fire", 320, 1 }, { "four horsemen", 350, 3 }, { "phantom lord", 290, 2 }, { "whiplash", 260, 4 } } },
+                    { false, "grace around the world", "jeff buckley", { { "eternal life", 293, 9 }, { "mojo pin", 726, 3 }, { "so real", 323, 2 } }, "grace", "jeff buckley", { { "eternal life", 292, 9 }, { "mojo pin", 342, 1 }, { "so real", 283, 5 } } }
+                };
+                bool wrong = false;
+                for (size_t i = 0; i < sizeof R / sizeof *R; i++) {
+                    uint8_t pic[2][ETA_SPOTS]; memset(pic[0], 20, ETA_SPOTS); memset(pic[1], 220, ETA_SPOTS);
+                    int r[2], na = 0, nb = 0;
+                    while (na < 12 && R[i].sa[na].title) na++;
+                    while (nb < 12 && R[i].sb[nb].title) nb++;
+                    const eta_cover c[2] = { { R[i].a, R[i].by_a, "a", pic[0], -1, .1, true, false, true, false, na, R[i].sa }, { R[i].b, R[i].by_b, "b", pic[1], -1, .9, true, false, true, false, nb, R[i].sb } };
+                    assert(eta_together_if(c, 2, r, true));
+                    if ((r[0] == r[1]) != R[i].one) { fprintf(stderr, "%s | %s: %s\n", R[i].a, R[i].b, R[i].one ? "two, not one" : "one, not two"); wrong = true; }
+                }
+                assert(!wrong);
+            }
+            for (size_t i = 0; i < sizeof T / sizeof *T; i++) for (int turn = 0; turn < 2; turn++) {
+                eta_cover c[2]; int r[2];
+                c[turn] = (eta_cover){ T[i].a, "y", "0", p[0], -1, .5, true, false, true, false, 4, st };
+                c[!turn] = (eta_cover){ T[i].b, T[i].by, "1", p[1], -1, .5, true, false, true, false, T[i].n, T[i].s };
+                assert(eta_together(c, 2, r) && (r[0] == r[1]) == T[i].one);
+                if (T[i].one) { c[1].small = c[0].small; assert(eta_together_if(c, 2, r, false) && r[0] != r[1]); c[1].title = c[0].title; assert(eta_together_if(c, 2, r, false) && r[0] == r[1]); }   /* each by itself, even with the same cover, but copies are one */
             }
         }
         {   /* track numbers that look wrong, and those that only look so */

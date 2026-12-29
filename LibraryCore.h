@@ -138,7 +138,11 @@ int eta_terms(const char *query, eta_term *out);   /* room for ETA_TERMS; how ma
 /* Albums that are one: for each of n albums in root[] the number of one of those it belongs together with, the same for all of them, or its own. False: no memory.
  *   The same cover: only of the same artist or with the same title, as a shop's logo on everything must not make one album of it all.
  *   The same album tag: of the same artist, unless their songs say otherwise: two albums called "Weezer" have other songs with the same numbers. For loose songs of several artists the tag is enough.
- *   The same songs, as long: whatever the album is called. */
+ *   The same songs, as long: whatever the album is called.
+ *   Nearly the same songs of the same artist, nearly as long: also in a box, where the album has a longer name.
+ *   Another edition: the same artist, title (eta_without_edition) and songs, whatever the cover and however long: mono and stereo differ by seconds.
+ *   A bonus disc, a side, a deluxe or live edition, even with no song in common, if one album has that title and it isn't the artist's name.
+ *   Another disc of the same edition: whatever the cover. Also "Volume 1 (1980-1982)" and "Volume 2 1982-1984" of the same artist, if they have no covers. */
 enum { ETA_SPOTS = 12 * 12 * 3, ETA_CONTENTS = 3 };   /* of fewer songs the contents say nothing */
 typedef struct { const char *title; double seconds; int track; } eta_content;   /* title: plain; track 0: none */
 typedef struct {
@@ -155,6 +159,7 @@ typedef struct {
 } eta_cover;
 bool eta_loose(const char *path);        /* in the folder where ETA Meta puts what it can't sort */
 bool eta_together(const eta_cover *all, int n, int *root);
+bool eta_together_if(const eta_cover *all, int n, int *root, bool editions);   /* editions: false keeps those apart whose titles differ in the edition; copies and other formats of one are still one album */
 
 /* Scrolling far goes faster: the first 20 albums as the fingers go, then more and more, up to ten times as fast. A rest of half a second or turning back starts anew. */
 typedef struct { double gone, last; } eta_momentum;   /* all 0 to begin with */
@@ -165,7 +170,21 @@ bool eta_begins(const char *longer, const char *shorter);
 
 /* How many bytes of "The Wall (Disc 1)" are left without the disc: 8. All of them if there is none, or nothing else. */
 size_t eta_without_disc(const char *title);
-int eta_disc_number(const char *title);   /* of "The Wall (Disc 1)" 1, of "Quadrophenia, disc two" 2; 0: none */
+int eta_disc_number(const char *title);   /* of "The Wall (Disc 1)" 1, of "Quadrophenia, disc two" and "Quadrophenia 2/2 [Mono]" 2, and so of "Volume 2 1982-1984"; 0: none */
+
+/* How many bytes of "Revolver [2009 Mono Remaster]" or "Taxman - Remastered 2009" are left without the edition: 8 and 6. All of them if there is none, or
+ * nothing else. "(Live)", "(Disc 1)" and "(Taylor's Version)" are no editions. */
+size_t eta_without_edition(const char *title);
+/* And without "(Live at Leeds)", "(Demos)", "(2018 Mix)": for albums. */
+size_t eta_without_take(const char *title);
+/* What a title says of its mastering, to compare: 0 for "Revolver" and "Revolver (Deluxe Edition)", another number for "[2009 Mono Remaster]" and "[2014 Mono Remaster]" each.
+ * ETA_MFSL is in it for "[MFSL]", "[MoFi]" and the like: Mobile Fidelity's.
+ * One of ETA_TAKE is in it for a concert or a special mix: "(Live at Leeds)", "(Demos)", "(2018 Mix)". */
+#define ETA_MFSL 1u
+#define ETA_TAKE 0xFC00u
+uint32_t eta_mastering(const char *title);
+/* Which edition a disc is of, to compare: "Box [Disc 2] [Mono]" and "Box [Mono] (Disc 1)" are the same, "box mono". "volume" of all that are only that. */
+void eta_edition(const char *title, char *out, size_t room);
 
 /* Do the track numbers of an album look wrong? For a player that then offers to look its tags up. Only for songs with an album's name, and at least two.
  * ETA_ODD_HIGH: one above 30 that comes more than 10 after the one before it, as 1403 does in an album that begins there. A long album, a box or an audiobook
