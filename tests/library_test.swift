@@ -809,6 +809,15 @@ import ImageIO
             await moves.value
             check(seen.with > 0 && seen.none > 0, "a cover that comes and goes does no harm: \(seen)")
         }
+        do {
+            // What the library read for the colour is kept: the row shows it with the NAS gone.
+            let nas = FileManager.default.temporaryDirectory.appending(path: "library-test-nas-\(getpid())"); defer { try? FileManager.default.removeItem(at: nas) }
+            try FileManager.default.createDirectory(at: nas, withIntermediateDirectories: true); try FileManager.default.copyItem(at: music.appending(path: "Blue"), to: nas.appending(path: "Blue"))
+            let q = MusicLibrary(file: nas.appendingPathExtension("json"), wait: .zero); defer { try? FileManager.default.removeItem(at: nas.appendingPathExtension("json")) }
+            q.add([nas]); await q.done(); try FileManager.default.removeItem(at: nas)
+            let a = q.albums[0], small = await Cover.of(a.cover), large = await Cover.large(a.cover)
+            check(a.look != nil && max(small?.size.width ?? 0, small?.size.height ?? 0) > 0 && large == nil, "the small cover is kept as the library looks for its colour: \(small?.size ?? .zero)")
+        }
         if failed { exit(1) }
     }
 }

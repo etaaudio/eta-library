@@ -29,6 +29,7 @@ struct Look: Codable, Hashable {
     var light: Double
     var things: [String]? = []   // what is on it, such as "hat"; nil: not looked for yet, see Things
     var small: Data?   // the cover as 12 x 12 spots of red, green and blue, to know it again (SameCover.swift); nil: read before ETA Player had it
+    var mark: String { "\(hue ?? -1),\(light)" }   // in the album's address, see Album.cover
 }
 
 struct Album: Identifiable, Hashable {
@@ -74,7 +75,7 @@ struct Album: Identifiable, Hashable {
     }
 
     /// The song to ask Cover for its picture, the first one. That keeps what it found for each URL until the player quits: with the look in it, a changed cover is a new one.
-    var cover: URL { look.flatMap { URL(string: "#\($0.hue ?? -1),\($0.light)", relativeTo: pictured)?.absoluteURL } ?? pictured }
+    var cover: URL { look.flatMap { URL(string: "#" + $0.mark, relativeTo: pictured)?.absoluteURL } ?? pictured }
     var pictured: URL { face ?? songs[0].url }
 
     /// Track numbers that look wrong (LibraryCore.h). Songs without an album's name are loose ones, whose numbers say nothing.

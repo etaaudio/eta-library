@@ -133,7 +133,7 @@ struct LibraryView: View {
     }
 
     private func row(side: CGFloat) -> some View {
-        Covers(at: at, floor: floor.resolve(in: EnvironmentValues()), glow: light, albums: shown, side: side, flat: still, lit: playing, hover: { if $1 { under.insert($0) } else { under.remove($0) } }) { i in clicked = shown[i]; if i == middle { open() } else { go(Double(i)) } }
+        Covers(at: at, floor: floor.resolve(in: EnvironmentValues()), glow: light, albums: shown, side: side, flat: still, lit: playing, sharp: 5, hover: { if $1 { under.insert($0) } else { under.remove($0) } }) { i in clicked = shown[i]; if i == middle { open() } else { go(Double(i)) } }
             .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).mask { Rectangle().padding(.top, -side * 0.15) }   // the shadows and the glow reach above the row
             .onTapGesture { leave() }   // beside the covers, which have their own
             .onHover { over = $0; if !$0 { under = [] } }
@@ -332,7 +332,10 @@ struct LibraryView: View {
     }
 
     /// Tells the library what is on screen, from the middle out.
-    private func near() { library.near = (max(middle - 9, 0)..<max(min(middle + 10, shown.count), max(middle - 9, 0))).sorted { abs($0 - middle) < abs($1 - middle) }.map { shown[$0].id } }
+    private func near() {
+        let near = (max(middle - 9, 0)..<max(min(middle + 10, shown.count), max(middle - 9, 0))).sorted { abs($0 - middle) < abs($1 - middle) }.map { shown[$0] }
+        library.near = near.map(\.id); CoverQueue.row.near = near.map(\.cover)
+    }
 
     /// Over the covers, two fingers or a wheel move the row, faster after 20 albums, over the bar the bubble; it comes to rest on a cover.
     private func scrolled(_ e: NSEvent) -> Bool {
