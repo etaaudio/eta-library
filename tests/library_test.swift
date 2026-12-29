@@ -307,6 +307,8 @@ import ImageIO
             g = one([on("s", "Revolver", four, cd), some]); check(g.count == 1 && g[0].versions == [0, 4] && titles(g[0]) == four + four, "a remaster stays whole, though some of its songs are as long")
             g = one([on("s", "Revolver", four, cd), on("t", "Revolver (Deluxe Edition)", four + ["A (Mono)", "B (Mono)"], cd, pic: pic(2))]); check(g.count == 1 && g[0].versions == [0] && g[0].songs.count == 6, "what only the deluxe edition has belongs to it")
             g = one([on("s", "Revolver", four, hires), on("t", "Revolver [2009 Remaster]", four.map { $0 + " - Remastered 2009" }, cd, pic: pic(2))]); check(g.count == 1 && g[0].versions == [0, 4], "songs that say so too are the same songs")
+            let own = [st, mo, on("u", "Revolver", four, dsd, longer: 1), on("v", "Revolver", four, cd)], each = Album.together(own, editions: false)
+            check(each.albums.map(\.title).sorted() == ["Revolver", "Revolver [2009 Mono Remaster]", "Revolver [2009 Stereo Remaster]"] && each.home[own[3].id] == each.home[own[2].id] && Album.together(own).albums.count == 1, "or each edition by itself, with its formats: \(each.albums.map(\.title))")
             check(one([st, on("t", "Revolver (Live)", four, cd, pic: pic(2), longer: 60)]).count == 2, "a concert is no edition")
             g = one([on("w2", "The Wall [Disc 2 of 2]", ["C"], cd), on("w1", "The Wall (Disc 1)", ["A", "B"], cd)]); check(g.count == 1 && g[0].title == "The Wall" && titles(g[0]) == ["A", "B", "C"], "discs with their number in the title are one album: \(g.map(\.title))")
             check(one([on("a", "CD 1", ["A"], cd), on("b", "CD 2", ["B"], cd)])[0].title == "CD 1", "a name that is nothing else stays")

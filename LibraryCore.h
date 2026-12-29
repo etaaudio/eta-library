@@ -156,6 +156,7 @@ typedef struct {
 } eta_cover;
 bool eta_loose(const char *path);        /* in the folder where ETA Meta puts what it can't sort */
 bool eta_together(const eta_cover *all, int n, int *root);
+bool eta_together_if(const eta_cover *all, int n, int *root, bool editions);   /* editions: false keeps those apart whose titles differ in the edition; copies and other formats of one are still one album */
 
 /* Scrolling far goes faster: the first 20 albums as the fingers go, then more and more, up to ten times as fast. A rest of half a second or turning back starts anew. */
 typedef struct { double gone, last; } eta_momentum;   /* all 0 to begin with */

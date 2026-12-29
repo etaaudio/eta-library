@@ -498,6 +498,12 @@ static bool same_edition(const eta_cover *a, const eta_cover *b)
     return (same ? shared : near) * 4 >= a->count * 3;
 }
 
+static bool other_edition(const eta_cover *a, const eta_cover *b)   /* "x" and "x [mono]", whatever else they share */
+{
+    size_t n = without(a->title, SOME_NAME);
+    return strcmp(a->title, b->title) && n == without(b->title, SOME_NAME) && !strncmp(a->title, b->title, n);
+}
+
 enum { BY_TITLE, BY_ARTIST, BY_SONGS, BY_EDITION };
 typedef struct { const char *key; const eta_cover *c; int by, i; } named;
 static int by_name(const void *a, const void *b)   /* loose ones last, those with a cover first, then the shortest title: the others may begin with it */
@@ -512,7 +518,12 @@ static int by_name(const void *a, const void *b)   /* loose ones last, those wit
     return c ? c : strcmp(x->c->id, y->c->id);
 }
 static int root_of(const int *into, int i) { while (into[i] != i) i = into[i]; return i; }
-bool eta_together(const eta_cover *all, int n, int *root)
+static bool fits(int by, const eta_cover *a, const eta_cover *b, bool editions)
+{
+    return (editions || !other_edition(a, b)) && (by == BY_SONGS ? same_songs : by == BY_EDITION ? same_edition : alike)(a, b);
+}
+bool eta_together(const eta_cover *all, int n, int *root) { return eta_together_if(all, n, root, true); }
+bool eta_together_if(const eta_cover *all, int n, int *root, bool editions)
 {
     named *g = malloc(((size_t)n + 1) * 4 * sizeof *g);
     int *firsts = malloc(((size_t)n + 1) * 4 * sizeof *firsts), k = 0, nf = 0;
@@ -533,7 +544,7 @@ bool eta_together(const eta_cover *all, int n, int *root)
             snprintf(sums[i], sizeof sums[i], "%016llx", (unsigned long long)h);
             g[k++] = (named){ sums[i], &all[i], BY_SONGS, i };
         }
-        if (all[i].count && all[i].artist[0]) {
+        if (editions && all[i].count && all[i].artist[0]) {
             size_t m = without(all[i].title, SOME_NAME);
             memcpy(next, all[i].title, m); next[m] = 0;
             g[k++] = (named){ next, &all[i], BY_EDITION, i };
@@ -545,7 +556,7 @@ bool eta_together(const eta_cover *all, int n, int *root)
         if (i && (g[i].by != g[i - 1].by || strcmp(g[i].key, g[i - 1].key))) nf = 0;
         if (g[i].by != BY_TITLE && (g[i].c->loose || g[i].c->count == 1) && placed[g[i].i]) continue;
         int f = 0;
-        while (f < nf && !(g[i].by == BY_SONGS ? same_songs : g[i].by == BY_EDITION ? same_edition : alike)(g[firsts[f]].c, g[i].c)) f++;
+        while (f < nf && !fits(g[i].by, g[firsts[f]].c, g[i].c, editions)) f++;
         if (f == nf && g[i].by == BY_TITLE) {   /* the cover knows better than the tag */
             for (f = 0; f < nf && !same_tag(g[firsts[f]].c, g[i].c);) f++;
             if (f < nf) placed[g[i].i] = placed[g[firsts[f]].i] = true;

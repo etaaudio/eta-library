@@ -47,8 +47,8 @@ extension Album {
     var isSingles: Bool { id == Self.singles }
 
     /// The albums with those that are one put together, and for each album's ID that of the one it is in now. When they are is in LibraryCore.h.
-    /// Loose songs that are still alone then share one album, "Singles".
-    static func together(_ all: [Album], away: (Album) -> Bool = { _ in false }) -> (albums: [Album], home: [ID: ID]) {
+    /// Loose songs that are still alone then share one album, "Singles". Without `editions`, "Revolver" and "Revolver [2009 Mono Remaster]" are two.
+    static func together(_ all: [Album], editions: Bool = true, away: (Album) -> Bool = { _ in false }) -> (albums: [Album], home: [ID: ID]) {
         let all = all.map(\.once)
         var text: [CChar] = [], at: [Int] = [], spots: [UInt8] = [], small: [Int?] = [], names: [CChar] = [], list: [(at: Int, seconds: Double, track: Int32)] = [], from: [Int] = [0]
         let loose = all.map { eta_loose($0.songs[0].path) }
@@ -67,7 +67,7 @@ extension Album {
                 eta_cover(title: t.baseAddress! + at[3 * i], artist: t.baseAddress! + at[3 * i + 1], id: t.baseAddress! + at[3 * i + 2], small: small[i].map { p.baseAddress! + $0 }, hue: all[i].look?.hue ?? -1, light: all[i].look?.light ?? 0, seen: all[i].look != nil, gone: small[i] == nil && all[i].look?.small != nil,
                           tagged: !all[i].songs[0].album.isEmpty, loose: loose[i], count: Int32(from[i + 1] - from[i]), songs: songs.baseAddress.map { $0 + from[i] })
             }
-            _ = eta_together(c, Int32(all.count), &root)   // LibraryCore.c, for ETA Player on Windows too
+            _ = eta_together_if(c, Int32(all.count), &root, editions)   // LibraryCore.c, for ETA Player on Windows too
             }
         } } }
         var home: [ID: ID] = [:], albums: [Album] = [], left: [LibrarySong] = []

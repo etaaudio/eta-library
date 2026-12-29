@@ -348,6 +348,7 @@ int main(void)
                 c[turn] = (eta_cover){ T[i].a, "y", "0", p[0], -1, .5, true, false, true, false, 4, st };
                 c[!turn] = (eta_cover){ T[i].b, T[i].by, "1", p[1], -1, .5, true, false, true, false, T[i].n, T[i].s };
                 assert(eta_together(c, 2, r) && (r[0] == r[1]) == T[i].one);
+                if (T[i].one) { c[1].small = c[0].small; assert(eta_together_if(c, 2, r, false) && r[0] != r[1]); c[1].title = c[0].title; assert(eta_together_if(c, 2, r, false) && r[0] == r[1]); }   /* each by itself, even with the same cover, but copies are one */
             }
         }
         {   /* track numbers that look wrong, and those that only look so */
