@@ -261,23 +261,23 @@ import ImageIO
         do {   // albums with the same cover are one
             let cd = SoundFormat(kind: "FLAC", rate: 44100, bits: 16), hires = SoundFormat(kind: "FLAC", rate: 96000, bits: 24), dsd = SoundFormat(kind: "DSF", rate: 2822400, bits: 1)
             nonisolated func pic(_ n: Int, _ off: Int = 0) -> Data { Data((0..<432).map { UInt8(($0 * n * 37 + n * 90) % 200 + ($0 == 7 ? off : 0)) }) }
-            func on(_ dir: String, _ title: String, _ songs: [String], _ f: SoundFormat?, artist: String = "Miles", pic p: Data? = pic(1), from: Int = 1, longer: Double = 0) -> Album {
+            func on(_ dir: String, _ title: String, _ songs: [String], _ f: SoundFormat?, artist: String = "Odalys", pic p: Data? = pic(1), from: Int = 1, longer: Double = 0) -> Album {
                 let s = songs.enumerated().map { i, t in LibrarySong(path: "/m/\(dir)/\(i + from)", changed: 0, title: t, artist: artist, album: title, track: i + from, seconds: Double(200 + i) + longer, format: f) }
                 return Album(id: s[0].albumID, songs: s, look: p.map { Look(hue: nil, light: 0.5, small: $0) })
             }
             func one(_ a: [Album], away: String = "-") -> [Album] { Album.together(a) { $0.id.hasPrefix(away) }.albums.sorted { $0.id < $1.id } }
             func titles(_ a: Album) -> [String] { a.songs.map(\.title) }
-            let plain = on("a", "Blue", ["So What", "Freddie"], cd)
-            var g = one([plain, on("b", "Blue", ["So What", "Freddie"], cd), on("c", "Blue (Deluxe)", ["So What", "Freddie", "Take 2"], cd, pic: pic(1, 25))])
-            check(g.count == 1 && titles(g[0]) == ["So What", "Freddie", "Take 2"] && g[0].versions == [0], "three albums with one cover are one, with each song once: \(g.map(titles))")
-            g = one([plain, on("d", "Blue", ["So What", "Freddie"], dsd, longer: 1), on("h", "Blue", ["So What", "Freddie"], hires)])
+            let plain = on("a", "Blue", ["North Window", "Stairwell"], cd)
+            var g = one([plain, on("b", "Blue", ["North Window", "Stairwell"], cd), on("c", "Blue (Deluxe)", ["North Window", "Stairwell", "Take 2"], cd, pic: pic(1, 25))])
+            check(g.count == 1 && titles(g[0]) == ["North Window", "Stairwell", "Take 2"] && g[0].versions == [0], "three albums with one cover are one, with each song once: \(g.map(titles))")
+            g = one([plain, on("d", "Blue", ["North Window", "Stairwell"], dsd, longer: 1), on("h", "Blue", ["North Window", "Stairwell"], hires)])
             check(g.count == 1 && g[0].songs.map(\.format) == [dsd, dsd, hires, hires, cd, cd] && g[0].versions == [0, 2, 4] && g[0].version(of: 3) == 2..<4 && g[0].version(of: 5) == 4..<6, "other formats stay, the best first, and each plays by itself")
             g = one([on("a", "Box (Disc Two)", ["C", "D", "E"], cd), on("z", "Box (Disc 1)", ["A", "B"], cd)])
             check(g.count == 1 && g[0].title == "Box" && titles(g[0]) == ["A", "B", "C", "D", "E"], "disc 1 comes first, whatever the folders are called: \(g.map(titles))")
             g = one([on("a", "Box (Disc 2)", ["B"], cd, from: 2), on("z", "Box (Disc 1)", ["A"], cd, from: 1), on("y", "Box (Disc 1)", ["A2"], cd, from: 3)])
             check(titles(g[0]) == ["A", "A2", "B"], "and tracks don't mix across discs: \(g.map(titles))")
-            check(titles(one([plain, on("b", "Blue", ["So What", "Freddie"], cd, longer: 60)])[0]).count == 4, "another recording is no duplicate")
-            check(one([on("a", "Blue", ["So What"], nil), on("b", "Blue", ["So What"], nil)])[0].songs.count == 2, "nor is one whose format isn't known yet")
+            check(titles(one([plain, on("b", "Blue", ["North Window", "Stairwell"], cd, longer: 60)])[0]).count == 4, "another recording is no duplicate")
+            check(one([on("a", "Blue", ["North Window"], nil), on("b", "Blue", ["North Window"], nil)])[0].songs.count == 2, "nor is one whose format isn't known yet")
             check(one([on("a", "Live in Paris", ["A"], cd), on("b", "Live in Tokyo", ["B"], cd, pic: pic(1, 9))]).count == 2 && one([on("a", "Live in Paris", ["A"], cd), on("b", "Live in Tokyo", ["B"], cd)]).count == 1, "covers that differ in a word or two are two, unless the titles say the same")
             check(one([on("a", "Blue Volume 1", ["A"], cd), on("b", "Blue Volume 10", ["B"], cd, pic: pic(1, 9))]).count == 2, "Volume 10 isn't Volume 1")
             g = one([on("a", "Volume 10 More", ["C"], cd, artist: "Eighties", pic: nil), on("b", "Volume 1 (1980-1982)", ["A"], cd, artist: "Eighties", pic: nil), on("c", "Volume 2 1982-1984", ["B"], cd, artist: "Eighties", pic: nil)])
@@ -286,7 +286,7 @@ import ImageIO
             check(one([plain, on("b", "Blue", ["B"], cd, pic: pic(2)), on("e", "Blue", ["E"], cd, pic: Data())]).count == 3, "another cover is another album")
             do {   // copies in one folder
                 let mp3 = SoundFormat(kind: "MP3", rate: 44100)
-                func song(_ file: String, _ title: String, _ track: Int?, _ kbps: Int?, _ f: SoundFormat? = nil, longer: Double = 0) -> LibrarySong { LibrarySong(path: "/m/f/\(file)", changed: 0, title: title, artist: "Miles", album: "Blue", track: track, seconds: 200 + longer, format: f ?? mp3, kbps: kbps) }
+                func song(_ file: String, _ title: String, _ track: Int?, _ kbps: Int?, _ f: SoundFormat? = nil, longer: Double = 0) -> LibrarySong { LibrarySong(path: "/m/f/\(file)", changed: 0, title: title, artist: "Odalys", album: "Blue", track: track, seconds: 200 + longer, format: f ?? mp3, kbps: kbps) }
                 func names(_ s: [LibrarySong]) -> [String] { let a = Album(id: s[0].albumID, songs: s, look: nil); let o = one([a]); return o.count == 1 ? o[0].songs.map(\.name) : [] }
                 check(names([song("1", "A", 1, 256), song("1b", "A", 1, 320, longer: 1), song("2", "B", 2, 256)]) == ["1b", "2"] && names([song("1", "A", 1, 320), song("1b", "A", 1, 256)]) == ["1"], "of two copies in a folder the one with the higher bitrate")
                 check(names([song("1", "A", 1, 256), song("1b", "B", 1, 320), song("1c", "A", 1, 320, longer: 60), song("2", "A", 2, 320), song("3", "C", nil, 256), song("3b", "C", nil, 320), song("4", "A", 1, nil, cd)]).count == 7, "but not another song, length, number or format, nor without a number")
@@ -294,64 +294,64 @@ import ImageIO
                 check(o.pictured.lastPathComponent == "1" && o.twin(of: a.songs[0])?.name == "1b", "its cover stays, and the hidden copy leads to the one that shows")
             }
             for c in ["0", "c"] {
-                let a = one([plain, on("b", "Blue", ["B"], cd, pic: pic(2)), on(c, "Blue", ["So What", "Freddie"], cd, pic: nil)])
+                let a = one([plain, on("b", "Blue", ["B"], cd, pic: pic(2)), on(c, "Blue", ["North Window", "Stairwell"], cd, pic: nil)])
                 check(a.count == 2 && a.allSatisfy { $0.look != nil && !$0.pictured.path.hasPrefix("/m/\(c)/") }, "a copy without its picture joins one of them, shows that cover, and keeps different ones apart")
             }
             check(one([on("a", "Blue", ["A"], cd, pic: nil), on("b", "Blue", ["A"], cd, pic: nil)]).count == 1 && one([on("a", "Blue", ["A"], cd, artist: "", pic: nil), on("b", "Blue", ["B"], cd, artist: "", pic: nil)]).count == 2, "two copies without a picture are one, but not two albums whose artist isn't known")
-            g = one([on("m", "Pet Sounds (Mono)", ["A", "B"], cd), on("s", "Pet Sounds (Stereo)", ["A", "B"], cd)])
-            check(g.count == 1 && g[0].songs.count == 4 && g[0].versions.map(g[0].heading) == ["44.1 kHz / 16-bit · FLAC · Pet Sounds (Mono)", "44.1 kHz / 16-bit · FLAC · Pet Sounds (Stereo)"], "mono and stereo both stay, by name")
+            g = one([on("m", "Green Room (Mono)", ["A", "B"], cd), on("s", "Green Room (Stereo)", ["A", "B"], cd)])
+            check(g.count == 1 && g[0].songs.count == 4 && g[0].versions.map(g[0].heading) == ["44.1 kHz / 16-bit · FLAC · Green Room (Mono)", "44.1 kHz / 16-bit · FLAC · Green Room (Stereo)"], "mono and stereo both stay, by name")
             // Editions are one album, whatever their covers.
-            let four = ["A", "B", "C", "D"], st = on("s", "Revolver [2009 Stereo Remaster]", four, cd), mo = on("t", "Revolver [2009 Mono Remaster]", four, cd, pic: pic(2), longer: 5)
-            g = one([st, mo, on("u", "Revolver", four, dsd, pic: pic(3), longer: 9)])
-            check(g.count == 1 && g[0].title == "Revolver" && g[0].versions.map(g[0].heading) == ["44.1 kHz / 16-bit · FLAC · Revolver [2009 Stereo Remaster]", "44.1 kHz / 16-bit · FLAC · Revolver [2009 Mono Remaster]", "DSD64"] && g[0].version(of: 5) == 4..<8, "stereo, mono and DSD with three covers are one album, each edition by name: \(g.map(\.title)) \(g[0].versions.map(g[0].heading))")
-            g = one([on("s", "Revolver", four, cd), on("t", "Revolver [Mono]", four, cd, pic: pic(2))]); check(g.count == 1 && g[0].versions == [0, 4], "mono stays, as long as the other or not")
-            var some = on("t", "Revolver [2009 Remaster]", four, cd, pic: pic(2)); some = Album(id: some.id, songs: some.songs.enumerated().map { i, s in var s = s; if i > 1 { s.seconds += 5 }; return s }, look: some.look)
-            g = one([on("s", "Revolver", four, cd), some]); check(g.count == 1 && g[0].versions == [0, 4] && titles(g[0]) == four + four, "a remaster stays whole, though some of its songs are as long")
-            g = one([on("s", "Revolver", four, cd), on("t", "Revolver (Deluxe Edition)", four + ["A (Mono)", "B (Mono)"], cd, pic: pic(2))]); check(g.count == 1 && g[0].versions == [0] && g[0].songs.count == 6, "what only the deluxe edition has belongs to it")
-            g = one([on("s", "Revolver", four, hires), on("t", "Revolver [2009 Remaster]", four.map { $0 + " - Remastered 2009" }, cd, pic: pic(2))]); check(g.count == 1 && g[0].versions == [0, 4], "songs that say so too are the same songs")
-            let own = [st, mo, on("u", "Revolver", four, dsd, longer: 1), on("v", "Revolver", four, cd)], each = Album.together(own, editions: false)
-            check(each.albums.map(\.title).sorted() == ["Revolver", "Revolver [2009 Mono Remaster]", "Revolver [2009 Stereo Remaster]"] && each.home[own[3].id] == each.home[own[2].id] && Album.together(own).albums.count == 1, "or each edition by itself, with its formats: \(each.albums.map(\.title))")
+            let four = ["A", "B", "C", "D"], st = on("s", "Undertow [2009 Stereo Remaster]", four, cd), mo = on("t", "Undertow [2009 Mono Remaster]", four, cd, pic: pic(2), longer: 5)
+            g = one([st, mo, on("u", "Undertow", four, dsd, pic: pic(3), longer: 9)])
+            check(g.count == 1 && g[0].title == "Undertow" && g[0].versions.map(g[0].heading) == ["44.1 kHz / 16-bit · FLAC · Undertow [2009 Stereo Remaster]", "44.1 kHz / 16-bit · FLAC · Undertow [2009 Mono Remaster]", "DSD64"] && g[0].version(of: 5) == 4..<8, "stereo, mono and DSD with three covers are one album, each edition by name: \(g.map(\.title)) \(g[0].versions.map(g[0].heading))")
+            g = one([on("s", "Undertow", four, cd), on("t", "Undertow [Mono]", four, cd, pic: pic(2))]); check(g.count == 1 && g[0].versions == [0, 4], "mono stays, as long as the other or not")
+            var some = on("t", "Undertow [2009 Remaster]", four, cd, pic: pic(2)); some = Album(id: some.id, songs: some.songs.enumerated().map { i, s in var s = s; if i > 1 { s.seconds += 5 }; return s }, look: some.look)
+            g = one([on("s", "Undertow", four, cd), some]); check(g.count == 1 && g[0].versions == [0, 4] && titles(g[0]) == four + four, "a remaster stays whole, though some of its songs are as long")
+            g = one([on("s", "Undertow", four, cd), on("t", "Undertow (Deluxe Edition)", four + ["A (Mono)", "B (Mono)"], cd, pic: pic(2))]); check(g.count == 1 && g[0].versions == [0] && g[0].songs.count == 6, "what only the deluxe edition has belongs to it")
+            g = one([on("s", "Undertow", four, hires), on("t", "Undertow [2009 Remaster]", four.map { $0 + " - Remastered 2009" }, cd, pic: pic(2))]); check(g.count == 1 && g[0].versions == [0, 4], "songs that say so too are the same songs")
+            let own = [st, mo, on("u", "Undertow", four, dsd, longer: 1), on("v", "Undertow", four, cd)], each = Album.together(own, editions: false)
+            check(each.albums.map(\.title).sorted() == ["Undertow", "Undertow [2009 Mono Remaster]", "Undertow [2009 Stereo Remaster]"] && each.home[own[3].id] == each.home[own[2].id] && Album.together(own).albums.count == 1, "or each edition by itself, with its formats: \(each.albums.map(\.title))")
             do {   // two discs in three editions, with the disc's number before the edition
-                let two = ["P", "Q", "R", "S"], w = "The Beatles (White Album)"
+                let two = ["P", "Q", "R", "S"], w = "The Beacons (Paper Album)"
                 let set = [on("a1", w + " [Disc 1] [2009 Stereo Remaster]", four, cd), on("a2", w + " [Disc 2] [2009 Stereo Remaster]", two, cd, pic: pic(2)), on("b1", w + " [Disc 1] [2009 Mono Remaster]", four, cd, pic: pic(3), longer: 5), on("b2", w + " [Disc 2] [2009 Mono Remaster]", two, cd, pic: pic(4), longer: -5),
-                           on("c1", "White Album (Disk 1) [MFSL]", four, hires, pic: nil), on("c2", "White Album (Disk 2) [MFSL]", two, hires, pic: nil)]
+                           on("c1", "Paper Album (Disk 1) [MFSL]", four, hires, pic: nil), on("c2", "Paper Album (Disk 2) [MFSL]", two, hires, pic: nil)]
                 g = one(set)
-                check(g.count == 1 && g[0].versions == [0, 8, 16] && [0, 8, 16].allSatisfy { i in titles(g[0])[i..<(i + 8)] == (four + two)[...] && Set(g[0].songs[i..<(i + 8)].map { $0.album.suffix(8) }).count == 1 }, "the White Album is one, with both discs of each edition together: \(g.map(\.title)) \(g[0].versions) \(titles(g[0]))")
+                check(g.count == 1 && g[0].versions == [0, 8, 16] && [0, 8, 16].allSatisfy { i in titles(g[0])[i..<(i + 8)] == (four + two)[...] && Set(g[0].songs[i..<(i + 8)].map { $0.album.suffix(8) }).count == 1 }, "the Paper Album is one, with both discs of each edition together: \(g.map(\.title)) \(g[0].versions) \(titles(g[0]))")
                 let own = Album.together(set, editions: false).albums.map(\.title).sorted()
-                check(own == [w + " [2009 Mono Remaster]", w + " [2009 Stereo Remaster]", "White Album [MFSL]"], "or three, by name: \(own)")
-                g = one([on("a", "Abbey Road", four, dsd), on("b", "Abbey Road [2009 Remaster]", four, hires, pic: pic(2)), on("c", "Abbey Road [MFSL]", four, cd, pic: pic(3)), on("d", "Abbey Road (Deluxe Edition)", four, cd)])
-                check(g.count == 1 && g[0].title == "Abbey Road" && g[0].look?.small == pic(3) && g[0].versions.map { g[0].songs[$0].album } == ["Abbey Road [MFSL]", "Abbey Road [2009 Remaster]", "Abbey Road", "Abbey Road (Deluxe Edition)"], "MFSL is first with its cover, then the remaster, the normal ones last: \(g[0].versions.map { g[0].heading($0) })")
-                check(g[0].heading(0).hasSuffix("Abbey Road [MFSL]"), "and says so, though no other has its format")
-                g = one([on("a", "Abbey Road", four, cd), on("b", "Abbey Road [MFSL]", four, cd)]); check(g.count == 1 && g[0].versions == [0, 4] && g[0].songs[0].album.hasSuffix("[MFSL]"), "both masterings stay, though they are as long")
-                g = one([on("a", "Abbey Road", four, cd), on("MFSL/b", "Abbey Road", four, cd)]); check(g.count == 1 && g[0].versions == [0, 4] && g[0].songs[0].path.contains("MFSL") && g[0].heading(0).hasSuffix("MFSL"), "also if only the folder says it is MFSL")
-                g = one([on("a", "Led Zeppelin - The Complete Studio Recordings -1971 Led Zeppelin IV", four, cd, pic: nil, longer: 3), on("b", "Led Zeppelin IV", four, cd, pic: pic(2))])
-                check(g.count == 1 && g[0].title == "Led Zeppelin IV" && g[0].versions == [0, 4], "an album from a box is the same, and has the shorter name: \(g.map(\.title))")
-                for other in ["Bossa Antigua [RM 1999]", "Bossa Antigua (Gold)", "Bossa Antigua - RCA", "Bossa Antigua (Black)"] {
-                    g = one([on("a", "Bossa Antigua", four, cd), on("b", other, four, cd)]); check(g.count == 1 && g[0].title == "Bossa Antigua" && g[0].versions == [0, 4] && g[0].songs[0].album == other && g[0].heading(4).hasSuffix("Bossa Antigua"), "\(other) stays whole, before the normal one: \(g[0].versions.map(g[0].heading))")
+                check(own == [w + " [2009 Mono Remaster]", w + " [2009 Stereo Remaster]", "Paper Album [MFSL]"], "or three, by name: \(own)")
+                g = one([on("a", "Green Room", four, dsd), on("b", "Green Room [2009 Remaster]", four, hires, pic: pic(2)), on("c", "Green Room [MFSL]", four, cd, pic: pic(3)), on("d", "Green Room (Deluxe Edition)", four, cd)])
+                check(g.count == 1 && g[0].title == "Green Room" && g[0].look?.small == pic(3) && g[0].versions.map { g[0].songs[$0].album } == ["Green Room [MFSL]", "Green Room [2009 Remaster]", "Green Room", "Green Room (Deluxe Edition)"], "MFSL is first with its cover, then the remaster, the normal ones last: \(g[0].versions.map { g[0].heading($0) })")
+                check(g[0].heading(0).hasSuffix("Green Room [MFSL]"), "and says so, though no other has its format")
+                g = one([on("a", "Green Room", four, cd), on("b", "Green Room [MFSL]", four, cd)]); check(g.count == 1 && g[0].versions == [0, 4] && g[0].songs[0].album.hasSuffix("[MFSL]"), "both masterings stay, though they are as long")
+                g = one([on("a", "Green Room", four, cd), on("MFSL/b", "Green Room", four, cd)]); check(g.count == 1 && g[0].versions == [0, 4] && g[0].songs[0].path.contains("MFSL") && g[0].heading(0).hasSuffix("MFSL"), "also if only the folder says it is MFSL")
+                g = one([on("a", "Velvet Parallax - The Complete Studio Recordings -1971 Velvet Parallax IV", four, cd, pic: nil, longer: 3), on("b", "Velvet Parallax IV", four, cd, pic: pic(2))])
+                check(g.count == 1 && g[0].title == "Velvet Parallax IV" && g[0].versions == [0, 4], "an album from a box is the same, and has the shorter name: \(g.map(\.title))")
+                for other in ["Citrus Hours [RM 1999]", "Citrus Hours (Gold)", "Citrus Hours - RCA", "Citrus Hours (Black)"] {
+                    g = one([on("a", "Citrus Hours", four, cd), on("b", other, four, cd)]); check(g.count == 1 && g[0].title == "Citrus Hours" && g[0].versions == [0, 4] && g[0].songs[0].album == other && g[0].heading(4).hasSuffix("Citrus Hours"), "\(other) stays whole, before the normal one: \(g[0].versions.map(g[0].heading))")
                 }
-                g = one([on("a", "Bossa Antigua", four, cd), on("b", "Bossa Antigua", four, cd)]); check(g.count == 1 && g[0].songs.count == 4, "a copy with the same title is still hidden")
-                g = one([on("a", "Led Zeppelin - The Complete Studio Recordings -1971 Led Zeppelin IV", four, cd), on("b", "Led Zeppelin IV (Deluxe Edition)", (four + two).map { "x " + $0 }.enumerated().map { "\($0.offset + 1) " + $0.element.dropFirst(2) }, cd, pic: pic(2), longer: 9)])
-                check(g.count == 1 && g[0].title == "Led Zeppelin IV", "also by the name after the year, with other lengths and numbers before the songs: \(g.map(\.title))")
-                g = one([on("a", "1967: Sunshine Tomorrow 1/2", four, cd), on("b", "Sunshine Tomorrow - Disc 2", two, cd, pic: pic(2))]); check(g.count == 1 && titles(g[0]) == four + two, "a disc with the year before its name and one without: \(g.map(\.title))")
-                g = one([on("a1", "1967: Sunshine Tomorrow 1/2", four, cd), on("a2", "1967: Sunshine Tomorrow 2/2", two, cd), on("b", "1967 - Sunshine Tomorrow", four + two, cd, pic: pic(2), longer: 3)]); check(g.count == 1 && g[0].versions == [0, 8] && g[0].title.hasSuffix("Tomorrow"), "1/2 is a disc: \(g.map(\.title)) \(g[0].versions)")
+                g = one([on("a", "Citrus Hours", four, cd), on("b", "Citrus Hours", four, cd)]); check(g.count == 1 && g[0].songs.count == 4, "a copy with the same title is still hidden")
+                g = one([on("a", "Velvet Parallax - The Complete Studio Recordings -1971 Velvet Parallax IV", four, cd), on("b", "Velvet Parallax IV (Deluxe Edition)", (four + two).map { "x " + $0 }.enumerated().map { "\($0.offset + 1) " + $0.element.dropFirst(2) }, cd, pic: pic(2), longer: 9)])
+                check(g.count == 1 && g[0].title == "Velvet Parallax IV", "also by the name after the year, with other lengths and numbers before the songs: \(g.map(\.title))")
+                g = one([on("a", "1967: Citrus Weather 1/2", four, cd), on("b", "Citrus Weather - Disc 2", two, cd, pic: pic(2))]); check(g.count == 1 && titles(g[0]) == four + two, "a disc with the year before its name and one without: \(g.map(\.title))")
+                g = one([on("a1", "1967: Citrus Weather 1/2", four, cd), on("a2", "1967: Citrus Weather 2/2", two, cd), on("b", "1967 - Citrus Weather", four + two, cd, pic: pic(2), longer: 3)]); check(g.count == 1 && g[0].versions == [0, 8] && g[0].title.hasSuffix("Weather"), "1/2 is a disc: \(g.map(\.title)) \(g[0].versions)")
             }
-            let concert = on("t", "Revolver (Live)", four.map { $0 + " (Live)" }, hires, pic: pic(2), longer: 60), remixed = on("u", "Revolver (2022 Mix)", four, cd, pic: pic(3))
-            g = one([concert, st, remixed]); check(g.count == 1 && g[0].title == "Revolver" && g[0].versions == [0, 4, 8] && g[0].songs[0].album == st.songs[0].album && g[0].heading(8).count > 8, "a concert and a special mix are in the album, after it: \(g.map(\.title)) \(g[0].versions.map(g[0].heading))")
+            let concert = on("t", "Undertow (Live)", four.map { $0 + " (Live)" }, hires, pic: pic(2), longer: 60), remixed = on("u", "Undertow (2022 Mix)", four, cd, pic: pic(3))
+            g = one([concert, st, remixed]); check(g.count == 1 && g[0].title == "Undertow" && g[0].versions == [0, 4, 8] && g[0].songs[0].album == st.songs[0].album && g[0].heading(8).count > 8, "a concert and a special mix are in the album, after it: \(g.map(\.title)) \(g[0].versions.map(g[0].heading))")
             check(Album.together([concert, st, remixed], editions: false).albums.count == 3, "and by themselves with the switch")
-            g = one([st, on("t", "Revolver (Live)", ["P", "Q", "R", "S"], cd, pic: pic(2))]); check(g.count == 1 && g[0].versions == [0, 4], "a concert with other songs, but the album's name, has its own heading")
-            g = one([on("s", "Revolver", four, cd), on("t", "Revolver (Bonus Disc)", ["P", "Q"], cd, pic: pic(2), from: 5)]); check(g.count == 1 && g[0].title == "Revolver" && g[0].versions == [0] && titles(g[0]) == four + ["P", "Q"], "a bonus disc belongs to the album")
-            g = one([on("s", "Revolver", four, cd), on("t", "Revolver Live", four, hires, pic: pic(2), longer: 60)]); check(g.count == 1 && g[0].title == "Revolver" && g[0].versions == [0, 4] && g[0].songs[0].album == "Revolver", "live without brackets is after the album too: \(g.map(\.title))")
-            check(one([on("s", "Miles", four, cd), on("t", "Miles", ["E", "F", "G", "H"], cd, pic: pic(2)), on("u", "Miles (Deluxe Edition)", ["P", "Q", "R"], cd, pic: pic(3))]).count == 3, "albums with only the artist's name stay apart, and nothing joins them")
-            g = one([on("s", "Partners", four, cd, artist: "Holmes, Rupert"), on("t", "Partners", four, hires, artist: "Rupert Holmes", pic: pic(2), longer: 4)]); check(g.count == 1 && g[0].artist == "Rupert Holmes" && g[0].initial == "R", "the artist's name either way round: \(g.map(\.artist))")
-            g = one([on("w2", "The Wall [Disc 2 of 2]", ["C"], cd), on("w1", "The Wall (Disc 1)", ["A", "B"], cd)]); check(g.count == 1 && g[0].title == "The Wall" && titles(g[0]) == ["A", "B", "C"], "discs with their number in the title are one album: \(g.map(\.title))")
+            g = one([st, on("t", "Undertow (Live)", ["P", "Q", "R", "S"], cd, pic: pic(2))]); check(g.count == 1 && g[0].versions == [0, 4], "a concert with other songs, but the album's name, has its own heading")
+            g = one([on("s", "Undertow", four, cd), on("t", "Undertow (Bonus Disc)", ["P", "Q"], cd, pic: pic(2), from: 5)]); check(g.count == 1 && g[0].title == "Undertow" && g[0].versions == [0] && titles(g[0]) == four + ["P", "Q"], "a bonus disc belongs to the album")
+            g = one([on("s", "Undertow", four, cd), on("t", "Undertow Live", four, hires, pic: pic(2), longer: 60)]); check(g.count == 1 && g[0].title == "Undertow" && g[0].versions == [0, 4] && g[0].songs[0].album == "Undertow", "live without brackets is after the album too: \(g.map(\.title))")
+            check(one([on("s", "Odalys", four, cd), on("t", "Odalys", ["E", "F", "G", "H"], cd, pic: pic(2)), on("u", "Odalys (Deluxe Edition)", ["P", "Q", "R"], cd, pic: pic(3))]).count == 3, "albums with only the artist's name stay apart, and nothing joins them")
+            g = one([on("s", "Partners", four, cd, artist: "Finch, Marlow"), on("t", "Partners", four, hires, artist: "Marlow Finch", pic: pic(2), longer: 4)]); check(g.count == 1 && g[0].artist == "Marlow Finch" && g[0].initial == "M", "the artist's name either way round: \(g.map(\.artist))")
+            g = one([on("w2", "The Pier [Disc 2 of 2]", ["C"], cd), on("w1", "The Pier (Disc 1)", ["A", "B"], cd)]); check(g.count == 1 && g[0].title == "The Pier" && titles(g[0]) == ["A", "B", "C"], "discs with their number in the title are one album: \(g.map(\.title))")
             check(one([on("a", "CD 1", ["A"], cd), on("b", "CD 2", ["B"], cd)])[0].title == "CD 1", "a name that is nothing else stays")
             func old(_ a: Album, _ light: Double) -> Album { Album(id: a.id, songs: a.songs, look: Look(hue: 0.1, light: light)) }
-            let copy = on("b", "Blue", ["So What", "Freddie"], cd)
+            let copy = on("b", "Blue", ["North Window", "Stairwell"], cd)
             check(one([old(plain, 0.7267), old(copy, 0.7267)]).count == 1 && one([old(plain, 0.7267), old(on("b", "Blue", ["X", "Y"], cd), 0.7268)]).count == 2, "in an index from before that, exact copies are one at once")
             g = one([on("x", "Hits", ["C"], cd, artist: "Z", from: 3), on("y", "Hits", ["A"], cd, artist: "Y"), on("z", "Hits", ["B"], cd, artist: "X", from: 2)])
             check(g.count == 1 && titles(g[0]) == ["A", "B", "C"] && g[0].artist == "Various Artists" && g[0].versions == [0], "a compilation in a folder for each artist is one, in its order")
             g = one([on("cd2", "Box", ["C", "D"], cd), on("cd1", "Box", ["A", "B"], cd)]); check(titles(g[0]) == ["A", "B", "C", "D"], "discs stay one after the other")
-            g = one([plain, on("b", "Blue", ["So What", "Freddie"], cd)], away: "/m/a"); check(g[0].songs.allSatisfy { $0.path.hasPrefix("/m/b") }, "of two the one that can be read now")
+            g = one([plain, on("b", "Blue", ["North Window", "Stairwell"], cd)], away: "/m/a"); check(g[0].songs.allSatisfy { $0.path.hasPrefix("/m/b") }, "of two the one that can be read now")
             do {
                 let f = cd
                 func intro(_ d: String, _ disc: Int, _ n: Int) -> LibrarySong { LibrarySong(path: "/m/\(d)\(disc)/\(n).flac", changed: 0, title: "Intro", artist: "X", album: "Box (Disc \(disc))", track: n, seconds: 60, format: f) }
@@ -359,26 +359,26 @@ import ImageIO
                 check([intro("b", 2, 1), intro("b", 1, 9), intro("b", 1, 5)].map { box.twin(of: $0)?.path } == ["/m/a2/1.flac", "/m/a1/9.flac", "/m/a1/1.flac"], "each disc's Intro is its own")
             }
             // One album tag is one album, whatever the covers.
-            check(one([plain, on("b", "Blue", ["So What", "Freddie", "Take 2"], cd, pic: pic(2))]).count == 1 && one([plain, on("b", "Blue", ["X"], cd, pic: pic(2), from: 3)]).count == 1, "another cover, but the same songs or the missing ones: one album")
-            check(one([on("a", "Hits", ["A"], cd, artist: "Queen"), on("b", "Hits", ["B"], cd, artist: "Abba", pic: pic(2))]).count == 2, "Greatest Hits of two artists are two")
+            check(one([plain, on("b", "Blue", ["North Window", "Stairwell", "Take 2"], cd, pic: pic(2))]).count == 1 && one([plain, on("b", "Blue", ["X"], cd, pic: pic(2), from: 3)]).count == 1, "another cover, but the same songs or the missing ones: one album")
+            check(one([on("a", "Hits", ["A"], cd, artist: "Kestrel"), on("b", "Hits", ["B"], cd, artist: "Arlo", pic: pic(2))]).count == 2, "Greatest Hits of two artists are two")
             let five = ["a", "b", "c", "d", "e"].enumerated().map { on($1, "Name \($0)", ["X", "Y", "Z"], cd, artist: "Artist \($0)", pic: pic($0 + 1)) }
             check(one(five).count == 1 && one([five[0], on("b", "Name 1", ["X", "Y", "Z"], cd, artist: "B", pic: pic(2), longer: 9)]).count == 2, "five albums with the same songs are one, but not a concert with them")
-            let weezer = [on("Unsorted/Loose songs/Red", "Weezer", ["A", "B", "C"], cd), on("Unsorted/Loose songs/Blue", "Weezer", ["D", "E", "F"], cd, pic: pic(2))]
-            check(one(weezer).count == 2 && one(weezer + [on("Unsorted/Loose songs/0", "Weezer", ["G"], cd, pic: pic(2), from: 7)]).map(\.songs.count).sorted() == [3, 4], "two albums with one name are two among the loose songs too")
+            let kaleido = [on("Unsorted/Loose songs/Red", "Kaleido", ["A", "B", "C"], cd), on("Unsorted/Loose songs/Blue", "Kaleido", ["D", "E", "F"], cd, pic: pic(2))]
+            check(one(kaleido).count == 2 && one(kaleido + [on("Unsorted/Loose songs/0", "Kaleido", ["G"], cd, pic: pic(2), from: 7)]).map(\.songs.count).sorted() == [3, 4], "two albums with one name are two among the loose songs too")
             check(one([on("a", "Mile", ["A", "B", "C"], cd), on("b", "Nowhere", ["D", "E"], cd, pic: pic(2)), on("c", "Mile", ["G"], cd, pic: pic(2), from: 7)]).map(\.songs.count).sorted() == [2, 4], "a song with the tag of one album and the cover of another doesn't join the two")
             let u = "Unsorted/Mixes/F01", mix = [on(u, "Fever", ["A"], cd, artist: "P"), on("Unsorted/Mixes/F02", "Fever", ["B"], cd, artist: "Q", pic: pic(2)), on(u + "/x", "", ["C", "D", "E"], cd, artist: "R", pic: nil), on("Unsorted/Loose songs", "Alone", ["F"], cd, artist: "A", pic: pic(3)), on("Artist/Single", "Single", ["G"], cd, pic: pic(4))]
             let m = Album.together(mix), last = Order.allCases.map { o in o.sort(m.albums).last!.title }
             check(m.albums.count == 3 && m.albums.first { $0.title == "Fever" }?.songs.count == 2, "songs of a mix with one album tag are one album, whatever the artist: \(m.albums.map(\.title))")
             check(m.albums.first(where: \.isSingles).map(titles) == ["F", "C", "D", "E"] && m.home[mix[3].id] == Album.singles && m.home[mix[4].id] == mix[4].id, "loose ones left over are in Singles, a single in its artist's folder isn't")
-            let hells = on("AC_DC/Back", "Back", ["Hells Bells", "Back in Black"], cd, artist: "AC/DC"), stray = { (t: String, artist: String, f: SoundFormat, longer: Double) in on("Unsorted/Missing tags/\(t)", "", [t], f, artist: artist, pic: nil, longer: longer) }
-            let known = Album.together([hells, stray("Back in Black", "", cd, 2)]), better = Album.together([hells, stray("Back in Black", "", hires, 1)]), live = Album.together([hells, stray("Back in Black", "", cd, 60)]), other = Album.together([hells, stray("Back in Black", "Cover Band", cd, 1)])
-            check(known.albums.count == 1 && Set(known.home.values) == [hells.id] && known.albums[0].songs.count == 2, "a loose song without an artist that one album has stands behind it")
-            let folder = { (songs: [String]) in on("Unsorted/Mixes/F03", "", songs, cd, artist: "AC/DC", pic: nil) }
-            let all = Album.together([hells, folder(["Hells Bells", "Back in Black"])]), most = Album.together([hells, folder(["Hells Bells", "Z"])])
-            check(all.albums.count == 1 && Set(all.home.values) == [hells.id], "a mix whose songs all have an album is found in that one")
+            let salt = on("Salt_Pine/Back", "Back", ["Harbour Bells", "Back by Tide"], cd, artist: "Salt/Pine"), stray = { (t: String, artist: String, f: SoundFormat, longer: Double) in on("Unsorted/Missing tags/\(t)", "", [t], f, artist: artist, pic: nil, longer: longer) }
+            let known = Album.together([salt, stray("Back by Tide", "", cd, 2)]), better = Album.together([salt, stray("Back by Tide", "", hires, 1)]), live = Album.together([salt, stray("Back by Tide", "", cd, 60)]), other = Album.together([salt, stray("Back by Tide", "Cover Band", cd, 1)])
+            check(known.albums.count == 1 && Set(known.home.values) == [salt.id] && known.albums[0].songs.count == 2, "a loose song without an artist that one album has stands behind it")
+            let folder = { (songs: [String]) in on("Unsorted/Mixes/F03", "", songs, cd, artist: "Salt/Pine", pic: nil) }
+            let all = Album.together([salt, folder(["Harbour Bells", "Back by Tide"])]), most = Album.together([salt, folder(["Harbour Bells", "Z"])])
+            check(all.albums.count == 1 && Set(all.home.values) == [salt.id], "a mix whose songs all have an album is found in that one")
             check(most.albums.contains(where: \.isSingles) && most.home[folder(["Z"]).id] == Album.singles, "with one left over it is in Singles")
             check([better, live, other].allSatisfy { $0.albums.contains(where: \.isSingles) }, "a better copy, another recording and another artist's stay in Singles")
-            check(Album.together([hells, on("Cover", "Cover", ["Back in Black"], cd, artist: "Cover Band", from: 2, longer: 1), stray("Back in Black", "", cd, 1)]).albums.contains(where: \.isSingles), "and one that two artists have")
+            check(Album.together([salt, on("Cover", "Cover", ["Back by Tide"], cd, artist: "Cover Band", from: 2, longer: 1), stray("Back by Tide", "", cd, 1)]).albums.contains(where: \.isSingles), "and one that two artists have")
             check(last.allSatisfy { $0 == "Singles" } && Strip(Order.genre.sort(m.albums), .genre).names.last?.text == "Singles", "at the end in every order: \(last)")
             func odd(_ a: Album) -> [Int]? { a.odd.map { [Int($0.kind), Int($0.number), Int($0.songs)] } }
             func ones(_ album: String, _ titles: [String]) -> Album { Album(id: "o", songs: titles.enumerated().map { i, t in LibrarySong(path: "/m/o/\(i).mp3", changed: 0, title: t, album: album, track: 1) }, look: nil) }
@@ -464,7 +464,7 @@ import ImageIO
             func lists(_ q: String) -> [String] { Search.hints(q, row).map(\.label) }
             check(lists("format:") == ["DSD1024", "DSD512", "DSD256", "DSD128", "DSD64", "Hi-Res", "CD", "384 kHz", "192 kHz", "96 kHz", "48 kHz", "44.1 kHz", "FLAC"] && Search.hints("format:h", row).map(\.query) == ["format:hi-res "] && Search.hints("format:", row).map(\.count) == [1, 1, 1, 1, 1, 5, 2, 1, 1, 1, 2, 3, 7], "and lists what is there, high to low: \(lists("format:"))")
             check(lists("form") == ["Format"] && lists("dsd").count == 5 && lists("dsd256") == ["DSD256"] && lists("flac") == ["FLAC"] && lists("alac") == [], "which suggest themselves")
-            check(["44.1", "44.1k", "44.1KHz", "44.1 kHz", "44", "44."].allSatisfy { q in Search.hints("miles " + q, row).isEmpty && Search.hints(q, row).map { [$0.label, $0.query, "\($0.count)"] } == [["44.1 kHz", "format:44.1 ", "3"]] }, "a sample rate suggests itself, among the albums with the other words")
+            check(["44.1", "44.1k", "44.1KHz", "44.1 kHz", "44", "44."].allSatisfy { q in Search.hints("odalys " + q, row).isEmpty && Search.hints(q, row).map { [$0.label, $0.query, "\($0.count)"] } == [["44.1 kHz", "format:44.1 ", "3"]] }, "a sample rate suggests itself, among the albums with the other words")
             check(find("format:48") == ["48 kHz / 24-bit", "48 kHz / 16-bit"] && find("format:44.1") == ["44.1 kHz / 24-bit", "44.1 kHz / 16-bit", "AAC 44.1 kHz"] && find("format:\"44.1 kHz\"").count == 3 && find("format:384").count == 1 && find("format:38").isEmpty, "and is exact")
         }
         for n in [140_000, 700_001, 1_323_000] {   // 6 s, half a minute, a minute
@@ -504,44 +504,44 @@ import ImageIO
         check(album("Blue One").look?.name == "Blue" && album("Red").look?.name == "Red" && album("Tagged").look?.name == "Green", "the covers' colours")
 
         func find(_ q: String) -> Set<String> { let s = Search(q); return Set(l.albums.filter { !s.songs(in: $0).isEmpty }.map(\.title)) }
-        check(find("bjork first") == ["Blue One"], "every word, in any field, without accents")
-        check(find("BJO\u{308}RK") == ["Blue One"] && Search.plain("각") == Search.plain("\u{1100}\u{1161}\u{11a8}"), "however its accents are written")
-        check(find("artist:bjork") == ["Blue One"] && find("title:tag") == ["Tagged"], "a field, with accents and without")
+        check(find("bloma first") == ["Blue One"], "every word, in any field, without accents")
+        check(find("BLO\u{308}MA") == ["Blue One"] && Search.plain("각") == Search.plain("\u{1100}\u{1161}\u{11a8}"), "however its accents are written")
+        check(find("artist:bloma") == ["Blue One"] && find("title:tag") == ["Tagged"], "a field, with accents and without")
         func id(_ path: String) -> String { LibrarySong(path: path, changed: 0, album: "A").albumID }
         check(id("/m/Box/CD 1/a.flac") == "/m/Box\na" && id("/m/Box/Disc_02 é/a.flac") == "/m/Box\na" && id("/m/CD 1a/a.flac") == "/m/CD 1a\na", "which folders are discs of a box")
         check(LibrarySong(path: "/a.flac", changed: 0).folder == "/" && LibrarySong(path: "/m/é/ü.flac", changed: 0).name == "ü.flac", "a song's folder and file name")
         check(Search("second").songs(in: album("Blue One")).map(\.title) == ["Second"], "only the songs that fit")
-        check(find("bjork nothing").isEmpty, "no album when a word is missing")
+        check(find("bloma nothing").isEmpty, "no album when a word is missing")
         check(find("color:blue") == ["Blue One"] && find("colour:RED") == ["Red"], "by colour")
         do {   // a colour is the cover's first, then a word like any other
             func a(_ id: String, _ title: String, _ hue: Double, songs: [String] = ["One", "Two"], genre: String = "Jazz", year: Int = 1959) -> Album {
                 Album(id: id, songs: songs.enumerated().map { i, t in var s = LibrarySong(path: "/\(id)/\(i).flac", changed: 0); s.title = t; s.album = title; s.artist = "X"; s.genre = genre; s.year = year; return s }, look: Look(hue: hue, light: 0.5))
             }
             check(a("9", "Old Index", 0, year: 90).year == nil, "a year that isn't one, kept by an older version")
-            let all = [a("1", "Kind of Blue", 0), a("2", "Sky", 7.5 / 12, year: 1974), a("3", "Fire", 0, songs: ["Blue Flame", "Ash"], genre: "Hip Hop"), a("4", "Fire Too", 0)]
+            let all = [a("1", "Harbour of Blue", 0), a("2", "Sky", 7.5 / 12, year: 1974), a("3", "Fire", 0, songs: ["Blue Shift", "Ash"], genre: "Hip Hop"), a("4", "Fire Too", 0)]
             for q in ["blue", "color:blue"] {
                 let f = Search(q).found(in: all)
                 check(Search(q).albums(in: all, by: .tempo).map(\.id).first == "2" && Search(q).albums(in: all, by: .tempo).count == 3, "\(q): blue covers first, then names")
-                check(f.covers.map(\.id) == ["2"] && f.albums.map(\.id) == ["1"] && f.songs.flatMap(\.songs).map(\.title) == ["Blue Flame"], "\(q): what the bubble lists")
+                check(f.covers.map(\.id) == ["2"] && f.albums.map(\.id) == ["1"] && f.songs.flatMap(\.songs).map(\.title) == ["Blue Shift"], "\(q): what the bubble lists")
             }
             check(Search("color:bl").albums(in: all, by: .tempo).map(\.id) == ["2"], "half a colour finds covers only")
             check(Search("color:blue sky").albums(in: all, by: .tempo).map(\.id) == ["2"], "every word still counts")
             func hints(_ q: String) -> [String] { Search.hints(q, all).map(\.query) }
-            check(hints("") == ["color:", "cover:", "genre:", "year:", "bpm:", "artist:"] && hints("miles ") == [] && hints("c") == [], "filters to start with")
+            check(hints("") == ["color:", "cover:", "genre:", "year:", "bpm:", "artist:"] && hints("odalys ") == [] && hints("c") == [], "filters to start with")
             do {   // an artist, however it is typed
                 func by(_ artist: String, _ n: Int) -> Album { var s = LibrarySong(path: "/\(artist)/\(n)", changed: 0); s.artist = artist; s.album = "\(artist) \(n)"; return Album(id: s.album, songs: [s], look: nil) }
-                let some = [by("Bee Gees", 1), by("Bee Gees", 2), by("Miles Davis", 1), by("Air", 1)]
-                for q in ["bee g", "Bee Gees", "beegees", "bgees", "be gees", "gees", "bee gees "] { let h = Search.hints(q, some).first; check(h?.query == "artist:\"Bee Gees\" " && h?.label == "artist:\"Bee Gees\"" && h?.count == 2, "\(q) suggests the artist: \(h?.query ?? "")") }
-                check(Search.hints("bee gees stayin", some).first?.query == "artist:\"Bee Gees\" stayin" && Search.hints("format:flac air", some).isEmpty && Search.hints("air", some).first?.query == "artist:Air ", "and goes on doing so")
-                check(!Search.hints("artist:Air mil", some).contains { $0.query.contains("Miles") } && !Search.hints("stayin", some).contains { $0.query.contains("artist:") }, "but only one, and only when it is one")
+                let some = [by("Sol Aveline", 1), by("Sol Aveline", 2), by("Odalys Verne", 1), by("Arlo", 1)]
+                for q in ["sol a", "Sol Aveline", "solaveline", "saveline", "so aveline", "aveline", "sol aveline "] { let h = Search.hints(q, some).first; check(h?.query == "artist:\"Sol Aveline\" " && h?.label == "artist:\"Sol Aveline\"" && h?.count == 2, "\(q) suggests the artist: \(h?.query ?? "")") }
+                check(Search.hints("sol aveline stay", some).first?.query == "artist:\"Sol Aveline\" stay" && Search.hints("format:flac arlo", some).isEmpty && Search.hints("arlo", some).first?.query == "artist:Arlo ", "and goes on doing so")
+                check(!Search.hints("artist:Arlo oda", some).contains { $0.query.contains("Odalys") } && !Search.hints("stay", some).contains { $0.query.contains("artist:") }, "but only one, and only when it is one")
             }
-            check(hints("miles col") == ["miles color:"] && hints("co") == ["color:", "cover:", "composer:"], "a filter suggests itself")
+            check(hints("odalys col") == ["odalys color:"] && hints("co") == ["color:", "cover:", "composer:"], "a filter suggests itself")
             check(hints("jazz color:") == ["jazz color:red ", "jazz color:blue "] && hints("color:b") == ["color:blue "] && hints("color:blue ") == [], "the colours of the library, most albums first")
             check(Search.hints("color:", all).map(\.count) == [3, 1] && Search.hints("hop color:", all).map(\.count) == [1] && Search.hints("artist:", all).map(\.count) == [4], "albums are counted, not songs, and only those that fit the rest")
             func tint(_ q: String) -> String? { Search.tint(q, Search.hints(q, all))?.name }
             check(tint("color:") == "Red" && tint("color:b") == "Blue" && tint("color:blue ") == "Blue" && tint("blue") == "Blue" && tint("color:red color:blue ") == "Blue" && tint("") == nil && tint("genre:") == nil, "the bubble's colour: the leading one")
-            for q in ["", "miles", "miles color:", "color:bl", "miles color:blue ", "color:blue genre:\"Hip Hop\" fl", "miles color:blue  x y"] { let b = Search.boxes(q); check(b.boxes.joined() + b.text == q, "\(q): boxes and text are the search again") }
-            check(Search.boxes("color:bl") == (["color:"], "bl") && Search.boxes("color:blue ") == (["color:blue "], "") && Search.boxes("miles color:blue x") == (["miles ", "color:blue "], "x"), "filters go into boxes")
+            for q in ["", "odalys", "odalys color:", "color:bl", "odalys color:blue ", "color:blue genre:\"Hip Hop\" fl", "odalys color:blue  x y"] { let b = Search.boxes(q); check(b.boxes.joined() + b.text == q, "\(q): boxes and text are the search again") }
+            check(Search.boxes("color:bl") == (["color:"], "bl") && Search.boxes("color:blue ") == (["color:blue "], "") && Search.boxes("odalys color:blue x") == (["odalys ", "color:blue "], "x"), "filters go into boxes")
             do {
                 func on(_ id: String, _ things: [String]) -> Album { var s = LibrarySong(path: "/\(id)/1", changed: 0); s.album = id; return Album(id: id, songs: [s], look: Look(hue: nil, light: 0, things: things)) }
                 let some = [on("Hat Trick", []), on("A", ["hat", "people"]), on("B", ["people", "musical instrument"])], ids = { (q: String) in Search(q).matches(in: some).map(\.album.id) }
@@ -550,7 +550,7 @@ import ImageIO
             }
             do {   // the word list, on the graphics chip and in C, finds what the songs' text does
                 var many: [Album] = []
-                for i in 0..<400 { var s = LibrarySong(path: "/\(i)/1", changed: 0); s.title = ["Morning", "Müde Nacht", "So What", "Symphony", "Blue in Green"][i % 5] + " \(i * 7919 % 1000)"; s.album = "Album \(i % 37)"; many.append(Album(id: "\(i)", songs: [s, s], look: Look(hue: Double(i % 12) / 12, light: 0.5))) }
+                for i in 0..<400 { var s = LibrarySong(path: "/\(i)/1", changed: 0); s.title = ["Morning", "Müde Nacht", "North Window", "Symphony", "Blue Shift"][i % 5] + " \(i * 7919 % 1000)"; s.album = "Album \(i % 37)"; many.append(Album(id: "\(i)", songs: [s, s], look: Look(hue: Double(i % 12) / 12, light: 0.5))) }
                 let chip = WordList(many, chip: true), c = WordList(many, chip: false)
                 for q in ["morning", "mornign", "simphony", "mude", "müde", "blue", "791", "zzzzzzzz", "green color:red", "alb", "什么"] {
                     let want = Search(q).matches(in: many).map(\.album.id)
@@ -563,8 +563,8 @@ import ImageIO
         }
         do {   // typos: only when nothing fits as it is written
             func near(_ q: String) -> Set<String> { Set(Search(q).matches(in: l.albums).map(\.album.title)) }
-            check(near("bjrok frist").isEmpty && near("bjrk") == [] && near("bjoork") == ["Blue One"] && near("artist:bjoork") == ["Blue One"], "a letter wrong, missing or too many, from 5 letters")
-            check(near("bjork") == ["Blue One"] && near("bjoork nothing").isEmpty && Search("bjoork").songs(in: album("Blue One")).isEmpty, "every word still counts")
+            check(near("blmoa frist").isEmpty && near("blma") == [] && near("blooma") == ["Blue One"] && near("artist:blooma") == ["Blue One"], "a letter wrong, missing or too many, from 5 letters")
+            check(near("bloma") == ["Blue One"] && near("blooma nothing").isEmpty && Search("blooma").songs(in: album("Blue One")).isEmpty, "every word still counts")
             check(near("electrnicc") == near("electronic") && !near("electronic").isEmpty, "two typos in a long word")
             check(near("비욬크크").isEmpty, "not ASCII: as it is written")
         }
@@ -610,7 +610,7 @@ import ImageIO
         func genred(_ id: String, _ genre: String, _ hue: Double?) -> Album { var s = LibrarySong(path: "/\(id)/1", changed: 0); s.genre = genre; s.artist = id; return Album(id: id, songs: [s], look: Look(hue: hue, light: 0)) }
         check(album("Blue One").released == "Sep 22, 1997", "the day of release, where one song knows it")
         func out(_ id: String, _ artist: String, _ d: Int?) -> Album { Album(id: id, songs: [LibrarySong(path: "/\(id)", changed: 0, artist: artist, album: id, year: d.map { $0 / 10000 }, day: d.map { $0 % 10000 })], look: nil) }
-        let shop = [out("a", "The Beatles", 19650806), out("b", "Beatles", 19630322), out("c", "björk", 1997_0000), out("d", "", 19970922), out("e", "ABBA", nil), out("f", "The Beatles", 19651203), out("g", "2Pac", 19650000)]
+        let shop = [out("a", "The Beacons", 19650806), out("b", "Beacons", 19630322), out("c", "blöma", 1997_0000), out("d", "", 19970922), out("e", "ARLO", nil), out("f", "The Beacons", 19651203), out("g", "2nd Tide", 19650000)]
         check(Order.artist.sort(shop).map(\.id) == ["g", "e", "b", "a", "f", "c", "d"], "by artist, without The, each from first to last: \(Order.artist.sort(shop).map(\.id))")
         check(Order.date.sort(shop).map(\.id) == ["b", "g", "a", "f", "c", "d", "e"] && Strip(Order.date.sort(shop), .date).shelves == [0..<4, 4..<6, 6..<7], "by release, to the day")
         let genres = Order.genre.sort([genred("a", "Rock", 0.6), genred("b", "Jazz", nil), genred("c", "Jazz", 0.3), genred("d", "Rock", 0.1), genred("e", "Jazz", 0)])

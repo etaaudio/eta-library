@@ -37,7 +37,7 @@ struct Album: Identifiable, Hashable {
     var title: String, artist: String, songs: [LibrarySong], look: Look?
     var bpm: Double?, heard = false
     var key: Int?   // the one most of its songs have, as in LibrarySong
-    var filed = "", initial = ""   // the artist as it is sorted, "beatles", and its shelf, "B"
+    var filed = "", initial = ""   // the artist as it is sorted, "beacons", and its shelf, "B"
     var year: Int?, day = 0   // of its first song to come out; day: 817 for August 17, 800 for only August, 0: not known
     var genre = "", genreID = ""   // the ID is for shelves: "Hip-Hop", "hip hop" and "HipHop" stand together
     var format = "", kind = "", section = "", worth = -1.0   // "96 kHz / 24-bit", "FLAC", "96 kHz"; see SoundFormat
@@ -128,9 +128,9 @@ extension LibrarySong {
 
 // MARK: - Search
 
-/// "miles blue": albums with a song that has every word somewhere in its tags or file name.
-/// Also `artist:"miles davis"`, `title:`, `album:`, `genre:`, `composer:`, `year:1959` or `1950-1960`, `bpm:120`, `118-126`, `>140`, `color:blue`, `format:dsd` or `format:44.1`, and `cover:hat` for what is on the cover.
-/// A colour, with `color:` or without, is that of the cover or a word like any other: "blue" finds blue covers first, then "Kind of Blue".
+/// "odalys blue": albums with a song that has every word somewhere in its tags or file name.
+/// Also `artist:"odalys verne"`, `title:`, `album:`, `genre:`, `composer:`, `year:1959` or `1950-1960`, `bpm:120`, `118-126`, `>140`, `color:blue`, `format:dsd` or `format:44.1`, and `cover:hat` for what is on the cover.
+/// A colour, with `color:` or without, is that of the cover or a word like any other: "blue" finds blue covers first, then "Harbour of Blue".
 struct Search {
     enum Term { case word(String), thing(String), format(String), field(KeyPath<LibrarySong, String>, String), artist(String), bpm(ClosedRange<Double>), year(ClosedRange<Double>), colour(String, word: String?) }
     var terms: [Term] = []
@@ -234,7 +234,7 @@ struct Search {
             case .thing(let v): a.look?.things?.contains { (" " + $0).contains(" " + v) } ?? false
             case .format(let v): s.format?.fits(v) ?? false
             case .field(let k, let v): hasPlain(s[keyPath: k], v)
-            case .artist(let v) where v.hasPrefix("="): [s.artist, s.albumArtist, a.artist].contains { let n = Self.plain($0); return n == v.dropFirst() || n.split(separator: ";").contains { $0.trimmingCharacters(in: .whitespaces) == v.dropFirst() } }   // the whole name: "Air" isn't Fairport Convention
+            case .artist(let v) where v.hasPrefix("="): [s.artist, s.albumArtist, a.artist].contains { let n = Self.plain($0); return n == v.dropFirst() || n.split(separator: ";").contains { $0.trimmingCharacters(in: .whitespaces) == v.dropFirst() } }   // the whole name: "Arlo" isn't Marlow Finch Trio
             case .artist(let v): hasPlain(s.artist, v) || hasPlain(s.albumArtist, v)
             case .bpm(let r): (s.bpm ?? a.bpm).map(r.contains) ?? false
             case .year(let r): s.year.map { r.contains(Double($0)) } ?? false
@@ -319,8 +319,8 @@ extension Search {
         return (Array(words[...last]), words[(last + 1)...].joined())
     }
 
-    /// The artists meant by what is typed after the filters, up to three: "bgees" and "be gees" suggest artist:"Bee Gees". Once the whole name is there it
-    /// stays suggested while more is typed, which is kept: "bee gees stayin" is artist:"Bee Gees" stayin.
+    /// The artists meant by what is typed after the filters, up to three: "saveline" and "so aveline" suggest artist:"Sol Aveline". Once the whole name is there it
+    /// stays suggested while more is typed, which is kept: "sol aveline stay" is artist:"Sol Aveline" stay.
     private static func artists(_ q: String, _ all: [Album], words list: WordList?) -> [Hint] {
         let tail = boxes(q).text, head = String(q.dropLast(tail.count)), parts = cut(tail)
         guard !parts.isEmpty, !plain(head).contains("artist:") else { return [] }

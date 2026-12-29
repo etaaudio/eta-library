@@ -2,7 +2,7 @@
 <h1 align="center">ETA Library</h1>
 <p align="center">Flick through your albums as a row of covers.</p>
 
-![Miles Davis albums as a row of covers, with Pangaea in the middle and its two songs below](https://raw.githubusercontent.com/etaaudio/ETA/main/docs/images/eta-library.png)
+![Albums as a row of covers, with one in the middle and its songs below](https://raw.githubusercontent.com/etaaudio/ETA/main/docs/images/eta-library.png)
 
 This is the music library of [ETA Player](https://github.com/etaaudio/ETA) on the Mac. **It comes with ETA Player**, so there is nothing to install here.
 
