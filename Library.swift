@@ -165,7 +165,7 @@ private final class First<T>: @unchecked Sendable {
     /// The albums as they are in the folders, before those with the same cover are put together; and for each the one it is in.
     private(set) var parts: [Album] = []
     private var home: [Album.ID: Album.ID] = [:]
-    /// All editions of an album as one, or each by itself: for EditionsLens.
+    /// All editions of an album as one, or each by itself: for EditionsButton.
     @Published var editions = UserDefaults.standard.object(forKey: "libraryEditions") as? Bool ?? true {
         didSet { if editions != oldValue { UserDefaults.standard.set(editions, forKey: "libraryEditions"); Task { await show() } } }
     }

@@ -127,7 +127,7 @@ struct LibraryView: View {
             .padding(.horizontal, 10).frame(maxWidth: 420, minHeight: 30).background(.primary.opacity(0.08), in: Capsule())
             .help("Type words from titles, artists, albums, genres, composers or file names.\nTo search one field, type its name first: artist: title: album: genre: composer: year: bpm: color: format:\nExamples: artist:\"miles davis\"  bpm:>140  year:1959  format:44.1")
             OrderSlider(away: opened != nil) { if opened != nil { withAnimation(still ? nil : .easeOut(duration: 0.2)) { library.toCovers() } } }
-            EditionsLens(on: $library.editions)
+            EditionsButton(on: $library.editions)
             LibraryFolders(library: library, removed: removed).menuStyle(.borderlessButton).fixedSize()
             Spacer(minLength: 0)
         }.padding(.horizontal, 28).padding(.vertical, 12)

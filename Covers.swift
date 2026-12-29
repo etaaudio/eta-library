@@ -305,29 +305,20 @@ private struct ChosenGlass: View {
     }
 }
 
-/// All editions of an album as one, or each by itself, on a glass slider beside OrderSlider: a click anywhere on it changes over, or drag the glass. For MusicLibrary.editions.
-struct EditionsLens: View {
+/// One round button beside OrderSlider, as high: lit when all editions of an album are one, dim when each has its own cover. For MusicLibrary.editions.
+struct EditionsButton: View {
     @Binding var on: Bool
-    @GestureState private var moved: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var still
-    var w: CGFloat = 30, h: CGFloat = 28
+    static let wide: CGFloat = 34   // as high as OrderSlider
 
     var body: some View {
-        let start = on ? 0 : w, x = min(max(start + (moved ?? 0), 0), w)
-        ZStack(alignment: .leading) {
-            ChosenGlass().frame(width: w, height: h).scaleEffect(moved == nil ? 1 : 1.06).offset(x: x)
-            HStack(spacing: 0) {
-                ForEach([true, false], id: \.self) { one in
-                    Button { on.toggle() } label: { Image(systemName: one ? "square.stack" : "rectangle.split.3x1").fontWeight(on == one ? .semibold : .regular).frame(width: w, height: h).contentShape(Rectangle()) }.buttonStyle(.plain)
-                }
-            }
+        Button { on.toggle() } label: {
+            Image(systemName: "square.stack").fontWeight(on ? .semibold : .regular).foregroundStyle(on ? .primary : .secondary).frame(width: Self.wide - 6, height: Self.wide - 6)
+                .background { if on { ChosenGlass() } }
+                .padding(3).background(.primary.opacity(0.09), in: Circle()).contentShape(Circle())
         }
-        .contentShape(Rectangle())
-        .highPriorityGesture(DragGesture(minimumDistance: 3).updating($moved) { v, m, _ in m = v.translation.width }
-            .onEnded { v in on = start + v.translation.width < w / 2 })
-        .animation(still ? nil : .spring(duration: 0.35, bounce: 0.25), value: on).animation(still ? nil : .spring(duration: 0.3), value: moved == nil)
-        .padding(3).background(.primary.opacity(0.09), in: Capsule()).fixedSize()
+        .buttonStyle(.plain).fixedSize().animation(still ? nil : .easeOut(duration: 0.2), value: on)
         .help(on ? "All editions of an album are one. Click to show each by itself" : "Each edition is an album by itself. Click to show them as one")
-        .accessibilityRepresentation { Toggle("Editions as One Album", isOn: $on) }
+        .accessibilityLabel("Editions as One Album").accessibilityValue(on ? "On" : "Off").accessibilityAddTraits(on ? .isSelected : [])
     }
 }
