@@ -224,7 +224,7 @@ import ImageIO
                 bytes = try JSONEncoder().encode(Old(folders: l.folders, songs: Dictionary(uniqueKeysWithValues: songs.map { ($0.path, $0) }), looks: Dictionary(uniqueKeysWithValues: l.albums.compactMap { a in a.look.map { (a.id, Look(hue: $0.hue, light: $0.light, things: nil)) } }), dates: Dictionary(uniqueKeysWithValues: zip(had["dated"] as! [String], date))))
             }
             try bytes.write(to: old == "1.2.6" ? dir.appending(path: "index.json") : file)
-            let q = MusicLibrary(file: file, wait: .zero), look = q.look, hear = q.hear
+            let q = MusicLibrary(file: file, wait: .milliseconds(250)), look = q.look, hear = q.hear   // look starts after the hooks below are set
             nonisolated(unsafe) var looks: [String] = [], heard = 0; let one = NSLock(); q.look = { looks.append($0.path); return look($0, $1) }; q.hear = { one.withLock { heard += 1 }; return await hear($0, $1) }
             var said: Set<String> = []; let listen = q.$doing.sink { if let d = $0 { said.insert(d) } }; defer { listen.cancel() }
             check(q.folders == l.folders && Set(q.albums.map(\.id)) == Set(l.albums.map(\.id)) && q.albums.allSatisfy { $0.format.isEmpty } && q.doing == nil && looks.isEmpty, "opens the index of \(old) with its folders and songs, reading nothing")
@@ -251,16 +251,18 @@ import ImageIO
             func file(_ name: String, _ b: [UInt8]) throws -> URL { let u = index.appendingPathExtension(name); try Data(b + [UInt8](repeating: 0, count: 200)).write(to: u); return u }
             func le(_ n: Int, _ size: Int) -> [UInt8] { (0..<size).map { UInt8(n >> (8 * $0) & 255) } }
             func be(_ n: Int, _ size: Int) -> [UInt8] { le(n, size).reversed() }
-            let t = { (s: String) in Array(s.utf8) }, rate = 11_289_600
-            let dsf = try file("dsf", t("DSD ") + le(28, 8) + le(0, 8) + le(0, 8) + t("fmt ") + le(52, 8) + le(1, 4) + le(0, 4) + le(2, 4) + le(2, 4) + le(rate, 4) + le(1, 4) + le(rate * 3, 8))
-            let dff = try file("dff", t("FRM8") + be(300, 8) + t("DSD ") + t("PROP") + be(42, 8) + t("SND ") + t("FS  ") + be(4, 8) + be(rate, 4) + t("CHNL") + be(10, 8) + be(2, 2) + t("SLFTSRGT") + t("DSD ") + be(rate / 8 * 2 * 3, 8))
+            let t = { (s: String) -> [UInt8] in Array(s.utf8) }, rate = 11_289_600
+            let dsfBytes: [[UInt8]] = [t("DSD "), le(28, 8), le(0, 8), le(0, 8), t("fmt "), le(52, 8), le(1, 4), le(0, 4), le(2, 4), le(2, 4), le(rate, 4), le(1, 4), le(rate * 3, 8)]
+            let dsf = try file("dsf", Array(dsfBytes.joined()))
+            let dffBytes: [[UInt8]] = [t("FRM8"), be(300, 8), t("DSD "), t("PROP"), be(42, 8), t("SND "), t("FS  "), be(4, 8), be(rate, 4), t("CHNL"), be(10, 8), be(2, 2), t("SLFTSRGT"), t("DSD "), be(rate / 8 * 2 * 3, 8)]
+            let dff = try file("dff", Array(dffBytes.joined()))
             let none = try file("wav", t("nothing")); defer { for u in [dsf, dff, none] { try? FileManager.default.removeItem(at: u) } }
             for (u, kind) in [(dsf, "DSF"), (dff, "DFF")] { let h = SongTags(u); check(h?.format == SoundFormat(kind: kind, rate: rate, bits: 1) && h?.format.label == "DSD256" && h?.channels == 2 && h?.seconds == 3, "\(kind): \(h?.format.label ?? "-")") }
             check(SoundFormat.read(none) == SoundFormat() && SoundFormat.read(URL(filePath: "/not/here.flac")) == nil, "no format, and no file")
         }
         do {   // albums with the same cover are one
             let cd = SoundFormat(kind: "FLAC", rate: 44100, bits: 16), hires = SoundFormat(kind: "FLAC", rate: 96000, bits: 24), dsd = SoundFormat(kind: "DSF", rate: 2822400, bits: 1)
-            nonisolated func pic(_ n: Int, _ off: Int = 0) -> Data { Data((0..<432).map { UInt8(($0 * n * 37 + n * 90) % 200 + ($0 == 7 ? off : 0)) }) }
+            nonisolated func pic(_ n: Int, _ off: Int = 0) -> Data { Data((0..<432).map { (i: Int) -> UInt8 in let v = (i * n * 37 + n * 90) % 200; return UInt8(i == 7 ? v + off : v) }) }
             func on(_ dir: String, _ title: String, _ songs: [String], _ f: SoundFormat?, artist: String = "Odalys", pic p: Data? = pic(1), from: Int = 1, longer: Double = 0) -> Album {
                 let s = songs.enumerated().map { i, t in LibrarySong(path: "/m/\(dir)/\(i + from)", changed: 0, title: t, artist: artist, album: title, track: i + from, seconds: Double(200 + i) + longer, format: f) }
                 return Album(id: s[0].albumID, songs: s, look: p.map { Look(hue: nil, light: 0.5, small: $0) })
@@ -822,18 +824,20 @@ import ImageIO
         try FileManager.default.createDirectory(at: many, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: many) }
         for i in 0..<200 { try Data().write(to: many.appending(path: "\(i).wav")) }
-        func timed(_ hangs: @escaping @Sendable (Int) -> Bool) async -> (read: Int, found: Int?, seconds: Double) {
+        func timed(_ hangs: @escaping @Sendable (Int) -> Bool) async -> (read: Int, found: Int?, seconds: Double, most: Int) {
             await Task.detached {
+                nonisolated(unsafe) var now = 0, most = 0; let one = NSLock()   // how many are read at once
                 let s = FolderScan(many.path, kinds: ["wav"], known: [:], patience: 0.5, workers: 8) { u, _ -> Int? in
                     let n = Int(u.deletingPathExtension().lastPathComponent)!
+                    one.withLock { now += 1; most = max(most, now) }; defer { one.withLock { now -= 1 } }
                     Thread.sleep(forTimeInterval: hangs(n) ? 20 : 0.02); return n
                 }
                 var read = 0; let t = Date(), f = try? s.run { new, _, _ in read += new.count }
-                return (read, f?.files.count, -t.timeIntervalSinceNow)
+                return (read, f?.files.count, -t.timeIntervalSinceNow, one.withLock { most })
             }.value
         }
         let all = await timed { _ in false }, two = await timed { $0 == 3 || $0 == 7 }, half = await timed { $0 >= 100 }
-        check(all.read == 200 && all.seconds < 2, "reads side by side: 4 s of waiting in \(all.seconds) s")
+        check(all.read == 200 && all.most >= 8 && all.seconds < 4, "reads side by side: \(all.most) at once, 4 s of waiting in \(all.seconds) s")   // one by one takes 4 s at least; a busy Mac took 2
         check(two.read == 198 && two.found == 200 && two.seconds < 4, "goes on without two files that hang")
         check(half.found == nil && half.seconds < 8, "gives up when nearly everything hangs")
 
