@@ -177,14 +177,22 @@ private final class First<T>: @unchecked Sendable {
     @Published var query = ""
     var picked: Album.ID?   // the album you went to: stays in the middle when the order changes
     @Published var opened: Album.ID?   // the album shown by itself; none: the covers
-    /// An album is open: there is nothing to sort, so a bar leaves OrderSlider out.
-    var inAlbum: Bool { opened.map { id in albums.contains { $0.id == id } } ?? false }
     @Published var front: URL?   // the cover you stopped at, for what a player draws in its colour
     @Published private(set) var asked = 0
     @Published var chosen: Set<Album.ID> = []   // the albums selected on the strip; none: all of them show
 
     /// Opens this album; a new one goes to the middle of the covers, as soon as it is read.
     func show(_ id: Album.ID) { let id = home[id] ?? id; query = ""; chosen = []; picked = id; opened = albums.contains { $0.id == id } ? id : nil; asked += 1; sought = nil }
+
+    /// To the covers, with this song's album in the middle and nothing searched for: as a player opens. An album that isn't here: the first one.
+    func start(at song: String?) { query = ""; chosen = []; opened = nil; sought = nil; picked = song.flatMap(album(with:)); asked += 1 }
+
+    /// From an open album back to the covers. It is in the middle there, in whatever order.
+    func toCovers() { if let opened { picked = opened; if near.first != opened { asked += 1 } }; opened = nil }   // asked: another one was in the middle behind it
+
+    /// Out of the search. The album you were looking at stays in the middle.
+    func leave() { picked = opened ?? near.first ?? picked; query = "" }
+    @Published var leaving = false   // the pointer is where a click leaves the search: its ✕ lights up
 
     /// The song that plays, by its path: the lists and the covers mark it.
     struct Now: Equatable { var path: String, paused: Bool }

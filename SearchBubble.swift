@@ -28,7 +28,7 @@ struct SearchBar: View {
                 } else {
                     ScrollView(.horizontal) { HStack(spacing: 8) { said }.frame(height: 28) }
                 }
-                if on { Button { library.query = "" } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(.secondary).help("Clear Search").accessibilityLabel("Clear Search").padding(.trailing, 8) }
+                if on { Button { library.leave() } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(library.leaving ? .primary : .secondary).help("Clear Search").accessibilityLabel("Clear Search").padding(.trailing, 8) }
             }
         }
         .scrollIndicators(.never).buttonStyle(.plain).frame(width: max(wide, 28), height: 28, alignment: .leading)
