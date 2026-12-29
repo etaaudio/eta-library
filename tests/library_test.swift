@@ -824,18 +824,20 @@ import ImageIO
         try FileManager.default.createDirectory(at: many, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: many) }
         for i in 0..<200 { try Data().write(to: many.appending(path: "\(i).wav")) }
-        func timed(_ hangs: @escaping @Sendable (Int) -> Bool) async -> (read: Int, found: Int?, seconds: Double) {
+        func timed(_ hangs: @escaping @Sendable (Int) -> Bool) async -> (read: Int, found: Int?, seconds: Double, most: Int) {
             await Task.detached {
+                nonisolated(unsafe) var now = 0, most = 0; let one = NSLock()   // how many are read at once
                 let s = FolderScan(many.path, kinds: ["wav"], known: [:], patience: 0.5, workers: 8) { u, _ -> Int? in
                     let n = Int(u.deletingPathExtension().lastPathComponent)!
+                    one.withLock { now += 1; most = max(most, now) }; defer { one.withLock { now -= 1 } }
                     Thread.sleep(forTimeInterval: hangs(n) ? 20 : 0.02); return n
                 }
                 var read = 0; let t = Date(), f = try? s.run { new, _, _ in read += new.count }
-                return (read, f?.files.count, -t.timeIntervalSinceNow)
+                return (read, f?.files.count, -t.timeIntervalSinceNow, one.withLock { most })
             }.value
         }
         let all = await timed { _ in false }, two = await timed { $0 == 3 || $0 == 7 }, half = await timed { $0 >= 100 }
-        check(all.read == 200 && all.seconds < 2, "reads side by side: 4 s of waiting in \(all.seconds) s")
+        check(all.read == 200 && all.most >= 8 && all.seconds < 4, "reads side by side: \(all.most) at once, 4 s of waiting in \(all.seconds) s")   // one by one takes 4 s at least; a busy Mac took 2
         check(two.read == 198 && two.found == 200 && two.seconds < 4, "goes on without two files that hang")
         check(half.found == nil && half.seconds < 8, "gives up when nearly everything hangs")
 
