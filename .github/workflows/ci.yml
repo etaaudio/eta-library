@@ -25,17 +25,20 @@ jobs:
     with: { ignore: '*.md .github/workflows/[!c]*' }
   mac:
     needs: [tested, scope]
-    # GitHub's Mac. If none comes within 15 minutes, ci-mac-again.yml asks again.
+    # GitHub's Intel Macs only. tests/mac.sh compiles the arm64 app here and does not run it. If none comes within 15 minutes, ci-mac-again.yml asks again.
     if: ${{ !cancelled() && needs.tested.outputs.same != 'true' && needs.scope.outputs.mac != 'false' }}
     name: macOS
     permissions: { contents: read, statuses: write }
-    runs-on: macos-26
+    runs-on: macos-15-intel   # not macos-26-intel: programs built with AddressSanitizer die there with "Illegal instruction" (Xcode 26.3)
     timeout-minutes: 60
+    env: { DEVELOPER_DIR: /Applications/Xcode_26.3.app }
     steps:
       - uses: actions/checkout@v5
       - name: tests/mac.sh
         run: |
-          command -v ffmpeg >/dev/null || brew install ffmpeg
+          # Homebrew often has no ready-made ffmpeg for Intel. imageio-ffmpeg ships one.
+          pip3 install --break-system-packages imageio-ffmpeg==0.7.0
+          ln -s "$(python3 -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg
           sh tests/mac.sh
       - id: report-sha   # a pull request's own commit, not GitHub's merge of it: packaging/mac-updates.sh looks there
         if: success() || failure()

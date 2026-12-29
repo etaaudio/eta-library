@@ -251,16 +251,18 @@ import ImageIO
             func file(_ name: String, _ b: [UInt8]) throws -> URL { let u = index.appendingPathExtension(name); try Data(b + [UInt8](repeating: 0, count: 200)).write(to: u); return u }
             func le(_ n: Int, _ size: Int) -> [UInt8] { (0..<size).map { UInt8(n >> (8 * $0) & 255) } }
             func be(_ n: Int, _ size: Int) -> [UInt8] { le(n, size).reversed() }
-            let t = { (s: String) in Array(s.utf8) }, rate = 11_289_600
-            let dsf = try file("dsf", t("DSD ") + le(28, 8) + le(0, 8) + le(0, 8) + t("fmt ") + le(52, 8) + le(1, 4) + le(0, 4) + le(2, 4) + le(2, 4) + le(rate, 4) + le(1, 4) + le(rate * 3, 8))
-            let dff = try file("dff", t("FRM8") + be(300, 8) + t("DSD ") + t("PROP") + be(42, 8) + t("SND ") + t("FS  ") + be(4, 8) + be(rate, 4) + t("CHNL") + be(10, 8) + be(2, 2) + t("SLFTSRGT") + t("DSD ") + be(rate / 8 * 2 * 3, 8))
+            let t = { (s: String) -> [UInt8] in Array(s.utf8) }, rate = 11_289_600
+            let dsfBytes: [[UInt8]] = [t("DSD "), le(28, 8), le(0, 8), le(0, 8), t("fmt "), le(52, 8), le(1, 4), le(0, 4), le(2, 4), le(2, 4), le(rate, 4), le(1, 4), le(rate * 3, 8)]
+            let dsf = try file("dsf", Array(dsfBytes.joined()))
+            let dffBytes: [[UInt8]] = [t("FRM8"), be(300, 8), t("DSD "), t("PROP"), be(42, 8), t("SND "), t("FS  "), be(4, 8), be(rate, 4), t("CHNL"), be(10, 8), be(2, 2), t("SLFTSRGT"), t("DSD "), be(rate / 8 * 2 * 3, 8)]
+            let dff = try file("dff", Array(dffBytes.joined()))
             let none = try file("wav", t("nothing")); defer { for u in [dsf, dff, none] { try? FileManager.default.removeItem(at: u) } }
             for (u, kind) in [(dsf, "DSF"), (dff, "DFF")] { let h = SongTags(u); check(h?.format == SoundFormat(kind: kind, rate: rate, bits: 1) && h?.format.label == "DSD256" && h?.channels == 2 && h?.seconds == 3, "\(kind): \(h?.format.label ?? "-")") }
             check(SoundFormat.read(none) == SoundFormat() && SoundFormat.read(URL(filePath: "/not/here.flac")) == nil, "no format, and no file")
         }
         do {   // albums with the same cover are one
             let cd = SoundFormat(kind: "FLAC", rate: 44100, bits: 16), hires = SoundFormat(kind: "FLAC", rate: 96000, bits: 24), dsd = SoundFormat(kind: "DSF", rate: 2822400, bits: 1)
-            nonisolated func pic(_ n: Int, _ off: Int = 0) -> Data { Data((0..<432).map { UInt8(($0 * n * 37 + n * 90) % 200 + ($0 == 7 ? off : 0)) }) }
+            nonisolated func pic(_ n: Int, _ off: Int = 0) -> Data { Data((0..<432).map { (i: Int) -> UInt8 in let v = (i * n * 37 + n * 90) % 200; return UInt8(i == 7 ? v + off : v) }) }
             func on(_ dir: String, _ title: String, _ songs: [String], _ f: SoundFormat?, artist: String = "Odalys", pic p: Data? = pic(1), from: Int = 1, longer: Double = 0) -> Album {
                 let s = songs.enumerated().map { i, t in LibrarySong(path: "/m/\(dir)/\(i + from)", changed: 0, title: t, artist: artist, album: title, track: i + from, seconds: Double(200 + i) + longer, format: f) }
                 return Album(id: s[0].albumID, songs: s, look: p.map { Look(hue: nil, light: 0.5, small: $0) })

@@ -156,7 +156,7 @@ struct Shelves: View {
         GeometryReader { g in
             let room = max(g.size.width - 2 * end, 1), here = end + (strip.at.indices.contains(middle) ? strip.at[middle] : 0) * room
             let at = { (x: CGFloat) in Double((x - end) / room) }, picked = picked, held = held ?? roll.map { end + $0 * room }
-            let from = picked.map { min(end + strip.at[$0.lowerBound] * room, here) } ?? here, to = picked.map { max(end + strip.at[$0.upperBound] * room, here) } ?? here   // the bubble's middle, or its two ends
+            let from: CGFloat = picked.map { min(end + strip.at[$0.lowerBound] * room, here) } ?? here, to: CGFloat = picked.map { max(end + strip.at[$0.upperBound] * room, here) } ?? here   // the bubble's middle, or its two ends
             // By genre, format or tempo the bubble is as long as the one it is in. In the hand it reaches into the next one before the dot is there, whichever way it goes, and then draws its other end after it.
             let ends = { (x: CGFloat, loose: Bool) -> (CGFloat, CGFloat)? in
                 let n = strip.shelves.count, reach: CGFloat = 0.35
@@ -167,9 +167,10 @@ struct Shelves: View {
                 if loose { (a, b) = (a - (a - edge(i - 1)) * max(1 - part / reach, 0), b + (edge(i + 2) - b) * max(1 - (1 - part) / reach, 0)) }
                 return (min(a + 14, x), max(b - 14, x))   // a small one is as round as by colour
             }
-            let bubble = { (v: DragGesture.Value) in
-                let (a, b) = chosen.isEmpty ? ends(here, false) ?? (here, here) : (from, to)
-                return grip.flatMap { $0.from == v.startLocation ? $0.bubble : nil } ?? (a - 16...b + 16 ~= v.startLocation.x)
+            let bubble = { (v: DragGesture.Value) -> Bool in
+                if let grip, grip.from == v.startLocation { return grip.bubble }
+                let (a, b): (CGFloat, CGFloat) = chosen.isEmpty ? ends(here, false) ?? (here, here) : (from, to)
+                return a - 16...b + 16 ~= v.startLocation.x
             }
             let moved = { (v: DragGesture.Value) in abs(v.translation.width) >= (bubble(v) ? 1 : 4) }
             Canvas { c, size in slab(c, CGRect(x: 0, y: 5, width: size.width, height: 22), strip) }
