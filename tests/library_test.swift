@@ -224,7 +224,7 @@ import ImageIO
                 bytes = try JSONEncoder().encode(Old(folders: l.folders, songs: Dictionary(uniqueKeysWithValues: songs.map { ($0.path, $0) }), looks: Dictionary(uniqueKeysWithValues: l.albums.compactMap { a in a.look.map { (a.id, Look(hue: $0.hue, light: $0.light, things: nil)) } }), dates: Dictionary(uniqueKeysWithValues: zip(had["dated"] as! [String], date))))
             }
             try bytes.write(to: old == "1.2.6" ? dir.appending(path: "index.json") : file)
-            let q = MusicLibrary(file: file, wait: .zero), look = q.look, hear = q.hear
+            let q = MusicLibrary(file: file, wait: .milliseconds(250)), look = q.look, hear = q.hear   // look starts after the hooks below are set
             nonisolated(unsafe) var looks: [String] = [], heard = 0; let one = NSLock(); q.look = { looks.append($0.path); return look($0, $1) }; q.hear = { one.withLock { heard += 1 }; return await hear($0, $1) }
             var said: Set<String> = []; let listen = q.$doing.sink { if let d = $0 { said.insert(d) } }; defer { listen.cancel() }
             check(q.folders == l.folders && Set(q.albums.map(\.id)) == Set(l.albums.map(\.id)) && q.albums.allSatisfy { $0.format.isEmpty } && q.doing == nil && looks.isEmpty, "opens the index of \(old) with its folders and songs, reading nothing")
