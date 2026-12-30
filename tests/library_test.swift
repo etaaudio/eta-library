@@ -434,7 +434,7 @@ import ImageIO
                 var had = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]; had["small"] = nil; had["whole"] = nil
                 had["date"] = (had["dated"] as! [String]).map { var st = stat(); stat($0, &st); return Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9 }
                 try JSONSerialization.data(withJSONObject: had).write(to: was)
-                let o = MusicLibrary(file: was, wait: .zero), look = o.look; one = NSLock(); nonisolated(unsafe) var n = 0; o.look = { u, t in one.withLock { n += 1 }; return look(u, t) }; o.playing = ["/other/song.flac"]
+                let o = MusicLibrary(file: was, wait: .zero), look = o.look, one = NSLock(); nonisolated(unsafe) var n = 0; o.look = { u, t in one.withLock { n += 1 }; return look(u, t) }; o.playing = ["/other/song.flac"]
                 check(o.albums.count == 1 && o.parts.count == 2, "an older index shows no copies either")
                 await o.done(); check(n == 1 && o.parts.allSatisfy { $0.look?.small != nil && $0.look?.things != nil }, "and gets what it lacks while music plays, with \(n) read")
                 o.playing = nil; await o.done(); Things.only(nil)
