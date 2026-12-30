@@ -225,7 +225,7 @@ import ImageIO
             }
             try bytes.write(to: old == "1.2.6" ? dir.appending(path: "index.json") : file)
             let q = MusicLibrary(file: file, wait: .milliseconds(250)), look = q.look, hear = q.hear   // look starts after the hooks below are set
-            nonisolated(unsafe) var looks: [String] = [], heard = 0; let one = NSLock(); q.look = { looks.append($0.path); return look($0, $1) }; q.hear = { one.withLock { heard += 1 }; return await hear($0, $1) }
+            nonisolated(unsafe) var looks: [String] = [], heard = 0; let one = NSLock(); q.look = { u, t in one.withLock { looks.append(u.path) }; return look(u, t) }; q.hear = { one.withLock { heard += 1 }; return await hear($0, $1) }
             var said: Set<String> = []; let listen = q.$doing.sink { if let d = $0 { said.insert(d) } }; defer { listen.cancel() }
             check(q.folders == l.folders && Set(q.albums.map(\.id)) == Set(l.albums.map(\.id)) && q.albums.allSatisfy { $0.format.isEmpty } && q.doing == nil && looks.isEmpty, "opens the index of \(old) with its folders and songs, reading nothing")
             let first = album("Red").id; q.near = [first]; await q.done()
@@ -235,7 +235,7 @@ import ImageIO
             check(old == "1.2.6" ? (try? Data(contentsOf: copy)) == nil && (try? Data(contentsOf: dir.appending(path: "index.json"))) == bytes : (try? Data(contentsOf: copy)) == bytes, "the old file is beside it")
             let now = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any], saved = try Data(contentsOf: file)
             check(now["whole"] as? Bool == true && now["version"] as? Int == 2, "and it is marked as whole")
-            let again = MusicLibrary(file: file, wait: .zero); again.look = { _, _ in looks.append("again"); return nil }; await again.done()
+            let again = MusicLibrary(file: file, wait: .zero); again.look = { _, _ in one.withLock { looks.append("again") }; return nil }; await again.done()
             check(Set(again.albums) == Set(l.albums) && looks.last != "again" && (try? Data(contentsOf: file)) == saved, "so that the next start has nothing to do")
 
             if old == "1.2.6" { continue }
@@ -434,7 +434,7 @@ import ImageIO
                 var had = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]; had["small"] = nil; had["whole"] = nil
                 had["date"] = (had["dated"] as! [String]).map { var st = stat(); stat($0, &st); return Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9 }
                 try JSONSerialization.data(withJSONObject: had).write(to: was)
-                let o = MusicLibrary(file: was, wait: .zero), look = o.look; nonisolated(unsafe) var n = 0; o.look = { n += 1; return look($0, $1) }; o.playing = ["/other/song.flac"]
+                let o = MusicLibrary(file: was, wait: .zero), look = o.look, one = NSLock(); nonisolated(unsafe) var n = 0; o.look = { u, t in one.withLock { n += 1 }; return look(u, t) }; o.playing = ["/other/song.flac"]
                 check(o.albums.count == 1 && o.parts.count == 2, "an older index shows no copies either")
                 await o.done(); check(n == 1 && o.parts.allSatisfy { $0.look?.small != nil && $0.look?.things != nil }, "and gets what it lacks while music plays, with \(n) read")
                 o.playing = nil; await o.done(); Things.only(nil)
